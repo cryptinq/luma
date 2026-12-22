@@ -45,7 +45,6 @@ struct ModPlan
     std::array<uint8_t, P::Count> toVoice {}, toGlobal {}; // destinations of the two lists
     std::array<ShapeTable, kNumLfos> lfo;
     ShapeTable velocity, note;
-    std::array<std::shared_ptr<const RemapSet>, size_t (P::numOscs) * 2> remaps; // null: straight
 };
 std::shared_ptr<ModPlan> compile (const std::vector<Route>&, const std::array<Shape, kNumLfos>&, const Shape& velocity, const Shape& note);
 }

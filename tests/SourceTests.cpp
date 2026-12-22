@@ -81,6 +81,23 @@ TEST_CASE ("State: the Remap curves and the noise come back, computed or from a 
     int wrong = 0;
     for (int c = 0; c < 2; ++c) for (int i = 0; i < 5000; ++i) wrong += t->channel (c)[i] != s->channel (c)[i];
     CHECK (wrong == 0);
+
+    // Damaged: refused, whatever the length it claims.
+    juce::MemoryBlock good;
+    REQUIRE (state::encodeSample (*s, good));
+    CHECK (state::decodeSample (good.getData(), good.getSize(), "x") != nullptr);
+    CHECK (state::decodeSample (good.getData(), 7, "x") == nullptr);
+    CHECK (state::decodeSample (good.getData(), 20, "x") == nullptr);
+    auto forged = good;
+    auto* length = static_cast<juce::uint8*> (forged.getData()) + 8 + 4 + 4 + 13; // the number of samples, in the first block of the file
+    length[0] |= 0x0F; for (int i = 1; i < 5; ++i) length[i] = 0xFF;
+    CHECK (state::decodeSample (forged.getData(), forged.getSize(), "x") == nullptr);
+    // A rate that FLAC does not know.
+    const auto odd = Sample::create ("odd", 705600.5, std::vector<float> (100, 0.5f), std::vector<float> (100, 0.25f));
+    REQUIRE (state::encodeSample (*odd, good));
+    const auto back = state::decodeSample (good.getData(), good.getSize(), "odd");
+    REQUIRE (back);
+    CHECK (back->rate() == 705600.5); CHECK (back->length() == 100);
 }
 
 TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo", "[quick]")

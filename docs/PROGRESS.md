@@ -5,26 +5,28 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | Exigence | État | Preuve |
 |---|---|---|
 | 7.1 Trajet : voix, volume ENV 1, sortie | fait | alias_wavetable, block_invariance, N3 |
-| 7.1 Bus Main, 1, 2 et Direct | à faire | |
+| 7.1 Bus Main, 1, 2 et Direct (dont la sortie directe de Sub et Noise) | à faire | phase 8 |
 | 7.1 Modulation par voix vers destination globale : dernière voix | fait | modulation_depth, « Macros and amounts are destinations too » |
 | 7.2 On/off, octave, demi-ton, fin, coarse, niveau, panoramique, clavier | fait | tuning, modulation_depth |
-| 7.2 Modes d'accord harmoniques, ratio, pas | à faire | |
+| 7.2 Modes d'accord harmoniques et ratio | fait | « Tuning by harmonics and by ratio… », « Oscillator page: warps, tuning… » |
+| 7.2 Mode d'accord par pas | à faire | phase 12, avec les accordages |
 | 7.2 Phase, aléa, mémoire de phase | fait | block_invariance, state_roundtrip |
 | 7.2 Suivi du pitch bend clavier coupé | à faire | |
-| 7.2 Menu de module : init, copier, coller, échanger, verrouiller | à faire | |
+| 7.2 Menu de module : init, copier, coller, échanger, glisser | fait | « Modules: copy, paste, initialise and swap… », « Oscillator page… » |
+| 7.2 Verrou de module | à faire | phase 7, avec les presets |
 | 7.3 256 images, mipmaps, position par paliers et lisse | fait | alias_wavetable, saw_brightness, click_table_change |
 | 7.3 Affichage 2D et 3D animé | fait | « Editor: every page opens », captures |
 | 7.3 Menu à dossiers, flèches, dossier utilisateur | à faire | |
 | 7.3 Dépôt de fichier audio ou PNG, lecture WAV avec `clm ` | à faire | |
 | 7.4 Unisson complet hors warp | fait | « Unison keeps its level and stays centred » |
-| 7.4 Étalement de warp | à faire | |
-| 7.5 Warps, deux emplacements | à faire | |
+| 7.4 Étalement de warp | fait | `param_has_effect`, « Warps: every mode sounds… » |
+| 7.5 Warps, deux emplacements | fait | `alias_warp_bend`, `alias_warp_asym`, `fm_tuning`, `click_warps`, « Warps: the formulas of the specification », « Loops between oscillators… » |
 | 7.6 Sample | à faire | |
 | 7.6 Multisample | à faire | |
 | 7.7 Granular | à faire | |
 | 7.8 Spectral | à faire | |
-| 7.9 Sub | à faire | |
-| 7.9 Noise | à faire | |
+| 7.9 Sub | fait | « Tuning by harmonics…; sub and its octave », `param_has_effect` |
+| 7.9 Noise | fait | « Noise: colours, loop, one shot, key tracking », « State: the Remap curves and the noise come back… » |
 | 7.10 Filtres 1 et 2, échelle, variable d'état, doubles, morphing | fait | filter_response, filter_tuning, filter_routing |
 | 7.10 Peignes, flangers, phasers, égaliseurs, divers | fait | filter_response, filter_stability, filter_sweeps |
 | 7.10 Ajouts de Serum 2 | fait | filter_response, filter_tuning, filter_stability |
@@ -39,7 +41,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.14 LFO Path, Chaos, S&H | à faire | |
 | 7.14 Bibliothèque de formes, copie entre LFO | fait | « Curve editor » |
 | 7.15 Sources MIDI, aléas, macros, constante | fait | « MIDI sources reach the matrix » |
-| 7.15 Sources audio | à faire | |
+| 7.15 Sources audio | fait | « Audio sources of the matrix are heard » |
 | 7.15 Axes MPE, pistes d'expression | à faire | |
 | 7.15 Macros : nom, MIDI, appliquer puis supprimer | fait | « Applying a macro », « A MIDI controller moves » |
 | 7.15 Matrice de 64 lignes | fait | modulation_depth, « Matrix lines can be moved and sorted » |

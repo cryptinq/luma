@@ -64,3 +64,20 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Types à lignes de retard** : la coupure descend jusqu'à 8 Hz sans zone morte. Sous 40 Hz (80 pour Smear, 160 pour Diffuse), les types à plusieurs lignes descendent plus lentement, faute de mémoire. Les retards ne dépendent pas du suréchantillonnage.
 - **Mesures de CPU en CI** : les seuils visent « un cœur récent ». Les machines de la CI sont plus lentes et partagées : là seulement (variable `CI`), le temps mesuré est divisé par leur retard sur la machine de référence (Core i7-9700K), estimé avec une boucle étalon (`coreShare`, `tests/Helpers.h`). En local, la mesure est brute. Les seuils sont les mêmes partout, et `--final` se lance en local.
 - **Acid et Transistor** : la saturation de chaque étage est calculée depuis l'état de l'étage précédent, toutes en même temps, au lieu d'attendre l'étage d'avant. Un tiers de temps en moins pour l'Acid, justesse et stabilité inchangées.
+
+## Phase 4 : warps, Sub, Noise
+
+- **Niveau de mipmap** : avec un warp de phase, il est choisi à chaque échantillon d'après la pente locale de la phase. Une onde resserrée quatre fois est lue deux niveaux plus bas : c'est ce qui tient `alias_warp_bend` et `alias_warp_asym`.
+- **Sauts** (sync, flip, quantize) : la hauteur du saut est mesurée et arrondie par polyBLEP. Au-dessus d'un filtre, elle est prise sur l'échantillon en cours.
+- **Courbes Remap** : remplacées comme les tables, en silence (5 ms), quand elles s'entendent.
+- **Noise** : repartir pendant qu'il sonne passe par un fondu de 5 ms.
+- **FM** : la moyenne lente du modulateur est retirée, sinon une onde à moyenne non nulle désaccorderait la note. La phase est intégrée, la profondeur suit la fréquence de la porteuse.
+- **Graphe de la voix** : les sept nœuds (A, B, C, Sub, Noise, filtres 1 et 2) sont triés à chaque changement de routage. S'il reste une boucle, la voix entière passe échantillon par échantillon, et l'arc qui revient en arrière lit l'échantillon précédent. Le modulateur est pris avant son niveau : baisser B n'enlève pas la FM de B vers A.
+- **Automodulation** : seule la PD la propose. La moyenne des deux derniers échantillons est utilisée, faute de quoi la voix sonne à la moitié de la fréquence d'échantillonnage. FM, AM et RM sur soi-même n'apparaissent pas dans le menu.
+- **Changement de mode** : la voix se ferme et se rouvre en 3 ms autour du changement.
+- **Redressement** : gain d'entrée limité à 3, au-delà l'onde redressée devient presque plate et sa compensation démesurée.
+- **Bruits calculés** : tirés une fois, à graine fixée, puis lus comme un enregistrement. Un son est donc le même sur chaque machine.
+- **Bruit venu d'un fichier** : deux minutes au plus, arrondi à 24 bits au chargement, rangé en FLAC dans l'état, avec sa fréquence à part. L'aller-retour est exact au bit près.
+- **Copier un oscillateur sur celui qui le module** : A modulé par B, collé sur B, devient B modulé par A.
+- **Échanger deux oscillateurs** : les warps et les lignes de la matrice qui les écoutent suivent. Le son ne change pas.
+- **Mesures `cpu_*`** : la meilleure de cinq passes, pour ne pas compter le travail des autres programmes. Les seuils sont inchangés.

@@ -10,7 +10,7 @@ Rien ici ne bloque le développement.
 ## À écouter et à essayer
 
 **Phase 1.** Ouvre le Standalone (`build/Houle_artefacts/Release/Standalone/Houle`).
-- Tiens une note grave en scie (TABLE POS vers 30 %), puis monte de deux octaves note par note : la brillance ne doit pas sauter.
+- Tiens une note grave en scie (POS vers 30 %), puis monte de deux octaves note par note : la brillance ne doit pas sauter.
 - UNISON à 7, puis tourne DETUNE et BLEND : le niveau doit rester stable.
 - Joue vite avec POLY à 2 : les notes volées s'éteignent sans clic.
 
@@ -19,3 +19,7 @@ Rien ici ne bloque le développement.
 - Parcours les types avec `<` et `>` pendant une note tenue. Dis-moi lesquels te semblent trop forts, trop faibles ou sans intérêt.
 - Compare Tide LP 24 et les échelles « acid » et « diode » avec DRIVE à 50 %.
 - Page GLOBAL, VARIATION BY VOICE : 4 pas avec un panoramique et un accord différents, puis joue des accords.
+
+**Phase 4.** Page OSC, oscillateur A en scie.
+- Chaque warp : tourne WARP 1 de 0 à 100 % sur une note tenue. Aucun grain, et le niveau reste comparable d'un mode à l'autre.
+- FM depuis B, accord de B en « Ratio » : la note doit rester juste à toute profondeur.

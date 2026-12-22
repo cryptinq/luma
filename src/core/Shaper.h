@@ -27,12 +27,12 @@ struct MakeUp { float gain = 1, offset = 0; }; // offset: what an uneven shape a
 inline MakeUp shaperMakeUp (Shaper s, float gain) noexcept
 {
     float in = 0, out = 0, mean = 0;
-    float y[16];
-    for (int i = 0; i < 16; ++i)
+    float y[64];
+    for (int i = 0; i < 64; ++i)
     {
-        const float x = 0.7f * std::sin ((float (i) + 0.5f) * float (kPi / 8));
+        const float x = 0.7f * std::sin ((float (i) + 0.5f) * float (kPi / 32));
         y[i] = shapeSample (s, x * gain);
-        in += x * x; mean += y[i] / 16;
+        in += x * x; mean += y[i] / 64;
     }
     for (float v : y) out += (v - mean) * (v - mean);
     return { clamp (std::sqrt (in / std::max (out, 1e-9f)), 0.1f, 32.0f), mean };

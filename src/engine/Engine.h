@@ -70,6 +70,7 @@ private:
     void moveOn (Shared&, int samples, int ahead) noexcept;
     void stepVoice (Voice&, int samples) noexcept;
     void smoothParams (int samples) noexcept;
+    void adoptCurves (int slot) noexcept;
     void setBase (size_t param, float value) noexcept;
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
     void setOversampling (int factor) noexcept;
@@ -108,7 +109,7 @@ private:
     Slot<Sample> noiseSlot;
     std::shared_ptr<const Wavetable> subTable = Wavetable::subShapes();
     std::array<Shape, size_t (P::numOscs) * 2> remapShapes;                                  // what the sets below were made from
-    std::array<std::shared_ptr<const RemapSet>, size_t (P::numOscs) * 2> remapSets;
+    std::array<Slot<RemapSet>, size_t (P::numOscs) * 2> remapSlots;
     static constexpr int numFades = P::numOscs + 1;                                          // the tables, then the noise
     float tableFade[numFades] {}, tableFadeAt[numFades] {}, tableFadeSlope[numFades] {}; // 1 -> 0 before a table is replaced, then back
 

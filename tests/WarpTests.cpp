@@ -26,6 +26,10 @@ TEST_CASE ("alias_warp", "[quick]")
     const double in = alias ("bend_in", 0.8f), out = alias ("bend_out", 0.8f), up = alias ("asym_up", 0.8f), down = alias ("asym_down", 0.8f);
     CAPTURE (in, out, up, down);
     measure ("alias_warp_bend", std::max (in, out), "<=", -80, "dB");
+    // Stairs, whose jumps are rounded; and a jump on top of a filter.
+    const double stairs = alias ("quantize", 0.5f);
+    CAPTURE (stairs);
+    CHECK (stairs < -50);
     measure ("alias_warp_asym", std::max (up, down), "<=", -60, "dB");
 }
 
@@ -34,7 +38,7 @@ TEST_CASE ("Warps: every mode sounds, stays bounded, changes the wave and does n
     double worst = -300;
     for (int m = 1; m < WarpMode::Count; ++m)
     {
-        const auto play = [&] (int mode, int block, float amount)
+        const auto play = [&] (int mode, int block, float amount, bool rest = true)
         {
             Engine e;
             Patch p;
@@ -44,12 +48,15 @@ TEST_CASE ("Warps: every mode sounds, stays bounded, changes the wave and does n
             useWarp (e, "a", 0, warpInfo (mode).id, amount);
             for (const char* o : { "osc_b_on", "osc_c_on", "sub_on", "noise_on", "filter1_on", "filter2_on" }) set (e, o, 1);
             set (e, "osc_b_route", 1); set (e, "osc_c_route", 1); set (e, "sub_balance", 0); set (e, "noise_balance", 1); set (e, "osc_a_route", 1);
-            set (e, "osc_b_level", 0); set (e, "osc_c_level", 0); set (e, "sub_level", 0.3f); set (e, "noise_level", 0.3f);
+            set (e, "osc_b_level", 0); set (e, "osc_c_level", 0); set (e, "sub_level", rest ? 0.3f : 0); set (e, "noise_level", rest ? 0.3f : 0);
             return render (e, 48000, 0.25, block, { { 0, 0.2, 57 } });
         };
+        const auto only = play (m, 512, 0.5f, false);
+        const auto alone = analysis::level (only.l.data() + 4800, 4800);
         const auto plain = play (0, 512, 0), y = play (m, 512, 0.85f), z = play (m, 37, 0.85f);
         CAPTURE (warpInfo (m).id);
         CHECK (analysis::level (y.l.data(), y.l.size()).peak < 4);
+        CHECK (alone.rms > 0.01);
         CHECK (analysis::differenceDb (plain.l, y.l) > -30);
         worst = std::max (worst, analysis::differenceDb (y.l, z.l));
     }
@@ -90,6 +97,26 @@ TEST_CASE ("Warps: the formulas of the specification", "[quick]")
         // Two in a row: the second bends what the first one has done.
         check ("asym_up", a, [&] (double x) { return sine (R (x / 0.6 < 1 ? x / 0.6 : 1, s)); }, 0.004, WarpMode::Pwm, 0.4f);
     }
+}
+
+TEST_CASE ("Warps: the engine plays the curve that is drawn, even when it was never touched", "[quick]")
+{
+    // Remap 3 follows a cosine: with a straight curve it already bends the wave.
+    const auto play = [] (const char* mode, float amount) { Engine e; single (e, 0); useWarp (e, "a", 0, mode, amount); return render (e, 48000, 0.3, 512, { { 0, 0.3, 45 } }).l; };
+    const auto plain = play ("off", 0);
+    CHECK (analysis::differenceDb (plain, play ("remap3", 1)) > -25);
+    for (const char* same : { "remap1", "remap2", "remap4" }) CHECK (analysis::differenceDb (plain, play (same, 1)) < -60);
+}
+
+TEST_CASE ("Warps: the distortions keep the level", "[quick]")
+{
+    for (int m = WarpMode::Tube; m <= WarpMode::Lopsided; ++m)
+        for (float amount : { 0.0f, 0.5f, 1.0f })
+        {
+            const auto level = [&] (const char* mode) { Engine e; single (e, 0); useWarp (e, "a", 0, mode, amount); const auto y = render (e, 48000, 0.5, 512, { { 0, 0.5, 57 } }); return analysis::db (analysis::level (y.l.data() + 4800, 16000).rms); };
+            CAPTURE (warpInfo (m).id, amount);
+            CHECK (std::fabs (level (warpInfo (m).id) - level ("off")) < 4);
+        }
 }
 
 TEST_CASE ("FM: the note stays in tune, through zero, and the modulator keeps its own level", "[quick]")
@@ -137,14 +164,14 @@ TEST_CASE ("Loops between oscillators: one sample of delay, whatever the block",
 TEST_CASE ("click_warps: modes and amounts changed while playing", "[quick]")
 {
     // Fourth difference, as for the filters: a low sine leaves almost nothing, a click stands out.
-    const auto top = [] (const std::function<void (Engine&, int)>& at)
+    const auto top = [] (const std::function<void (Engine&, int)>& at, bool again = false)
     {
         Engine e;
         single (e, 0);
         std::vector<float> l (96000), r (96000);
         e.prepare (48000);
         const MidiEvent on { 0, 0x90, 45, 100 };
-        for (int b = 0; b < 750; ++b) { at (e, b); e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0, {}); }
+        for (int b = 0; b < 750; ++b) { at (e, b); e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0 || (again && b % 40 == 20), {}); }
         double m = 0;
         for (size_t i = 4804; i < l.size(); ++i) m = std::max (m, std::fabs (double (l[i]) - 4.0 * l[i - 1] + 6.0 * l[i - 2] - 4.0 * l[i - 3] + l[i - 4]));
         return analysis::db (m);
@@ -169,6 +196,19 @@ TEST_CASE ("click_warps: modes and amounts changed while playing", "[quick]")
         if (steady < -70) look (std::string ("amount ") + mode, moved);
         else CHECK (moved < steady + 6);
     }
+    // A low sine as the noise: where it starts, and when it stops, must not be heard.
+    std::vector<float> low;
+    for (int i = 0; i < 48000; ++i) low.push_back (0.5f * float (std::sin (2 * kPi * 100 * i / 48000)));
+    const auto one = Sample::create ("low", 48000, low, low), two = Sample::create ("low too", 44100, low, low);
+    const auto withNoise = [&] (Engine& e) { Patch p; p.noise = one; e.setPatch (p); set (e, "noise_on", 1); set (e, "osc_a_on", 0); };
+    look ("noise", top ([&] (Engine& e, int b) { if (b == 0) withNoise (e); if (b % 40 == 20) set (e, "noise_on", b % 80 == 20 ? 0.0f : 1.0f); }));
+    look ("noise replaced", top ([&] (Engine& e, int b) { if (b == 0) withNoise (e); if (b % 40 == 20) { Patch p; p.noise = b % 80 == 20 ? two : one; e.setPatch (p); } }));
+    look ("noise retriggered", top ([&] (Engine& e, int b) { if (b == 0) { withNoise (e); set (e, "mono", 1); } }, true));
+    look ("curve", top ([&] (Engine& e, int b)
+    {
+        if (b == 0) useWarp (e, "a", 0, "remap1", 0.5f);
+        if (b % 40 == 0) { Patch p; p.remaps[0].points = b % 80 == 0 ? Route::straight().points : std::vector<ShapePoint> { { 0, 0, 0 }, { 0.5f, 0.6f, 0 }, { 1, 1, 0 } }; e.setPatch (p); }
+    }));
     look ("sub", top ([] (Engine& e, int b) { if (b % 40 == 20) set (e, "sub_on", b % 80 == 20 ? 1.0f : 0.0f); }));
     look ("route", top ([] (Engine& e, int b) { if (b == 0) { set (e, "sub_on", 1); set (e, "filter1_on", 1); } if (b % 40 == 20) set (e, "sub_route", b % 80 == 20 ? 1.0f : 0.0f); }));
     CAPTURE (still, where);
@@ -224,6 +264,9 @@ TEST_CASE ("Noise: colours, loop, one shot, key tracking", "[quick]")
     const auto once = play (file, [&] (Engine& e) { start (e); set (e, "noise_loop", 0); });
     CHECK (analysis::level (once.l.data() + 4800, 12000).rms > 0.02);
     CHECK (analysis::level (once.l.data() + 28800, 48000).peak < 1e-6);
+    // The very end is a place to start from too: nothing is left to play there.
+    const auto last = play (file, [&] (Engine& e) { start (e); set (e, "noise_loop", 0); set (e, "noise_start", 1); });
+    CHECK (analysis::level (last.l.data() + 480, 48000).peak < 1e-4);
     const auto looped = play (file, start);
     CHECK (analysis::level (looped.l.data() + 48000, 40000).rms > 0.02);
     CHECK (analysis::peakFrequency (analysis::spectrum (looped.l.data() + 2400, 16384), 48000, 1000, 100) == Catch::Approx (1000).margin (0.3));
@@ -279,8 +322,15 @@ TEST_CASE ("Warps, loops and noise on the audio thread")
         std::vector<float> l (300), r (300);
         const MidiEvent on { 3, 0x90, 50, 100 };
         e.prepare (48000);
-        const AudioThreadScope watched;
-        for (int b = 0; b < 30; ++b) { if (b == 15) set (e, "osc_a_warp2_mode", float (m)); e.process (l.data(), r.data(), 300, &on, b % 10 == 0, {}); }
+        Patch other;
+        for (auto& c : other.remaps) c.points = { { 0, 0, 0 }, { 0.5f, 0.7f, 0 }, { 1, 1, 0 } };
+        other.noise = computedNoises()[1];
+        for (int b = 0; b < 40; ++b)
+        {
+            if (b == 25) e.setPatch (other); // the noise and the curves are replaced while they are heard
+            const AudioThreadScope watched;
+            if (b == 15) set (e, "osc_a_warp2_mode", float (m)); e.process (l.data(), r.data(), 300, &on, b % 10 == 0, {});
+        }
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");
 }

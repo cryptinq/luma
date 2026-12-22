@@ -83,7 +83,6 @@ Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
     for (size_t i = 0; i < r.size(); ++i) target[i] = r[i].defaultNorm();
     for (auto& d : dirty) d = ~0ull;
     prepareWarps(); prepareSamples();
-    for (auto& r : remapShapes) r = Route::straight();
     setPatch (Patch());
     prepare (48000);
 }
@@ -98,23 +97,20 @@ void Engine::setParam (int i, float n) noexcept
 
 void Engine::setPatch (const Patch& p)
 {
-    auto next = compile (p.routes, p.lfos, p.velocity, p.note);
-    for (size_t i = 0; i < remapSets.size(); ++i)
+    for (size_t i = 0; i < remapSlots.size(); ++i)
     {
-        if (! (p.remaps[i] == remapShapes[i]))
+        if (remapSlots[i].latest() && p.remaps[i] == remapShapes[i]) continue;
+        remapShapes[i] = p.remaps[i];
+        const auto make = [] (const Shape& x)
         {
-            remapShapes[i] = p.remaps[i];
-            if (p.remaps[i] == Route::straight()) remapSets[i] = nullptr;
-            else
-            {
-                auto set = std::make_shared<RemapSet>();
-                for (int v = 0; v < 4; ++v) (*set)[size_t (v)] = RemapTable (p.remaps[i], v);
-                remapSets[i] = std::move (set);
-            }
-        }
-        next->remaps[i] = remapSets[i];
+            auto set = std::make_shared<RemapSet>();
+            for (int v = 0; v < 4; ++v) (*set)[size_t (v)] = RemapTable (x, v);
+            return set;
+        };
+        static const std::shared_ptr<const RemapSet> straight = make (Route::straight()); // the usual one, shared
+        remapSlots[i].publish (p.remaps[i] == Route::straight() ? straight : make (p.remaps[i]));
     }
-    planSlot.publish (std::move (next));
+    planSlot.publish (compile (p.routes, p.lfos, p.velocity, p.note));
     if (noiseSlot.latest() != p.noise) noiseSlot.publish (p.noise);
     for (size_t i = 0; i < tableSlots.size(); ++i)
         if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
@@ -123,6 +119,7 @@ void Engine::collect()
 {
     planSlot.collect(); noiseSlot.collect();
     for (auto& s : tableSlots) s.collect();
+    for (auto& s : remapSlots) s.collect();
 }
 
 void Engine::prepare (double sr)
@@ -146,6 +143,7 @@ void Engine::reset() noexcept
     shared[1] = shared[0];
     for (auto& d : dirty) d.store (~0ull);
     for (auto& s : tableSlots) s.adopt();
+    for (int i = 0; i < int (remapSlots.size()); ++i) adoptCurves (i);
     noiseSlot.adopt();
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
@@ -178,7 +176,7 @@ void Engine::setOversampling (int factor) noexcept
     for (auto& v : voices)
     {
         for (auto& o : v.osc) o.prepare (rate * factor);
-        v.sub.prepare (rate * factor); v.noise.prepare (rate * factor);
+        v.sub.prepare (rate * factor); v.noise.prepare (rate * factor, factor > 1);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
     }
 }
@@ -211,13 +209,15 @@ void Engine::pickUpChanges (bool snap) noexcept
     {
         real = base;
         if (plan) applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
-        for (auto& v : voices)
-        {
-            v.stale = true;
-            // The curves belong to the plan: those of the previous one may be released from now on.
-            for (int o = 0; o < numOscs; ++o) v.osc[o].setCurves (plan ? plan->remaps[size_t (o * 2)].get() : nullptr, plan ? plan->remaps[size_t (o * 2 + 1)].get() : nullptr);
-        }
+        for (auto& v : voices) v.stale = true;
     }
+}
+
+void Engine::adoptCurves (int i) noexcept
+{
+    remapSlots[size_t (i)].adopt();
+    const int o = i / 2 * 2;
+    for (auto& v : voices) v.osc[i / 2].setCurves (remapSlots[size_t (o)].get(), remapSlots[size_t (o + 1)].get());
 }
 
 // A modulated value is left to applyRoutes(): the envelopes and LFOs must never see it without its
@@ -486,9 +486,10 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
         }
     if (! keep) v->sub.start (p[sub (SubPhase)] / 360, 0, random);
     // A recording starts again with each note, even when a voice goes from one to the next.
-    const float from01 = p[noise (NoiseStart)] + random.uni() * p[noise (NoiseStartRandom)];
+    float from01 = p[noise (NoiseStart)] + random.uni() * p[noise (NoiseStartRandom)];
+    if (from01 > 1) from01 -= 1;
     v->noiseOn = base[noise (NoiseOn)] > 0.5f;
-    if (const auto* s = noiseSlot.get(); s && v->noiseOn && (! keep || ! connected || ! v->noise.sounding())) v->noise.start (*s, from01 - std::floor (from01));
+    if (const auto* s = noiseSlot.get(); s && v->noiseOn && (! keep || ! connected || ! v->noise.sounding())) v->noise.start (*s, from01, keep);
     const bool glide = p[PortaTime] > 0.0005f && notes > 0 && (base[PortaAlways] > 0.5f || tied);
     if (glide) { if (! keep) v->pitchFrom = from; v->at().glide = 0; }
     else { v->pitchFrom = to; v->at().glide = 1; }
@@ -665,7 +666,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     if (const bool on = p[noise (NoiseOn)] > 0.5f; on != v.noiseOn)
     {
         v.noiseOn = on;
-        if (const auto* s = noiseSlot.get(); s && on && ! v.noise.sounding()) v.noise.start (*s, p[noise (NoiseStart)]);
+        if (const auto* s = noiseSlot.get(); s && on && ! v.noise.sounding()) v.noise.start (*s, p[noise (NoiseStart)], true);
     }
     if (const auto* s = noiseSlot.get(); s && v.noise.sounding())
     {
@@ -753,15 +754,23 @@ void Engine::beginStep() noexcept
     // A table is replaced in silence: down in 5 ms, swap, then up.
     for (int o = 0; o < numFades; ++o)
     {
-        const bool table = o < numOscs, other = table ? tableSlots[size_t (o)].changed() : noiseSlot.changed();
+        const bool table = o < numOscs;
+        bool other = table ? tableSlots[size_t (o)].changed() : noiseSlot.changed();
+        for (int w = 0; w < 2 && table; ++w) // so is a drawn curve, when it is heard
+            if (remapSlots[size_t (o * 2 + w)].changed())
+            {
+                bool used = false;
+                for (auto& v : voices) used |= v.active && v.osc[o].sounding() && WarpMode::isRemap (v.osc[o].warpMode (w));
+                if (used) other = true; else adoptCurves (o * 2 + w);
+            }
         const float slope = float (1 / (rate * 0.005));
         auto& f = tableFade[o];
         tableFadeAt[o] = f; tableFadeSlope[o] = other ? -slope : slope;
         f = clamp (f + tableFadeSlope[o] * float (n), 0.0f, 1.0f);
         if (tableFadeSlope[o] < 0 && (f == 0 || idle > 0))
         {
-            if (table) tableSlots[size_t (o)].adopt();
-            else if (const auto* s = noiseSlot.adopt()) for (auto& v : voices) if (v.active && v.noise.sounding()) v.noise.start (*s, 0);
+            if (table) { tableSlots[size_t (o)].adopt(); adoptCurves (o * 2); adoptCurves (o * 2 + 1); }
+            else if (const auto* s = noiseSlot.adopt()) for (auto& v : voices) if (v.active && v.noise.sounding()) { v.noise.rest(); v.noise.start (*s, 0, true); }
             tableFadeAt[o] = f; tableFadeSlope[o] = 0;
         }
     }

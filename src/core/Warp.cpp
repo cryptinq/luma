@@ -24,7 +24,11 @@ static const WarpInfo table[] = {
 static_assert (sizeof table / sizeof *table == WarpMode::Count);
 const WarpInfo& warpInfo (int m) { return table[m >= 0 && m < WarpMode::Count ? m : 0]; }
 
-static float shaperGain (Shaper s, float a) noexcept { return s == Shaper::Rectify ? 1 + 2 * a : std::exp2 (6 * a) - 0.9f; } // a rectified wave pushed further would be flat
+static float shaperGain (Shaper s, float a) noexcept 
+{
+    if (s == Shaper::Rectify) return 1 + 2 * a;      // pushed further, a rectified wave is flat
+    return std::exp2 (6 * a) - (s == Shaper::Diode ? 0.0f : 0.9f); // almost nothing of a quiet sound goes through a diode
+}
 using MakeUps = std::array<std::array<MakeUp, 129>, 8>;
 static const MakeUps& makeUps()
 {

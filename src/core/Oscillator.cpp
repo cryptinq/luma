@@ -356,6 +356,7 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
     for (int i = 0; i < n; ++i) k[i] = k0 + dk * float (i + 1);
     const auto below = [&] { apply (s - 1, r, y, dy, out, n, branch); };
     const auto straight = [&] { apply (s - 1, r, x, dx, out, n, branch); };
+    const bool blind = s > 0 && (mode[s - 1] == M::LowPass || mode[s - 1] == M::HighPass || mode[s - 1] == M::Downsample);
     const auto near = [&] (int i, float edge) { float d = x[i] - edge; d -= std::floor (d + 0.5f); return std::fabs (d) < std::fabs (dx[i]) && std::fabs (dx[i]) < 0.25f; };
     switch (m)
     {
@@ -396,14 +397,26 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
             below(); return;
         case M::Quantize:
             for (int i = 0; i < n; ++i) { y[i] = k[i] > std::fabs (dx[i]) ? wrap (std::floor (x[i] / k[i]) * k[i]) : x[i]; dy[i] = dx[i]; }
-            below(); return;
+            below();
+            for (int i = 0; i < n; ++i)
+            {
+                if (k[i] < 2 * std::fabs (dx[i])) continue; // the stairs are finer than the samples
+                float edge = std::floor (x[i] / k[i] + 0.5f) * k[i], before = edge - k[i], after = edge;
+                if (near (i, 0)) { edge = after = 0; before = std::floor (0.9999999f / k[i]) * k[i]; }
+                else if (edge <= 0 || edge >= 1 || ! near (i, edge)) continue;
+                out[i] += (probe (s - 1, r, wrap (after), dx[i], i) - probe (s - 1, r, wrap (before), dx[i], i)) * roundOff (x[i], edge, dx[i]);
+            }
+            return;
         case M::Flip:
             straight();
             for (int i = 0; i < n; ++i)
             {
+                // What a filter underneath gives cannot be worked out: the present sample is close enough.
+                const float now = out[i];
+                const auto height = [&] (float at) { return blind ? now : probe (s - 1, r, at, dx[i], i); };
                 if (x[i] >= k[i]) out[i] = -out[i];
-                if (near (i, k[i])) out[i] -= 2 * probe (s - 1, r, wrap (k[i]), dx[i], i) * roundOff (x[i], k[i], dx[i]);
-                if (near (i, 0)) out[i] += 2 * probe (s - 1, r, 0, dx[i], i) * roundOff (x[i], 0, dx[i]);
+                if (near (i, k[i])) out[i] -= 2 * height (wrap (k[i])) * roundOff (x[i], k[i], dx[i]);
+                if (near (i, 0)) out[i] += 2 * height (0) * roundOff (x[i], 0, dx[i]);
             }
             return;
         case M::OddEven:

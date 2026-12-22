@@ -142,12 +142,12 @@ const Sinc& sinc() noexcept { static const Sinc s; return s; }
 
 void prepareSamples() { sinc(); computedNoises(); }
 
-void SamplePlayer::start (const Sample& s, float where) noexcept
+void SamplePlayer::start (const Sample& s, float where, bool rising) noexcept
 {
-    const bool playing = alive;
+    if (alive && ! fresh) { tailPosition = position; tail = 1; }
+    else { fresh = true; fade = rising ? 0.0f : 1.0f; tail = 0; }
     position = double (clamp (where, 0.0f, 1.0f)) * std::max (0, s.length() - 1);
-    alive = true; fresh = true;
-    if (! playing) fade = 1;
+    alive = true;
 }
 
 void SamplePlayer::step (const Sample& s, const SampleTargets& to, int samples) noexcept
@@ -158,9 +158,9 @@ void SamplePlayer::step (const Sample& s, const SampleTargets& to, int samples) 
     if (fresh) speed = want;
     dspeed = (want - speed) / samples;
     loop = to.loop;
-    // Up to 1.4 of the recording's rate, what folds stays above what can be heard.
+    // Up to 1.4 when oversampled: what folds stays above what can be heard.
     int best = 0;
-    for (double x = std::max (speed, want); x > 1.4 && best < s.numLevels() - 1; x *= 0.5) ++best;
+    for (double x = std::max (speed, want); x > fastest && best < s.numLevels() - 1; x *= 0.5) ++best;
     from = fresh ? best : std::min (level, s.numLevels() - 1);
     level = best;
     mixAt = from == level ? 1.0f : 0.0f; dmix = from == level ? 0.0f : k;
@@ -203,24 +203,34 @@ void SamplePlayer::render (const Sample& s, float* left, float* right, float* mo
             if (mixAt < 1) read (from, at, g * (1 - mixAt), y);
             if (mixAt > 0) read (level, at, g * mixAt, y);
         };
-        if (loop && cross > 0 && position > turn)
+        const auto sound = [&] (double at, float g)
         {
-            const float x = clamp (float ((position - turn) / cross), 0.0f, 1.0f);
-            both (position, std::cos (x * float (kPi / 2))); both (position - turn, std::sin (x * float (kPi / 2)));
-        }
-        else both (position, 1);
+            if (loop && cross > 0 && at > turn)
+            {
+                const float x = clamp (float ((at - turn) / cross), 0.0f, 1.0f);
+                both (at, g * std::cos (x * float (kPi / 2))); both (at - turn, g * std::sin (x * float (kPi / 2)));
+            }
+            else both (at, g);
+        };
+        const auto onwards = [&] (double& at)
+        {
+            at += speed;
+            if (at < length) return true;
+            if (loop) at = std::fmod (at - (cross > 0 ? turn : length), length);
+            return loop || at <= length + 8;
+        };
+        const float old = tail * tail * (3 - 2 * tail);
+        sound (position, 1 - old);
+        if (tail > 0) sound (tailPosition, old);
         mixAt = std::min (1.0f, mixAt + dmix);
         fade = clamp (fade + dfade, 0.0f, 1.0f);
         const float g = fade * fade * (3 - 2 * fade);
         left[i] += y[0] * g * l; right[i] += y[1] * g * r;
         if (mono) mono[i] += (y[0] + y[1]) * 0.5f * g;
         l += dl; r += dr;
-        speed += dspeed; position += speed;
-        if (position >= length)
-        {
-            if (loop) position = std::fmod (position - (cross > 0 ? turn : length), length);
-            else if (position > length + 8) alive = false;
-        }
+        speed += dspeed;
+        if (! onwards (position)) alive = tail > 0;
+        if (tail > 0) { tail = onwards (tailPosition) ? std::max (0.0f, tail - std::fabs (dfade)) : 0.0f; }
         if (fade <= 0 && dfade < 0) alive = false;
     }
 }

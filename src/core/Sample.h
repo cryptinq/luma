@@ -47,9 +47,11 @@ struct SampleTargets // reached at the end of a step
 class SamplePlayer
 {
 public:
-    void prepare (double oversampledRate) noexcept { rate = oversampledRate; }
-    void start (const Sample&, float from) noexcept; // from: 0 to 1
-    void rest() noexcept { alive = false; fade = 0; }
+    void prepare (double oversampledRate, bool oversampled) noexcept { rate = oversampledRate; fastest = oversampled ? 1.4 : 1.0; }
+    // from: 0 to 1. A player that is already heard goes there by a crossfade. rising: it enters within a few
+    // milliseconds, for when nothing else hides its start.
+    void start (const Sample&, float from, bool rising) noexcept;
+    void rest() noexcept { alive = false; fade = tail = 0; }
     bool sounding() const noexcept { return alive; }
     void step (const Sample&, const SampleTargets&, int samples) noexcept;
     void render (const Sample&, float* left, float* right, float* mono, int n) noexcept;
@@ -59,6 +61,9 @@ private:
     float l = 0, r = 0, dl = 0, dr = 0, fade = 0, dfade = 0;
     int level = 0, from = 0;     // from: the level being left during this step
     float mixAt = 1, dmix = 0;
+    double fastest = 1.4;        // reading speed from which a lower rate is used
+    double tailPosition = 0;     // where it was before it started again, and how much of it is left
+    float tail = 0;
     bool alive = false, fresh = true, loop = true;
 };
 }
