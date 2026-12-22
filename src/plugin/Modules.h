@@ -48,6 +48,7 @@ std::vector<int>& listOf (FxPatch&, const Place&);
 bool placeOf (const FxPatch&, int slot, Place&, int& index); // false: nowhere
 
 // Effects. at: position in the list, -1 for the end. They return the slot, or -1 when all are taken.
+bool takes (const Processor&, int m, const Copy&); // whether it can be pasted there: a splitter does not go in a lane
 int addEffect (Processor&, const Place&, int type, int at = -1); // a splitter goes in a rack only
 void removeEffect (Processor&, int slot);                // with its modulations, and what its lanes hold
 void moveEffect (Processor&, int slot, const Place&, int at); // at: before which module of the present list

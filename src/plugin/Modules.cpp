@@ -58,9 +58,15 @@ Copy copy (const Sound& s, int m)
     return c;
 }
 
+bool takes (const Processor& p, int m, const Copy& c)
+{
+    if (! alike (c.from, m)) return false;
+    Place place; int index = 0;
+    return m < Fx1 || fxLanes (c.effect.type) == 0 || ! placeOf (p.patch().fx, m - Fx1, place, index) || place.splitter < 0;
+}
 void paste (Processor& p, int m, const Copy& c, bool withModulations)
 {
-    if (! alike (c.from, m)) return;
+    if (! takes (p, m, c)) return;
     p.beginEdit();
     const EffectsHeld held (p);
     if (m >= Fx1) // the lanes that go take what they hold with them

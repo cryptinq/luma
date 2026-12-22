@@ -5,7 +5,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | Exigence | État | Preuve |
 |---|---|---|
 | 7.1 Trajet : voix, volume ENV 1, sortie | fait | alias_wavetable, block_invariance, N3 |
-| 7.1 Bus Main, 1, 2 et Direct (dont la sortie directe de Sub et Noise) | à faire | phase 8 |
+| 7.1 Bus Main, 1, 2 et Direct (dont la sortie directe de Sub et Noise) | fait | `mixer_routing`, `click_mixer` |
 | 7.1 Modulation par voix vers destination globale : dernière voix | fait | modulation_depth, « Macros and amounts are destinations too » |
 | 7.2 On/off, octave, demi-ton, fin, coarse, niveau, panoramique, clavier | fait | tuning, modulation_depth |
 | 7.2 Modes d'accord harmoniques et ratio | fait | « Tuning by harmonics and by ratio… », « Oscillator page: warps, tuning… » |
@@ -30,15 +30,15 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.10 Filtres 1 et 2, échelle, variable d'état, doubles, morphing | fait | filter_response, filter_tuning, filter_routing |
 | 7.10 Peignes, flangers, phasers, égaliseurs, divers | fait | filter_response, filter_stability, filter_sweeps |
 | 7.10 Ajouts de Serum 2 | fait | filter_response, filter_tuning, filter_stability |
-| 7.10 Filtre dessiné | à faire | |
-| 7.11 Mixeur | à faire | |
+| 7.10 Filtre dessiné | fait | `filter_drawn`, « The four drawn filters… » |
+| 7.11 Mixeur | fait | `mixer_routing`, « Mixer page… », captures |
 | 7.12 Dix modules d'effets de base et rack Main | fait | `alias_drive`, `click_effects`, `effect_settings`, `tests/FxTests.cpp`, « Effects page… », N9 |
-| 7.12 Décaleur, convolution, utility, séparateurs, trois racks | à faire | |
+| 7.12 Décaleur, convolution, utility, séparateurs, trois racks | fait | `convolution`, `splitters`, `splitter_mid_side`, `tests/MixerTests.cpp`, « Racks and lanes… » |
 | 7.12 Presets de module et de rack | fait | « Presets of a module and of a rack » |
 | 7.13 Quatre enveloppes AHDSR, courbures, synchro, legato inversé, édition | fait | modulation_depth, block_invariance, captures |
 | 7.14 LFO dessinés, déclenchement, vitesse, calage, mouvement, portée | fait | N7, « Curve editor », modulation_depth |
 | 7.14 Suivi du swing | à faire | |
-| 7.14 LFO Path, Chaos, S&H | à faire | |
+| 7.14 LFO Path, Chaos, S&H | fait | `lfo_kinds`, « The square of an LFO… » |
 | 7.14 Bibliothèque de formes, copie entre LFO | fait | « Curve editor » |
 | 7.15 Sources MIDI, aléas, macros, constante | fait | « MIDI sources reach the matrix » |
 | 7.15 Sources audio | fait | « Audio sources of the matrix are heard » |
@@ -61,7 +61,8 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | fait | `preset_change`, `tests/PresetTests.cpp`, N10 |
 | 8.1 Pages OSC, FX, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens », « Effects page… » |
 | 8.1 Éditeur de tables | fait | « Wavetable editor… », captures |
-| 8.1 Page MIX, panneaux ARP et CLIP | à faire | |
+| 8.1 Page MIX | fait | « Mixer page… », captures |
+| 8.1 Panneaux ARP et CLIP | à faire | phase 11 |
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |

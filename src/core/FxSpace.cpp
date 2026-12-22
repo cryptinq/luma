@@ -53,7 +53,8 @@ class ShifterFx final : public Effect
         while (s > longest) s /= 2;
         const float to = std::max (2.0f, float (s * fs)), k = 1 - std::exp (-float (n) / float (fs * 0.06));
         time.to (fresh || std::fabs (to - time.v) < 0.5f ? to : time.v + (to - time.v) * k, n, fresh);
-        feedback.to (p[ShiftFeedback], n, fresh);
+        // Both bands together can be louder than what came in: the repeats never grow, and they end.
+        feedback.to (p[ShiftFeedback] * 0.99f / (std::sqrt (p[ShiftBalance]) + std::sqrt (1 - p[ShiftBalance])), n, fresh);
         gain.to (dbToGain (p[ShiftLevel]), n, fresh);
     }
     void render (float* l, float* r, int n) noexcept override
@@ -91,6 +92,7 @@ class ConvolutionFx final : public Effect
     void design (const float* p, float, int n, const FxClock&, const FxCurves* c) noexcept override
     {
         const Impulse* want = c ? c->impulse.get() : nullptr;
+        if (fresh) { now = want; swing = 1; feed = 1; } // from the start: the attack is whole
         if (want != now && swing <= 0) { if (now) feed = 0; now = want; engine.clear(); }
         dswing = (want != now ? -1.0f : 1.0f) / float (fs * 0.005); // another response: this one goes out first
         engine.setLength (p[ConvLength]);

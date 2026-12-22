@@ -55,13 +55,27 @@ TEST_CASE ("fuzz")
             }
             for (int k = pick (4); k-- > 0;) p.parameter (pick (P::Count)).setValueNotifyingHost (pick (4) ? uni() : float (pick (2)));
             if (pick (12) == 0)
-                switch (pick (6))
+                switch (pick (10))
                 {
                     case 0: p.loadPreset (factory::preset (size_t (pick (int (factory::presets().size()))))); break;
                     case 1: p.undo(); break;
                     case 2: module::addEffect (p, 0, pick (FxKind::Count)); break;
                     case 3: p.addRoute (1 + pick (Source::Count - 1), pick (P::Count), uni() * 2 - 1); break;
                     case 4: if (const auto r = p.patch().fx.racks[0]; ! r.empty()) module::removeEffect (p, r[size_t (pick (int (r.size())))]); break;
+                    case 5: // anywhere: another rack, a lane
+                    {
+                        const auto fx = p.patch().fx;
+                        const int slot = pick (kFxSlots), into = pick (kFxSlots);
+                        if (fx.slots[size_t (slot)].type < 0 || slot == into) break;
+                        const int lanes = fx.slots[size_t (into)].type < 0 ? 0 : fxLanes (fx.slots[size_t (into)].type);
+                        int rack = pick (kRacks);
+                        if (lanes > 0) { module::Place in; int at = 0; if (module::placeOf (fx, into, in, at)) rack = in.rack; }
+                        module::moveEffect (p, slot, lanes > 0 && fxLanes (fx.slots[size_t (slot)].type) == 0 ? module::Place (rack, into, pick (lanes)) : module::Place (rack), pick (3));
+                        break;
+                    }
+                    case 6: p.edit ([&] (Patch& q) { q.fx.slots[size_t (pick (kFxSlots))].impulse = Sample::room (pick (int (Sample::roomNames().size()))); }); break;
+                    case 7: p.edit ([&] (Patch& q) { const auto& all = DrawnFilter::presets(); const auto& d = all[size_t (pick (int (all.size())))].second; if (pick (2)) q.drawn[size_t (pick (P::numFilters))] = d; else q.fx.slots[size_t (pick (kFxSlots))].drawn = d; }); break;
+                    case 8: p.edit ([&] (Patch& q) { auto& path = q.paths[size_t (pick (P::numLfos))]; path = {}; path.points.clear(); for (int i = 2 + pick (20); i-- > 0;) path.points.push_back ({ uni(), uni() }); path.closed = pick (2); path.round = pick (2); }); break;
                     default:
                     {
                         juce::MemoryBlock b;
@@ -81,6 +95,7 @@ TEST_CASE ("fuzz")
         {
             const int type = p.patch().fx.slots[size_t (s)].type;
             if (type == FxKind::Delay) p.setParam (P::fx (s, P::FxFirst + int (FxP::DelayFeedback)), 0.2f);
+            if (type == FxKind::Shifter) p.setParam (P::fx (s, P::FxFirst + int (FxP::ShiftFeedback)), 0.2f);
             if (type == FxKind::Reverb) p.setParam (P::fx (s, P::FxFirst + int (FxP::ReverbDecay)), 0.2f);
         }
         double top = 1;

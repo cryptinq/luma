@@ -362,6 +362,7 @@ std::vector<ParamInfo> build()
         b.choice (i + "out", n + "Output", { "Main", "Bus 1", "Bus 2", "Direct", "None" }, 0);
         b.level (i + "bus1", n + "to Bus 1", 0).decibels = 2; b.level (i + "bus2", n + "to Bus 2", 0).decibels = 2;
         b.toggle (i + "mute", n + "Mute", false);
+        b.level (i + "amount", n + "Output Amount", 1).decibels = 2; b.level (i + "direct", n + "to Direct", 0).decibels = 2;
     }
     for (int f = 0; f < P::numFilters; ++f) b.add ("filter" + std::to_string (f + 1) + "_pan", "Filter " + std::to_string (f + 1) + " Pan", -1, 1, 0, Unit::Pan);
     voice (from);

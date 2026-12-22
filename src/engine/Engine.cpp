@@ -816,12 +816,12 @@ void Engine::routeVoice (Voice& v, int n) noexcept
     const auto lead = [&] (int s, float rest, bool snap)
     {
         const float* q = p + strip (s, 0);
-        const float open = g.open[s].value, bus[] = { 0, q[StripBus1] * q[StripBus1], q[StripBus2] * q[StripBus2], 0 };
+        const float open = g.open[s].value, bus[] = { 0, q[StripBus1] * q[StripBus1], q[StripBus2] * q[StripBus2], q[StripDirect] * q[StripDirect] }, amount = q[StripAmount] * q[StripAmount];
         v.goes[s] = 0;
         for (int d = 0; d < numMixes; ++d)
         {
             auto& r = v.to[s][d];
-            r.to ((rest * g.place[s][d].value + bus[d]) * open, k, snap);
+            r.to ((rest * amount * g.place[s][d].value + bus[d]) * open, k, snap);
             if (r.v != 0 || r.d != 0) v.goes[s] |= 1u << d;
         }
         v.mixes |= v.goes[s];
@@ -844,7 +844,7 @@ void Engine::routeVoice (Voice& v, int n) noexcept
     }
     const bool snap = v.fresh || v.still == 3;
     const float series = v.end().series.value * on[1];
-    v.series.to (series, k, snap);
+    v.series.to (series * g.open[numSources].value, k, snap);
     for (int f = 0; f < numFilters; ++f)
     {
         const float pan = p[filterPan (f)];

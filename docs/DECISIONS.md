@@ -134,3 +134,18 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Init est un preset comme les autres** : verrous et suréchantillonnage restent.
 - **Preset d'oscillateur** : il garde la place d'où il vient (A, B ou C), pour que la source d'un warp FM suive la même règle que le copier-coller.
 - **Contenu d'usine** : CC0, texte dans `tools/factory/LICENSE.txt`, joint aux paquets.
+
+## Phase 8 : mixeur, racks, mouvement
+
+- **Quatre mélanges** (Main, Bus 1, Bus 2, Direct), calculés ensemble. Un bus peut alimenter l'autre, jamais en boucle : le deuxième sens est ignoré tant que le premier est actif.
+- **Séparateurs** : pentes de 24 dB par octave (Linkwitz-Riley). Leurs bandes additionnées redonnent le son d'origine, à sa phase près. Le mix du séparateur part de ce son déjà tourné, sinon un mix à 50 % creuserait les coupures. Un séparateur ne va que dans un rack, jamais dans une bande.
+- **Convolution sans latence** : les 64 premiers échantillons sont calculés un par un, puis des blocs de 64, 512 et 4096. Le travail des grands blocs est étalé dans le temps. Dix secondes de réponse au plus.
+- **Longueur de la réponse** : chaque bloc est exact par lui-même (fenêtres recouvrantes), et l'ancienne longueur se fond dans la nouvelle pendant un bloc. L'addition des queues laissait un clic à −50 dB, on est maintenant à −75 dB. Le coût ne double que pendant le changement.
+- **Changer de réponse** : l'ancienne s'éteint en 5 ms, et ce qui entre dans la nouvelle arrive en 10 ms, sinon le son coupé claquerait à chaque écho.
+- **Gains qui descendent au silence** (utility, bandes) : de −96 dB à leur maximum, la course est surtout donnée à ce qui s'entend.
+- **LFO Path, Lorenz, Rössler, S&H** : deux sorties, X et Y, chacune avec son onglet à glisser. Le chaos est lu dans une trajectoire calculée une fois : même son sur chaque machine, et le rendu ne dépend pas du bloc.
+- **Filtre dessiné** : quatre filtres aux coins d'un carré, huit éléments chacun. X et Y mélangent leurs réglages, pas leurs sons : la courbe affichée est exactement celle que l'on entend.
+- **Nombres abîmés** : JUCE compte les chiffres d'un exposant dans un entier sans vérifier. Un état dont un nombre a trop de chiffres est refusé avant d'y arriver (`state::fromJson`). Trouvé par le contrôle « undefined » de la CI.
+- **Dosages du mixeur** : une bande a une destination principale avec son dosage, plus des envois dosés vers Bus 1, Bus 2 et Direct. Les quatre mélanges sont donc tous réglables en même temps.
+- **Décaleur réinjecté** : le gain de sa boucle est ramené sous 1, quel que soit l'équilibre des deux bandes. Même à 100 %, les répétitions finissent par s'éteindre.
+- **Réponses de convolution** : découpées en fond quand on dépose un fichier ou qu'on parcourt les presets. Quand l'hôte rend un projet, c'est fait dans son appel : un export peut partir juste après et doit déjà tout entendre.

@@ -594,12 +594,12 @@ void PathView::paint (juce::Graphics& g)
     const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
     {
         if (on (P::strip (strip, P::StripMute))) return;
-        for (int b = 0; b < 2; ++b) if (ui.p.parameter (P::strip (strip, P::StripBus1 + b)).getValue() > 0) { reached[P::ToBus1 + b] = true; wire (right (from), left (8 + b), c.withMultipliedAlpha (0.5f)); }
+        for (auto [p, to] : { std::pair { int (P::StripBus1), int (P::ToBus1) }, { int (P::StripBus2), int (P::ToBus2) }, { int (P::StripDirect), int (P::ToDirect) } }) if (ui.p.parameter (P::strip (strip, p)).getValue() > 0) { reached[to] = true; wire (right (from), left (7 + to), c.withMultipliedAlpha (0.5f)); }
     };
     const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
     {
         const int to = choice (P::strip (strip, P::StripOut));
-        if (to != P::Nowhere && ! on (P::strip (strip, P::StripMute))) { reached[to] = true; wire (right (from), left (7 + to), c, bend); }
+        if (to != P::Nowhere && ui.p.parameter (P::strip (strip, P::StripAmount)).getValue() > 0 && ! on (P::strip (strip, P::StripMute))) { reached[to] = true; wire (right (from), left (7 + to), c, bend); }
         besides (strip, from, c);
     };
     for (int o = 0; o < P::numSources; ++o)
@@ -613,13 +613,15 @@ void PathView::paint (juce::Graphics& g)
         if (! taken) send (o, o, c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
         else besides (o, o, c);
     }
-    if (f[0]) { if (series && f[1]) { wire (right (5), left (6), theme::action); besides (P::numSources, 5, theme::wave); } else send (P::numSources, 5, theme::wave, f[1] ? -26.0f : 0.0f); }
+    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (right (5), left (6), theme::action); besides (P::numSources, 5, theme::wave); } else send (P::numSources, 5, theme::wave, f[1] ? -26.0f : 0.0f); }
     if (f[1]) send (P::numSources + 1, 6, theme::wave);
     // The buses that are used, then what leaves.
-    for (int b = 0; b < 2; ++b)
+    // The one that feeds the other comes first. Both cannot: then the second one goes to the main mix.
+    const bool oneFeeds = choice (P::busOut (0)) == P::BusToOther, twoFeeds = choice (P::busOut (1)) == P::BusToOther && ! oneFeeds;
+    for (int b : { twoFeeds ? 1 : 0, twoFeeds ? 0 : 1 })
         if (reached[P::ToBus1 + b])
         {
-            const int to = choice (P::busOut (b)), target = to == P::BusToOther ? P::ToBus2 - b : to == P::BusToDirect ? int (P::ToDirect) : int (P::ToMain);
+            const int to = b == 1 && oneFeeds && choice (P::busOut (1)) == P::BusToOther ? int (P::BusToMain) : choice (P::busOut (b)), target = to == P::BusToOther ? P::ToBus2 - b : to == P::BusToDirect ? int (P::ToDirect) : int (P::ToMain);
             reached[target] = true;
             const auto x = box (8 + b).getRight() + 5 + 3 * float (b);
             juce::Path p; p.startNewSubPath (right (8 + b)); p.lineTo (x, right (8 + b).y); p.lineTo (x, right (7 + target).y); p.lineTo (right (7 + target));

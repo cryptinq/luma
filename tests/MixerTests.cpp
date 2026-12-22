@@ -80,6 +80,10 @@ TEST_CASE ("Mixer: sends, direct, and buses that feed each other", "[quick]")
     CHECK (apart (with ([&] (Engine& e, Patch& p) { invert (e, p, 0, 0); put (e, P::strip (0, P::StripOut), P::ToBus1); }), dry) < -120);
     CHECK (apart (sum (with ([&] (Engine& e, Patch& p) { invert (e, p, 0, 0); put (e, P::strip (0, P::StripOut), P::ToBus1); put (e, P::busOut (0), P::BusToMainEffects); }), dry), nothing) < -100);
     // Inside out: what is sent to an inverted bus takes away as much as it was sent.
+    // Amounts: 40 % to the main mix, 70 % past the effects.
+    CHECK (apart (with ([&] (Engine& e, Patch& p) { invert (e, p, 0, 0); put (e, P::strip (0, P::StripAmount), 0.4f); put (e, P::strip (0, P::StripDirect), 0.7f); }), sum (nothing, dry, 0.49f - 0.16f)) < -100);
+    // The first filter silenced in series: nothing goes on to the second one.
+    CHECK (apart (with ([] (Engine& e, Patch&) { put (e, P::filter (0, P::FltOn), 1); put (e, P::filter (1, P::FltOn), 1); put (e, P::FilterSeries, 1); put (e, P::strip (P::numSources, P::StripMute), 1); }), nothing) < -200);
     const auto sent = with ([&] (Engine& e, Patch& p) { invert (e, p, 1, 0); put (e, P::strip (0, P::StripBus1), 1); });
     CHECK (apart (sent, nothing) < -100);
     // One bus into the other, both ways; and both at once does not go round.
@@ -218,6 +222,52 @@ TEST_CASE ("Frequency shifter: every partial moves by as much, on one side only"
         }
 }
 
+TEST_CASE ("The shifter that feeds itself never grows, and dies out", "[quick]")
+{
+    for (float balance : { 0.0f, 0.3f, 0.5f, 1.0f })
+        for (float shift : { 0.0f, 0.2f })
+            for (float spread : { 0.0f, 0.5f })
+            {
+                CAPTURE (balance, shift, spread);
+                auto fx = makeEffect (FxKind::Shifter);
+                fx->prepare (48000);
+                std::array<float, kFxParams> v {};
+                const auto& list = fxTypes()[size_t (FxKind::Shifter)].params;
+                for (size_t i = 0; i < list.size(); ++i) v[i] = list[i].def;
+                v[ShiftAmount] = shift; v[ShiftBalance] = balance; v[ShiftSpread] = spread; v[ShiftFeedback] = 1; v[ShiftTime] = 0.01f;
+                std::mt19937 dice (1); std::uniform_real_distribution<float> any (-0.5f, 0.5f);
+                float top = 0, end = 0;
+                for (int k = 0; k < 48000 * 30 / kTick; ++k)
+                {
+                    float l[kTick], r[kTick];
+                    for (int i = 0; i < kTick; ++i) l[i] = r[i] = k < 480 ? any (dice) : 0;
+                    fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (l, r, kTick);
+                    for (int i = 0; i < kTick; ++i) { const float x = std::max (std::fabs (l[i]), std::fabs (r[i])); top = std::max (top, x); if (k > 48000 * 29 / kTick) end = std::max (end, x); if (! std::isfinite (x)) top = 1e9f; }
+                }
+                CHECK (top < 20); CHECK (end < 1e-3f);
+            }
+}
+
+TEST_CASE ("The first note through a convolution keeps its attack", "[quick]")
+{
+    auto fx = makeEffect (FxKind::Convolution);
+    fx->prepare (48000);
+    std::vector<float> one (64, 0.0f); one[0] = 1; auto two = one;
+    FxCurves c { ShapeTable(), ShapeTable(), Impulse::of (Sample::create ("one", 48000, std::move (one), std::move (two)), 48000), DrawnFilter::usual() };
+    std::array<float, kFxParams> v {};
+    const auto& list = fxTypes()[size_t (FxKind::Convolution)].params;
+    for (size_t i = 0; i < list.size(); ++i) v[i] = list[i].def;
+    for (int again = 0; again < 2; ++again)
+    {
+        if (again) fx->reset();
+        std::vector<float> l (480), r (480), was;
+        for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.5f * std::sin (float (i) * 0.13f + 1);
+        was = l;
+        for (size_t i = 0; i < l.size(); i += kTick) { fx->step (v.data(), 1, kTick, {}, &c); fx->process (l.data() + i, r.data() + i, kTick); }
+        CHECK (analysis::level (l.data(), 48).peak > 0.9 * analysis::level (was.data(), 48).peak);
+    }
+}
+
 TEST_CASE ("click_mixer", "[quick]")
 {
     const auto top = [] (const std::function<void (Engine&, Patch&, int)>& at)
@@ -230,7 +280,7 @@ TEST_CASE ("click_mixer", "[quick]")
         const MidiEvent on { 0, 0x90, 45, 100 };
         for (int b = 0; b < 750; ++b) { at (e, p, b); const AudioThreadScope watched; e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0, {}); }
         double m = 0;
-        for (size_t i = 4804; i < l.size(); ++i) m = std::max (m, std::fabs (double (l[i]) - 4.0 * l[i - 1] + 6.0 * l[i - 2] - 4.0 * l[i - 3] + l[i - 4]));
+        for (auto* x : { &l, &r }) for (size_t i = 4804; i < x->size(); ++i) m = std::max (m, std::fabs (double ((*x)[i]) - 4.0 * (*x)[i - 1] + 6.0 * (*x)[i - 2] - 4.0 * (*x)[i - 3] + (*x)[i - 4]));
         return analysis::db (m);
     };
     double worst = -300;
@@ -238,6 +288,8 @@ TEST_CASE ("click_mixer", "[quick]")
     const auto look = [&] (const std::string& name, const std::function<void (Engine&, Patch&, int)>& f) { const double d = top (f); if (std::getenv ("HOULE_VERBOSE")) std::printf ("%-28s %7.1f\n", name.c_str(), d); if (d > worst) { worst = d; where = name; } };
     const auto flip = [&] (int param, float a, float b, const Setup& start = {}) { look (registry()[size_t (param)].id, [=] (Engine& e, Patch& p, int i) { if (i == 0) { if (start) start (e, p); put (e, param, a); } if (i % 40 == 20) put (e, param, i % 80 == 20 ? b : a); }); };
     for (int to = P::ToBus1; to <= P::Nowhere; ++to) flip (P::strip (0, P::StripOut), 0, float (to));
+    flip (P::strip (0, P::StripAmount), 1, 0.3f); flip (P::strip (0, P::StripDirect), 0, 1);
+    flip (P::strip (P::numSources, P::StripMute), 0, 1, [] (Engine& e, Patch&) { for (int f = 0; f < 2; ++f) { put (e, P::filter (f, P::FltOn), 1); put (e, P::filter (f, P::FltCutoff), 4000); } put (e, P::FilterSeries, 1); });
     flip (P::strip (0, P::StripMute), 0, 1); flip (P::strip (0, P::StripBus1), 0, 1); flip (P::strip (0, P::StripBus2), 0, 1);
     flip (P::mixStrip (0, P::MixMute), 0, 1); flip (P::mixStrip (0, P::MixLevel), 1, 0.2f); flip (P::mixStrip (0, P::MixPan), 0, 1);
     const Setup bus = [] (Engine& e, Patch&) { put (e, P::strip (0, P::StripOut), P::ToBus1); };

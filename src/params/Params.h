@@ -70,8 +70,8 @@ constexpr int fx (int slot, int p) { return fxBase + slot * FxSlotParams + p; }
 constexpr bool isFx (int p) { return p >= fxBase && p < fxBase + numFxSlots * FxSlotParams; }
 
 // The mixer. A strip for each source, then for each filter: where what no filter takes goes, how much goes to
-// each bus besides. Level and pan are those of the source; the filters have a pan of their own.
-enum Strip : int { StripOut, StripBus1, StripBus2, StripMute, StripParams };
+// each bus and to the direct mix besides. Level and pan are those of the source; the filters have a pan of their own.
+enum Strip : int { StripOut, StripBus1, StripBus2, StripMute, StripAmount, StripDirect, StripParams };
 enum : int { ToMain, ToBus1, ToBus2, ToDirect, Nowhere }; // values of StripOut; the first four are also the mixes
 constexpr int numStrips = numSources + numFilters, numMixes = 4, mixBase = fxBase + numFxSlots * FxSlotParams;
 constexpr int strip (int s, int p) { return mixBase + s * StripParams + p; }

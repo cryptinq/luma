@@ -32,10 +32,11 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         {
             out = std::make_unique<Choice> (u, P::strip (w, P::StripOut), w < P::numSources ? "THE REST TO" : "TO", w < P::numSources ? "where what no filter takes goes" : "where what comes out goes");
             knob (P::strip (w, P::StripBus1), "BUS 1", "sent to the first bus besides"); knob (P::strip (w, P::StripBus2), "BUS 2", "sent to the second bus besides");
+            knob (P::strip (w, P::StripAmount), "AMOUNT", "how much goes to the destination above"); knob (P::strip (w, P::StripDirect), "DIRECT", "sent past all the effects besides");
         }
         else if (w == P::numStrips + P::ToBus1 || w == P::numStrips + P::ToBus2) out = std::make_unique<Choice> (u, P::busOut (w - P::numStrips - 1), "TO", "where it goes after its effects");
         if (out) addAndMakeVisible (*out);
-        if (rack() >= 0) addAndMakeVisible (open);
+        if (rack() >= 0) { addAndMakeVisible (open); view.setViewedComponent (&inside, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (6); addAndMakeVisible (view); }
         const int f = w - P::numSources, m = w - P::numStrips;
         knob (w < P::numOscs ? P::osc (w, P::OscPan) : w == P::SourceSub ? P::sub (P::SubPan) : w == P::SourceNoise ? P::noise (P::NoisePan) : m < 0 ? P::filterPan (f) : P::mixStrip (m, P::MixPan), "PAN");
         knob (w < P::numOscs ? P::osc (w, P::OscLevel) : w == P::SourceSub ? P::sub (P::SubLevel) : w == P::SourceNoise ? P::noise (P::NoiseLevel) : m < 0 ? P::filter (f, P::FltLevel) : P::mixStrip (m, P::MixLevel), "LEVEL");
@@ -65,7 +66,7 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         if (list == shown && types == shownTypes) return;
         shown = list; shownTypes = types;
         effects.clear();
-        for (size_t i = 0; i < list.size(); ++i) addAndMakeVisible (effects.add (new Switch (ui, P::fx (list[i].first, P::FxOn), fxTypes()[size_t (types[i])].name, "effect on or off")));
+        for (size_t i = 0; i < list.size(); ++i) inside.addAndMakeVisible (effects.add (new Switch (ui, P::fx (list[i].first, P::FxOn), fxTypes()[size_t (types[i])].name, "effect on or off")));
         resized(); repaint();
     }
     bool value (int p) const { return ui.p.parameter (p).getValue() > 0.5f; }
@@ -81,8 +82,7 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         g.setColour (level > 1 ? theme::action : theme::wave); g.fillRoundedRectangle (m.withTop (m.getBottom() - h), 2);
         g.setColour (theme::line); g.fillRect (m.getX(), m.getY() + m.getHeight() * 6 / 66, m.getWidth(), 1.0f); // 0 dB
         g.setColour (theme::dim); g.setFont (theme::label (10));
-        if (hidden > 0) g.drawText ("and " + juce::String (hidden) + " more", 8, getHeight() - 140, getWidth() - 12, 14, Justification::centredLeft);
-        else if (rack() >= 0 && shown.empty()) g.drawText ("no effect", 8, listTop, getWidth() - 12, 16, Justification::centredLeft);
+        if (rack() >= 0 && shown.empty()) g.drawText ("no effect", 8, listTop, getWidth() - 12, 16, Justification::centredLeft);
     }
     void resized() override
     {
@@ -103,21 +103,17 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         knobs[last - 2]->setBounds (low.removeFromTop (54)); low.removeFromTop (4); knobs[last - 1]->setBounds (low);
         if (which < P::numStrips)
         {
-            auto sends = getLocalBounds().reduced (6).withTrimmedBottom (124).removeFromBottom (58);
-            knobs[0]->setBounds (sends.removeFromLeft (sends.getWidth() / 2)); knobs[1]->setBounds (sends);
+            auto sends = getLocalBounds().reduced (6).withTrimmedBottom (124).removeFromBottom (120);
+            for (int row : { 2, 0 }) { auto s = sends.removeFromTop (58); sends.removeFromTop (4); knobs[row]->setBounds (s.removeFromLeft (s.getWidth() / 2)); knobs[row + 1]->setBounds (s); }
         }
-        hidden = 0;
         if (rack() >= 0)
         {
             open.setBounds (r.removeFromTop (20)); r.removeFromTop (4);
             listTop = r.getY();
-            const int bottom = getHeight() - 142, room = std::max (0, (bottom - listTop) / 21);
-            for (int i = 0; i < effects.size(); ++i)
-            {
-                effects[i]->setVisible (i < room);
-                if (i < room) effects[i]->setBounds (r.removeFromTop (19).withTrimmedLeft (shown[size_t (i)].second * 8)); else ++hidden;
-                r.removeFromTop (2);
-            }
+            view.setBounds (r.withBottom (getHeight() - 130));
+            const int high = effects.size() * 21, w = view.getWidth() - (high > view.getHeight() ? view.getScrollBarThickness() + 2 : 0);
+            inside.setSize (w, high);
+            for (int i = 0; i < effects.size(); ++i) effects[i]->setBounds (shown[size_t (i)].second * 8, i * 21, w - shown[size_t (i)].second * 8, 19);
         }
     }
     const int which;
@@ -129,11 +125,13 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
     std::unique_ptr<Floater> balance;
     juce::OwnedArray<Push> filters;
     juce::OwnedArray<Floater> knobs;     // the last two: pan, level
+    juce::Component inside;              // the switches of its effects, as many as there are
     juce::OwnedArray<Switch> effects;
+    juce::Viewport view;
     std::vector<std::pair<int, int>> shown; // slot, whether it is in a lane
     std::vector<int> shownTypes;
     float level = 0;
-    int hidden = 0, listTop = 0;
+    int listTop = 0;
     bool on = true, muted = false;
 };
 

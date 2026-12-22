@@ -124,10 +124,32 @@ static void chunk (juce::OutputStream& s, const char* tag, const void* data, siz
     s.write (data, size);
 }
 
+// JUCE counts in an int without looking: a damaged number with too many digits is refused before it gets there.
+juce::var fromJson (const juce::String& text)
+{
+    bool quoted = false;
+    int digits = 0, most = 18;
+    juce::juce_wchar before = 0;
+    for (auto t = text.getCharPointer(); ! t.isEmpty();)
+    {
+        const auto c = t.getAndAdvance();
+        if (quoted) { if (c == '\\' && ! t.isEmpty()) ++t; else if (c == '"') quoted = false; continue; }
+        if (c == '"') quoted = true;
+        if (c >= '0' && c <= '9')
+        {
+            if (++digits == 1) most = before == '.' ? 1 << 30 : before == 'e' ? 6 : 18;
+            if (digits > most) return {};
+        }
+        else { digits = 0; if (! ((c == '+' || c == '-') && before == 'e')) before = c == 'E' ? 'e' : c; continue; }
+        before = c;
+    }
+    return juce::JSON::parse (text);
+}
+
 juce::String shapeToText (const Shape& s) { return juce::JSON::toString (toVar (s), true, 9); }
 bool textToShape (const juce::String& t, Shape& s)
 {
-    const auto v = juce::JSON::parse (t);
+    const auto v = fromJson (t);
     if (! v["points"].isArray()) return false;
     s = toShape (v, s);
     return true;
@@ -148,7 +170,7 @@ juce::File userFolder()
 static juce::String utf8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 bool readAbout (const void* data, size_t size, juce::String& name, About& a)
 {
-    const auto v = juce::JSON::parse (juce::String::fromUTF8 (static_cast<const char*> (data), int (size)));
+    const auto v = fromJson (juce::String::fromUTF8 (static_cast<const char*> (data), int (size)));
     if (! v.isObject()) return false;
     name = v["name"].toString().substring (0, 200);
     const auto text = [&] (const char* k, int most) { return v[k].toString().substring (0, most).toStdString(); };
@@ -343,7 +365,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         if (n < 0 || n > s.getNumBytesRemaining()) return false; // cut short
         const char* bytes = static_cast<const char*> (data) + s.getPosition();
         if (std::memcmp (tag, "META", 4) == 0) { juce::String unused; readAbout (bytes, size_t (n), unused, out.patch.about); }
-        if (std::memcmp (tag, "JSON", 4) == 0) root = juce::JSON::parse (juce::String::fromUTF8 (bytes, n));
+        if (std::memcmp (tag, "JSON", 4) == 0) root = fromJson (juce::String::fromUTF8 (bytes, n));
         if (std::memcmp (tag, "WAVT", 4) == 0)
         {
             juce::MemoryInputStream w (bytes, size_t (n), false);
