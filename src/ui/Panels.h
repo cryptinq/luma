@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Filter.h"
-#include "ui/Curves.h"
+#include "core/Warp.h"
+#include "ui/Sources.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 namespace houle
@@ -24,14 +25,21 @@ private:
     void drawRelief (const Wavetable&);
     juce::Point<float> place (float x, float y, float z) const;
     int osc;
+    bool warped() const { return warp.mode[0] != 0 || warp.mode[1] != 0; }
+    void cycle (float position, bool smooth, std::vector<float>& out) const; // one turn of the wave, warps applied
     std::shared_ptr<const Wavetable> table;
+    WarpSettings warp;                   // as it sounds now
+    std::array<Shape, 2> curves;
+    std::array<std::shared_ptr<const RemapSet>, 2> remaps;
     juce::Image relief;
     float shown = -1, start = 0;
+    int reliefAge = 0;                   // frames since the relief was drawn
+    bool reliefOld = false;
     bool on = true;
     std::unique_ptr<Gesture> gesture;
 };
 
-class OscPanel final : public juce::Component, private Live
+class OscPanel final : public juce::Component, public ModuleTarget, private Live
 {
 public:
     OscPanel (Ui&, int osc, std::function<void()> select);
@@ -39,16 +47,20 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void setExpanded (bool);
+    int module() const override { return osc; }
 private:
     void tick() override;
-    int osc;
+    void showTuning();
+    int osc, tuningMode = -1;
     bool expanded = false;
     std::function<void()> select;
     Switch on, smooth, track;
-    Push table, view;
+    Push table, view, swap;
+    ModuleButton menu;
     WaveView wave;
+    WarpSlot warp1, warp2;
     juce::OwnedArray<Floater> knobs;
-    Choice law, stack, memory;
+    Choice law, stack, memory, tuning;
     juce::String tableName;
 };
 
@@ -73,10 +85,11 @@ private:
     std::unique_ptr<Gesture> gesture;
 };
 
-class FilterPanel final : public juce::Component, private Live
+class FilterPanel final : public juce::Component, public ModuleTarget, private Live
 {
 public:
     FilterPanel (Ui&, int filter);
+    int module() const override { return module::Filter1 + filter; }
     void paint (juce::Graphics&) override;
     void resized() override;
 private:
@@ -85,10 +98,11 @@ private:
     void showTypes();
     int filter, type = -1;
     Switch on, clean;
+    ModuleButton menu;
     Push name, previous, next;
     FilterView view;
     juce::OwnedArray<Floater> knobs;
-    juce::OwnedArray<Push> sources;      // which oscillators go through this filter
+    juce::OwnedArray<Push> sources;      // which sources go through this filter
 };
 
 // The way of the sound, drawn: oscillators, filters, amplifier. The parts can be clicked.
@@ -100,7 +114,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 private:
     void tick() override;
-    juce::Rectangle<float> box (int part) const; // 0 to 2: oscillators, 3 and 4: filters, 5: amplifier
+    juce::Rectangle<float> box (int part) const; // 0 to 4: sources, 5 and 6: filters, 7: amplifier
     std::vector<float> seen;
 };
 
@@ -112,6 +126,8 @@ public:
 private:
     void choose (int);
     juce::OwnedArray<OscPanel> oscs;
+    SubPanel sub;
+    NoisePanel noise;
     FilterPanel filter1, filter2;
     PathView path;
     int chosen = 0;

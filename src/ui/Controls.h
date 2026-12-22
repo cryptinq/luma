@@ -28,6 +28,7 @@ public:
     void setCaption (const juce::String& c) { caption = c; repaint(); }
 
 private:
+    bool compact() const { return caption.isNotEmpty() && getHeight() < 54; } // one line of text: the caption, or the value under the mouse
     void tick() override;
     void set (float norm);
     void editText();
@@ -65,6 +66,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
     int dropParam() const override { return param.index; }
+    juce::String prefix;                 // said before the value, where there is no room for a caption
 private:
     void tick() override;
     Parameter& param;
@@ -93,6 +95,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     bool keyPressed (const juce::KeyPress&) override;
+    std::function<void()> menu;          // the right click
     std::function<void (juce::Point<int> inRoot)> copied; // dropped with Alt held
     const int source;
     bool selected = false;

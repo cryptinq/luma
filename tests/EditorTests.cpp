@@ -189,13 +189,13 @@ TEST_CASE ("Filter panel: types, curve, sources and the drawn path do what they 
         CHECK (p.parameter (P::filter (f, P::FltRes)).getValue() == Catch::Approx (res + 0.25f).margin (0.02));
     }
 
-    // A, B and C: every combination of the two filters, from the buttons.
-    for (int o = 0; o < P::numOscs; ++o)
+    // A, B, C, Sub and Noise: every combination of the two filters, from the buttons.
+    for (int o = 0; o < P::numSources; ++o)
         for (int f : { 0, 1, 0, 1 })
         {
             auto* panel = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (f, P::FltRes)) != nullptr; });
             auto* other = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (1 - f, P::FltRes)) != nullptr; });
-            const auto button = [&] (FilterPanel* x) { return findPart<Push> (*x, [&] (Push& b) { return b.getButtonText() == juce::String::charToString (juce::juce_wchar ('A' + o)); }); };
+            const auto button = [&] (FilterPanel* x) { return findPart<Push> (*x, [&] (Push& b) { return b.getButtonText() == juce::String::charToString (juce::juce_wchar ("ABCSN"[o])); }); };
             const bool here = button (panel)->selected, there = button (other)->selected;
             button (panel)->onClick(); editor.frame();
             CAPTURE (o, f, here, there);
@@ -213,6 +213,7 @@ TEST_CASE ("Filter panel: types, curve, sources and the drawn path do what they 
         click (x, y); CHECK (p.parameter (param).getValue() == before);
     };
     for (int o = 0; o < P::numOscs; ++o) flips (P::osc (o, P::OscOn), 40.0f / float (path->getWidth()), (float (o) + 0.5f) / 3);
+    for (int s : { 3, 4 }) flips (P::sourceOn (s), 100.0f / float (path->getWidth()), float (s - 2) / 3);
     flips (P::filter (0, P::FltOn), 0.3f, 0.5f);
     flips (P::filter (1, P::FltOn), 0.55f, 0.5f);
     flips (P::FilterSeries, 0.27f + 0.5f * (0.25f + 84.0f / float (path->getWidth())), 0.5f);

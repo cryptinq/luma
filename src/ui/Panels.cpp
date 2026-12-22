@@ -16,10 +16,32 @@ void WaveView::tick()
     const auto t = ui.patch().tables[size_t (osc)];
     const float n = ui.now (P::osc (osc, P::OscPosition));
     const bool o = ui.p.parameter (P::osc (osc, P::OscOn)).getValue() > 0.5f;
+    // The warps as they sound, modulations included.
+    WarpSettings w;
+    bool same = true;
+    for (int s = 0; s < 2; ++s)
+    {
+        const auto& kind = ui.p.parameter (P::osc (osc, P::warp (s, P::WarpKind)));
+        w.mode[s] = int (kind.info.toReal (kind.getValue()) + 0.5f);
+        w.amount[s] = ui.now (P::osc (osc, P::warp (s, P::WarpAmount))); w.var[s] = ui.now (P::osc (osc, P::warp (s, P::WarpVar)));
+        same &= w.mode[s] == warp.mode[s] && (w.mode[s] == 0 || (std::fabs (w.amount[s] - warp.amount[s]) < 0.002f && std::fabs (w.var[s] - warp.var[s]) < 0.002f));
+        if (const auto& c = ui.patch().remaps[size_t (osc * 2 + s)]; WarpMode::isRemap (w.mode[s]) && (! remaps[size_t (s)] || ! (c == curves[size_t (s)])))
+        {
+            curves[size_t (s)] = c; same = false;
+            remaps[size_t (s)] = std::make_shared<const RemapSet> (RemapSet { RemapTable (c, 0), RemapTable (c, 1), RemapTable (c, 2), RemapTable (c, 3) });
+        }
+    }
+    if (! same) { warp = w; reliefOld = true; }
+    ++reliefAge;
     if (t != table) { table = t; relief = {}; }
-    else if (std::fabs (n - shown) < 0.0015f && o == on) return;
+    else if (reliefOld && reliefAge >= 6) relief = {}; // ten times a second is enough for the whole table
+    else if (same && std::fabs (n - shown) < 0.0015f && o == on) return;
     shown = n; on = o;
     repaint();
+}
+void WaveView::cycle (float position, bool smooth, std::vector<float>& out) const
+{
+    warpedCycle (*table, position, smooth, warp, { remaps[0].get(), remaps[1].get() }, out.data(), int (out.size()));
 }
 juce::Point<float> WaveView::place (float x, float y, float z) const
 {
@@ -30,18 +52,22 @@ juce::Point<float> WaveView::place (float x, float y, float z) const
 void WaveView::drawRelief (const Wavetable& t)
 {
     const int scale = 2;
+    reliefAge = 0; reliefOld = false;
     relief = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth() * scale), juce::jmax (1, getHeight() * scale), true);
     juce::Graphics g (relief);
     g.addTransform (juce::AffineTransform::scale (float (scale)));
     const int rows = std::min (t.frames(), 40), points = std::max (32, getWidth() / 3);
+    std::vector<float> bent (size_t (points), 0.0f);
     for (int k = rows - 1; k >= 0; --k)
     {
         const float z = rows > 1 ? float (k) / float (rows - 1) : 0;
-        const float* f = t.frame (rows > 1 ? juce::roundToInt (z * float (t.frames() - 1)) : 0);
+        const int row = rows > 1 ? juce::roundToInt (z * float (t.frames() - 1)) : 0;
+        const float* f = t.frame (row);
+        if (warped()) cycle (float (row), false, bent);
         juce::Path p;
         for (int i = 0; i <= points; ++i)
         {
-            const auto q = place (float (i) / float (points), f[std::min (kFrameSize - 1, i * kFrameSize / points)], z);
+            const auto q = place (float (i) / float (points), warped() ? juce::jlimit (-1.3f, 1.3f, bent[size_t (std::min (i, points - 1))]) : f[std::min (kFrameSize - 1, i * kFrameSize / points)], z);
             i == 0 ? p.startNewSubPath (q) : p.lineTo (q);
         }
         auto fill = p;
@@ -71,11 +97,13 @@ void WaveView::paint (juce::Graphics& g)
     else { g.setColour (theme::line); g.drawHorizontalLine (int (r.getCentreY()), r.getX(), r.getRight()); }
     juce::Path p;
     const int points = std::max (32, getWidth());
+    std::vector<float> bent (size_t (points), 0.0f);
+    if (warped()) cycle (pos, smooth, bent);
     const float z = table->frames() > 1 ? pos / float (table->frames() - 1) : 0;
     for (int i = 0; i <= points; ++i)
     {
         const int s = std::min (kFrameSize - 1, i * kFrameSize / points);
-        const float y = a[s] + (b[s] - a[s]) * mix, x = float (i) / float (points);
+        const float y = warped() ? juce::jlimit (-1.3f, 1.3f, bent[size_t (std::min (i, points - 1))]) : a[s] + (b[s] - a[s]) * mix, x = float (i) / float (points);
         const auto q = threeD ? place (x, y, z) : juce::Point<float> (r.getX() + x * r.getWidth(), r.getCentreY() - y * r.getHeight() * 0.46f);
         i == 0 ? p.startNewSubPath (q) : p.lineTo (q);
     }
@@ -112,28 +140,40 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
       smooth (u, P::osc (o, P::OscSmooth), "SMOOTH", "glides between the images of the table instead of stepping"),
       track (u, P::osc (o, P::OscKeyTrack), "KEY", "the pitch follows the keyboard"),
       table ("", [this] { select(); }), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
-      wave (u, o), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
-      memory (u, P::osc (o, P::OscPhaseMemory), "MEMORY", "a note takes the phase where the oscillator stopped")
+      swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), menu (u, o), wave (u, o), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
+      memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
+      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM")
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
-                                (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory }) addAndMakeVisible (c);
+                                (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2 }) addAndMakeVisible (c);
+    memory.prefix = "Phase memory: ";
     const auto add = [&] (int p, const char* c, const char* help = "") { addAndMakeVisible (knobs.add (new Floater (u, P::osc (o, p), c, help))); };
     add (P::OscOctave, "OCT"); add (P::OscSemi, "SEMI"); add (P::OscFine, "FINE"); add (P::OscCoarse, "COARSE", "continuous pitch, the usual target for modulation");
     add (P::OscPhase, "PHASE", "where a note starts in the cycle"); add (P::OscPhaseRandom, "RANDOM", "how much the starting phase varies");
     add (P::OscUnison, "UNISON", "number of voices"); add (P::OscDetune, "DETUNE"); add (P::OscBlend, "BLEND", "balance between the central voices and the others");
     add (P::OscWidth, "WIDTH", "stereo spread of the voices"); add (P::OscDetuneRange, "RANGE", "detuning reached when Detune is at its maximum"); add (P::OscPosSpread, "SPREAD", "each voice reads another image of the table");
-    add (P::OscPosition, "TABLE POS"); add (P::OscPan, "PAN"); add (P::OscLevel, "LEVEL");
+    add (P::OscPosition, "POS", "position in the wavetable"); add (P::OscPan, "PAN"); add (P::OscLevel, "LEVEL");
+    add (P::OscHarmonic, "HARM", "multiple of the note"); add (P::OscRatioUp, "RATIO", "the frequency of the note times this"); add (P::OscRatioDown, "DIVIDE", "and divided by this"); add (P::OscWarpSpread, "WARP", "each voice gets another amount of warp");
 }
 void OscPanel::setExpanded (bool b)
 {
     expanded = b;
-    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (b || i >= 12);
-    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &view, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory }) c->setVisible (b);
+    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (b || (i >= 12 && i < 15));
+    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &view, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2 }) c->setVisible (b);
+    showTuning();
     resized();
     repaint();
 }
+void OscPanel::showTuning()
+{
+    const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning));
+    tuningMode = int (q.info.toReal (q.getValue()) + 0.5f);
+    const int which[] = { 0, 0, 1, 2, 2 }, knob[] = { 0, 1, 15, 16, 17 };
+    for (int i = 0; i < 5; ++i) knobs[knob[i]]->setVisible (expanded && tuningMode == which[i]);
+}
 void OscPanel::tick()
 {
+    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info.toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
@@ -141,6 +181,7 @@ void OscPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
     if (expanded) { g.setColour (theme::wave.withAlpha (0.6f)); g.fillRoundedRectangle (getLocalBounds().toFloat().removeFromTop (2), 1); }
+    drawModuleTarget (g, ui, osc, getLocalBounds());
 }
 void OscPanel::resized()
 {
@@ -148,6 +189,7 @@ void OscPanel::resized()
     auto top = r.removeFromTop (22);
     on.setBounds (top.removeFromLeft (26));
     top.removeFromLeft (4);
+    menu.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
     if (expanded)
     {
         view.setBounds (top.removeFromRight (30)); top.removeFromRight (4);
@@ -164,34 +206,39 @@ void OscPanel::resized()
         for (int i = 12; i < 15; ++i) knobs[i]->setBounds (r.removeFromTop (h).withSizeKeepingCentre (76, std::min (h, 72)));
         return;
     }
-    const int row = 64;
-    auto rows = r.removeFromBottom (row * 3 + 4);
+    // Eight columns. Below: position, pan, level, and the warps under their modes.
+    const int row = 60, w = r.getWidth() / 8;
+    auto low = r.removeFromBottom (row + 22), second = r.removeFromBottom (row), top1 = r.removeFromBottom (row);
     wave.setBounds (r.withTrimmedBottom (4));
-    const int w = rows.getWidth() / 7;
-    const auto line = [&] (int first, int count, juce::Component* a, juce::Component* b)
-    {
-        auto l = rows.removeFromTop (row);
-        for (int i = 0; i < count; ++i) knobs[first + i]->setBounds (l.removeFromLeft (w));
-        if (a) a->setBounds (l.removeFromTop (30).reduced (2, 0));
-        l.removeFromTop (2);
-        if (b) b->setBounds (l.removeFromTop (30).reduced (2, 0));
-    };
-    line (0, 6, &memory, nullptr);
-    line (6, 6, &law, &stack);
-    line (12, 3, nullptr, nullptr);
+    const auto line = [&] (juce::Rectangle<int>& l, std::initializer_list<int> which) { for (int i : which) knobs[i]->setBounds (l.removeFromLeft (w)); };
+    const auto pair = [] (juce::Rectangle<int> l, juce::Component& a, juce::Component& b) { a.setBounds (l.removeFromTop (30).reduced (2, 0)); b.setBounds (l.removeFromTop (30).reduced (2, 0)); };
+    for (int i : { 15, 16 }) knobs[i]->setBounds (top1.withWidth (w));
+    knobs[17]->setBounds (top1.withWidth (w).translated (w, 0));
+    line (top1, { 0, 1, 2, 3, 4, 5 });
+    pair (top1, tuning, stack);
+    line (second, { 6, 7, 8, 9, 10, 11, 18 });
+    law.setBounds (second.removeFromTop (30).reduced (1, 0));
+    auto left = low.removeFromLeft (w * 3);
+    memory.setBounds (left.removeFromTop (20).withTrimmedRight (4));
+    left.removeFromTop (2);
+    line (left, { 12, 13, 14 });
+    const int each = (low.getWidth() - 26) / 2;
+    warp1.setBounds (low.removeFromLeft (each));
+    swap.setBounds (low.removeFromLeft (26).removeFromTop (20).reduced (2, 0));
+    warp2.setBounds (low);
 }
 
 // --- Filters
 static bool goesThrough (Ui& ui, int o, int f)
 {
-    const float b = ui.p.parameter (P::osc (o, P::OscBalance)).getValue();
-    return ui.p.parameter (P::osc (o, P::OscRoute)).getValue() < 0.5f && (f == 0 ? b < 0.999f : b > 0.001f);
+    const float b = ui.p.parameter (P::sourceBalance (o)).getValue();
+    return ui.p.parameter (P::sourceRoute (o)).getValue() < 0.5f && (f == 0 ? b < 0.999f : b > 0.001f);
 }
 static void sendThrough (Ui& ui, int o, bool first, bool second)
 {
     ui.p.beginEdit();
-    ui.p.setParam (P::osc (o, P::OscRoute), first || second ? 0.0f : 1.0f);
-    ui.p.setParam (P::osc (o, P::OscBalance), first && second ? 0.5f : second ? 1.0f : 0.0f);
+    ui.p.setParam (P::sourceRoute (o), first || second ? 0.0f : 1.0f);
+    ui.p.setParam (P::sourceBalance (o), first && second ? 0.5f : second ? 1.0f : 0.0f);
     ui.p.endEdit();
 }
 
@@ -276,19 +323,20 @@ void FilterView::mouseDrag (const juce::MouseEvent& e)
 }
 
 FilterPanel::FilterPanel (Ui& u, int f)
-    : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"),
+    : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"), menu (u, module::Filter1 + f),
       name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, f)
 {
-    for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
+    for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &menu, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, P::filter (f, p), c, h))); };
     add (P::FltCutoff, "CUTOFF"); add (P::FltRes, "RES", "resonance. At the maximum, most types sing by themselves"); add (P::FltDrive, "DRIVE"); add (P::FltVar, "VAR", "depends on the type");
     add (P::FltMix, "MIX"); add (P::FltLevel, "LEVEL"); add (P::FltSpread, "OFFSET", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "KEY", "the cutoff follows the keyboard");
-    for (int o = 0; o < P::numOscs; ++o)
-        addAndMakeVisible (sources.add (new Push (juce::String::charToString (juce::juce_wchar ('A' + o)), [this, o]
+    static const char* const letters[] = { "A", "B", "C", "S", "N" };
+    for (int o = 0; o < P::numSources; ++o)
+        addAndMakeVisible (sources.add (new Push (letters[o], [this, o]
         {
             const bool here = goesThrough (ui, o, filter), there = goesThrough (ui, o, 1 - filter);
             filter == 0 ? sendThrough (ui, o, ! here, there) : sendThrough (ui, o, there, ! here);
-        }, juce::String ("Oscillator ") + juce::String::charToString (juce::juce_wchar ('A' + o)) + " goes through this filter")));
+        }, juce::String (module::name (o)) + " goes through this filter")));
     for (auto* s : sources) s->colour = theme::wave;
 }
 void FilterPanel::chooseType (int t)
@@ -330,15 +378,16 @@ void FilterPanel::tick()
     for (int o = 0; o < sources.size(); ++o)
         if (const bool s = goesThrough (ui, o, filter); s != sources[o]->selected) { sources[o]->selected = s; sources[o]->repaint(); }
 }
-void FilterPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); }
+void FilterPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); drawModuleTarget (g, ui, module(), getLocalBounds()); }
 void FilterPanel::resized()
 {
     auto r = getLocalBounds().reduced (6);
     auto top = r.removeFromTop (22);
     on.setBounds (top.removeFromLeft (26)); top.removeFromLeft (4);
-    for (int i = sources.size(); --i >= 0;) { sources[i]->setBounds (top.removeFromRight (20)); top.removeFromRight (2); }
-    top.removeFromRight (4);
-    clean.setBounds (top.removeFromRight (44)); top.removeFromRight (4);
+    menu.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
+    for (int i = sources.size(); --i >= 0;) { sources[i]->setBounds (top.removeFromRight (17)); top.removeFromRight (1); }
+    top.removeFromRight (3);
+    clean.setBounds (top.removeFromRight (42)); top.removeFromRight (3);
     next.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
     previous.setBounds (top.removeFromLeft (18)); top.removeFromLeft (2);
     name.setBounds (top);
@@ -363,7 +412,7 @@ void PathView::tick()
 {
     if (! ui.visible (*this)) return;
     std::vector<float> now;
-    for (int o = 0; o < P::numOscs; ++o) for (int p : { P::OscOn, P::OscRoute, P::OscBalance }) now.push_back (ui.p.parameter (P::osc (o, p)).getValue());
+    for (int o = 0; o < P::numSources; ++o) for (int p : { P::sourceOn (o), P::sourceRoute (o), P::sourceBalance (o) }) now.push_back (ui.p.parameter (p).getValue());
     for (int f = 0; f < P::numFilters; ++f) now.push_back (ui.p.parameter (P::filter (f, P::FltOn)).getValue());
     now.push_back (ui.p.parameter (P::FilterSeries).getValue());
     if (now != seen) { seen = now; repaint(); }
@@ -371,17 +420,20 @@ void PathView::tick()
 juce::Rectangle<float> PathView::box (int i) const
 {
     const float h = float (getHeight());
-    if (i < 3) return { 12, 5 + float (i) * (h - 8) / 3, 64, (h - 8) / 3 - 4 };
+    // Sub and Noise between the lines of the oscillators, so that every wire is seen.
+    const float line = (h - 8) / 3;
+    if (i < 3) return { 12, 5 + float (i) * line, 52, line - 4 };
+    if (i < 5) return { 78, 5 + (float (i) - 2.5f) * line, 52, line - 4 };
     const float w = float (getWidth());
-    if (i < 5) return { w * (i == 3 ? 0.27f : 0.52f), h / 2 - 12, 84, 24 };
+    if (i < 7) return { w * (i == 5 ? 0.27f : 0.52f), h / 2 - 12, 84, 24 };
     return { w * 0.78f, h / 2 - 12, 60, 24 };
 }
 void PathView::mouseDown (const juce::MouseEvent& e)
 {
     const auto flip = [&] (int p) { ui.p.setParam (p, ui.p.parameter (p).getValue() > 0.5f ? 0.0f : 1.0f); };
-    for (int o = 0; o < 3; ++o) if (box (o).contains (e.position)) { flip (P::osc (o, P::OscOn)); return; }
-    for (int f = 0; f < 2; ++f) if (box (3 + f).contains (e.position)) { flip (P::filter (f, P::FltOn)); return; }
-    if (e.position.x > box (3).getRight() && e.position.x < box (4).getX()) flip (P::FilterSeries);
+    for (int o = 0; o < P::numSources; ++o) if (box (o).contains (e.position)) { flip (P::sourceOn (o)); return; }
+    for (int f = 0; f < 2; ++f) if (box (5 + f).contains (e.position)) { flip (P::filter (f, P::FltOn)); return; }
+    if (e.position.x > box (5).getRight() && e.position.x < box (6).getX()) flip (P::FilterSeries);
 }
 void PathView::paint (juce::Graphics& g)
 {
@@ -399,24 +451,24 @@ void PathView::paint (juce::Graphics& g)
     const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
     const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
     const float low = float (getHeight());
-    for (int o = 0; o < 3; ++o)
+    for (int o = 0; o < P::numSources; ++o)
     {
-        if (! on (P::osc (o, P::OscOn))) continue;
-        const auto c = theme::wave.withAlpha (0.9f - 0.2f * float (o));
+        if (! on (P::sourceOn (o))) continue;
+        const auto c = theme::wave.withAlpha (0.9f - 0.13f * float (o));
         bool taken = false;
         for (int k = 0; k < 2; ++k)
-            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (3 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
-        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (4), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
-        if (! taken) wire (right (o), left (5), c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
+            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
+        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
+        if (! taken) wire (right (o), left (7), c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
     }
-    if (f[0]) series && f[1] ? wire (right (3), left (4), theme::action) : wire (right (3), left (5), theme::wave, f[1] ? -26.0f : 0.0f);
-    if (f[1]) wire (right (4), left (5), theme::wave);
-    wire (right (5), { float (getWidth()) - 44, low / 2 }, theme::wave);
+    if (f[0]) series && f[1] ? wire (right (5), left (6), theme::action) : wire (right (5), left (7), theme::wave, f[1] ? -26.0f : 0.0f);
+    if (f[1]) wire (right (6), left (7), theme::wave);
+    wire (right (7), { float (getWidth()) - 44, low / 2 }, theme::wave);
 
-    const char* names[] = { "OSC A", "OSC B", "OSC C", "FILTER 1", "FILTER 2", "AMP" };
-    for (int i = 0; i < 6; ++i)
+    const char* names[] = { "OSC A", "OSC B", "OSC C", "SUB", "NOISE", "FILTER 1", "FILTER 2", "AMP" };
+    for (int i = 0; i < 8; ++i)
     {
-        const bool lit = i < 3 ? on (P::osc (i, P::OscOn)) : i < 5 ? f[i - 3] : true;
+        const bool lit = i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : true;
         g.setColour (lit ? theme::wave : theme::well); g.fillRoundedRectangle (box (i), 3);
         g.setColour (lit ? theme::wave : theme::line); g.drawRoundedRectangle (box (i), 3, 1);
         g.setColour (lit ? theme::background : theme::dim);
@@ -426,20 +478,23 @@ void PathView::paint (juce::Graphics& g)
     g.setColour (theme::dim);
     g.setFont (theme::label (10.5f));
     g.drawText ("OUT", getWidth() - 38, 0, 34, getHeight(), Justification::centredLeft, false);
-    if (f[0] && f[1]) g.drawText (series ? "series" : "parallel", juce::Rectangle<float> (box (3).getRight(), box (3).getBottom() + 1, box (4).getX() - box (3).getRight(), 13), Justification::centred, false);
+    if (f[0] && f[1]) g.drawText (series ? "series" : "parallel", juce::Rectangle<float> (box (5).getRight(), box (5).getBottom() + 1, box (6).getX() - box (5).getRight(), 13), Justification::centred, false);
 }
 
-OscPage::OscPage (Ui& ui) : filter1 (ui, 0), filter2 (ui, 1), path (ui)
+OscPage::OscPage (Ui& ui) : sub (ui), noise (ui), filter1 (ui, 0), filter2 (ui, 1), path (ui)
 {
     for (int i = 0; i < P::numOscs; ++i) addAndMakeVisible (oscs.add (new OscPanel (ui, i, [this, i] { choose (i); })));
-    for (juce::Component* c : { (juce::Component*) &filter1, (juce::Component*) &filter2, (juce::Component*) &path }) addAndMakeVisible (c);
+    for (juce::Component* c : { (juce::Component*) &sub, (juce::Component*) &noise, (juce::Component*) &filter1, (juce::Component*) &filter2, (juce::Component*) &path }) addAndMakeVisible (c);
     choose (0);
 }
 void OscPage::choose (int i) { chosen = i; for (int k = 0; k < oscs.size(); ++k) oscs[k]->setExpanded (k == i); resized(); }
 void OscPage::resized()
 {
     auto r = getLocalBounds();
-    r.removeFromLeft (128);
+    auto left = r.removeFromLeft (120);
+    r.removeFromLeft (8);
+    sub.setBounds (left.removeFromTop (190)); left.removeFromTop (8);
+    noise.setBounds (left);
     auto right = r.removeFromRight (336);
     r.removeFromRight (8);
     filter1.setBounds (right.removeFromTop ((right.getHeight() - 8) / 2)); right.removeFromTop (8);
@@ -655,16 +710,17 @@ ModPanel::ModPanel (Ui& u) : Live (u)
             for (int k = 0; k < P::numLfos; ++k)
                 if (auto* to = tabs[P::numEnvs + k]; k != i && to->isVisible() && to->getBounds().contains (getLocalPoint (&ui.root, at)))
                 {
-                    ui.p.beginEdit();
-                    ui.p.edit ([&] (Patch& p) { p.lfos[size_t (k)] = p.lfos[size_t (i)]; });
-                    for (int q = 0; q < P::LfoParams; ++q) ui.p.setParam (P::lfo (k, q), ui.p.parameter (P::lfo (i, q)).getValue());
-                    ui.p.endEdit();
+                    module::paste (ui.p, module::Lfo1 + k, module::copy (ui.p, module::Lfo1 + i), false);
                     choose (Source::Lfo1 + k);
                 }
         };
         t->setTooltip (t->getTooltip() + ". With Alt, drop it on another LFO to copy it there");
     }
-    for (auto* t : tabs) addAndMakeVisible (t);
+    for (int i = 0; i < tabs.size(); ++i)
+    {
+        tabs[i]->menu = [this, i] { moduleMenu (ui, module::Env1 + i, *tabs[i]); };
+        addAndMakeVisible (tabs[i]);
+    }
     const std::pair<int, const char*> small[] = { { Source::Velocity, "VEL" }, { Source::NoteNumber, "KEY" }, { Source::ModWheel, "MOD" }, { Source::PitchBend, "BEND" }, { Source::ChannelPressure, "AT" },
                                                   { Source::Random1, "RND 1" }, { Source::Random2, "RND 2" }, { Source::Alternate1, "ALT" } };
     for (auto& [s, n] : small) addAndMakeVisible (others.add (new ModTab (u, s, n)));

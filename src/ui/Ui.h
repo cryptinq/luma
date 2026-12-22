@@ -65,6 +65,7 @@ public:
     // --- Dragging a modulator
     int dragging = 0;                    // the source, 0 when nothing is dragged
     int hovered = -1;                    // the parameter under it
+    int moduleTarget = -1;               // the module about to receive a copy of another
     void dragStart (int source);
     void dragMove (juce::Point<int> inRoot);
     void dragEnd (juce::Point<int> inRoot);

@@ -33,7 +33,7 @@ void Floater::tick()
 juce::Rectangle<float> Floater::disc() const
 {
     auto area = getLocalBounds().toFloat();
-    area.removeFromBottom (caption.isEmpty() ? 12.0f : 24.0f);
+    area.removeFromBottom (caption.isEmpty() || compact() ? 12.0f : 24.0f);
     const float d = juce::jmin (area.getWidth(), area.getHeight()) - 8;
     return area.withSizeKeepingCentre (d, d);
 }
@@ -49,7 +49,8 @@ static float rimAngle (float level) { return std::acos (juce::jlimit (-1.0f, 1.0
 void Floater::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    const auto valueRow = area.removeFromBottom (12), captionRow = area.removeFromBottom (caption.isEmpty() ? 0.0f : 12.0f);
+    const auto valueRow = area.removeFromBottom (12), captionRow = compact() ? valueRow : area.removeFromBottom (caption.isEmpty() ? 0.0f : 12.0f);
+    const bool showValue = ! compact() || isMouseOver (true) || gesture || hasKeyboardFocus (false);
     const auto d = disc();
     const float v = param.getValue();
     const bool dim = ui.dragging && ! param.info.modulatable;
@@ -102,7 +103,8 @@ void Floater::paint (juce::Graphics& g)
 
     g.setColour (theme::dim.withMultipliedAlpha (strength));
     g.setFont (theme::label (10.5f));
-    g.drawText (caption, captionRow, juce::Justification::centred, false);
+    if (! compact() || ! showValue) g.drawText (caption, captionRow, juce::Justification::centred, false);
+    if (! showValue) return;
     g.setColour (theme::text.withMultipliedAlpha (strength));
     g.setFont (theme::value (10));
     g.drawText (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
@@ -296,7 +298,7 @@ void Choice::paintButton (juce::Graphics& g, bool over, bool)
     g.fillPath (arrow);
     g.setColour (theme::text);
     g.setFont (theme::label (11));
-    g.drawText (param.getText (param.getValue(), 0), r.withTrimmedLeft (6).withTrimmedRight (14), juce::Justification::centredLeft, true);
+    g.drawText (prefix + param.getText (param.getValue(), 0), r.withTrimmedLeft (6).withTrimmedRight (14), juce::Justification::centredLeft, true);
 }
 
 // --- Push
@@ -368,9 +370,15 @@ void ModTab::paint (juce::Graphics& g)
     g.setFont (theme::label (10.5f, selected));
     g.drawText (caption, t, juce::Justification::centredLeft, false);
 }
-void ModTab::mouseDown (const juce::MouseEvent& e) { copying = false; if (select && ! e.mods.isPopupMenu()) select(); }
+void ModTab::mouseDown (const juce::MouseEvent& e) 
+{
+    copying = false;
+    if (! e.mods.isPopupMenu()) { if (select) select(); }
+    else if (menu) menu();
+}
 void ModTab::mouseDrag (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu()) return;
     const auto at = ui.root.getLocalPoint (this, e.getPosition());
     if (! ui.dragging && e.getDistanceFromDragStart() > 4) { copying = copied && e.mods.isAltDown(); ui.dragStart (source); }
     ui.dragMove (at);
