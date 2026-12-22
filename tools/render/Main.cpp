@@ -5,6 +5,7 @@
 // --set id=value (repeatable) changes a parameter; the value is read with its unit ("440 Hz").
 #include "Analysis.h"
 #include "Args.h"
+#include "FindPreset.h"
 #include "Sounds.h"
 #include "plugin/Processor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -37,13 +38,7 @@ int main (int argc, char** argv)
     houle::Processor p;
     p.enableAllBuses();
     p.setRateAndBufferSizeDetails (rate, block);
-    if (args.has ("--preset"))
-    {
-        MemoryBlock data;
-        const auto f = args.file ("--preset");
-        if (! f.loadFileAsData (data)) { std::cerr << "cannot read " << f.getFullPathName() << "\n"; return 2; }
-        p.setStateInformation (data.getData(), int (data.getSize()));
-    }
+    if (args.has ("--preset") && ! findPreset (args.get ("--preset"), args.file ("--preset"), p)) { std::cerr << "no such preset: " << args.get ("--preset") << "\n"; return 2; }
     if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
     if (args.has ("--fx") && ! addEffects (p, args.get ("--fx"))) { std::cerr << "unknown effect\n"; return 2; }
     for (const auto& [name, setting] : args.list)

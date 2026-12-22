@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 SYSTEM = platform.system()  # Linux, Darwin, Windows
 EXE = ".exe" if SYSTEM == "Windows" else ""
-DONE_PHASE = 6  # last phase whose criteria are met; raised at the end of each phase
+DONE_PHASE = 7  # last phase whose criteria are met; raised at the end of each phase
 
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.
@@ -60,6 +60,9 @@ MEASURES = [
     (5, "effect_settings", "<=", 0, "without effect"),
     (5, "steps_skipped", "<=", -90, "dB"),
     (6, "wavetable_roundtrip", "<=", 0, ""),
+    (7, "fuzz", "<=", 0, "faults"),
+    (7, "preset_change", "<=", -60, "dB"),
+    (7, "factory_presets", "<=", 0, "to correct"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
@@ -92,7 +95,7 @@ def screen(cmd):
 
 def run(cmd, timeout=3600, env=None, cwd=ROOT):
     try:
-        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**os.environ, **(env or {})}, timeout=timeout,
+        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**{k: v for k, v in os.environ.items() if k != "HOULE_SEED"}, **(env or {})}, timeout=timeout,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         return p.returncode, p.stdout
     except subprocess.TimeoutExpired as e:

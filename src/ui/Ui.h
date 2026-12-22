@@ -84,10 +84,13 @@ private:
     std::vector<Live*> live;
     Patch copy;
     int seen = -1;
+    module::Locks locks {};
     std::unique_ptr<juce::Component> ghost, popupContent;
     std::unique_ptr<juce::CallOutBox> popup;
     const juce::Component* popupOwner = nullptr;
     std::unique_ptr<juce::TextEditor> field;
+    std::unique_ptr<juce::AlertWindow> question;
+    friend void addPresets (Ui&, juce::PopupMenu&, const juce::File&, juce::Component&, std::function<void (juce::File)>, std::function<juce::Result (juce::File)>);
     struct Finished { std::mutex lock; std::vector<std::function<void()>> list; };
     Finished finished;
     struct Job { std::thread thread; std::atomic<bool> done { false }; };
@@ -96,6 +99,10 @@ private:
     std::shared_ptr<int> alive = std::make_shared<int>();
 };
 
+// Presets of a part of the sound: a menu of those of the folder, and what saves one.
+void addPresets (Ui&, juce::PopupMenu&, const juce::File& folder, juce::Component& at, std::function<void (juce::File)> load, std::function<juce::Result (juce::File)> save);
+void tell (Ui&, const juce::String& message, juce::Component& at);
+void addLock (Ui&, juce::PopupMenu&, int lock); // locked: other presets leave it as it is
 juce::Colour sourceColour (int source);
 void parameterMenu (Ui&, int param, juce::Component& at); // the right click, the same everywhere
 }

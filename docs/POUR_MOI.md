@@ -33,3 +33,11 @@ Rien ici ne bloque le développement.
 **Phase 6.** Page OSC, bouton EDIT de l'oscillateur A, une note tenue.
 - Dessine avec FREE, puis tire les barres d'harmoniques : le son suit, sans clic.
 - Dépose un WAV de voix sur l'oscillateur et compare les modes d'import en balayant POS.
+
+**Phase 7.** Clique sur le nom du preset, en haut : le navigateur s'ouvre.
+- PLAY, puis parcours les presets avec les flèches du clavier. Note ceux qui te plaisent (étoile) et ceux que tu trouves faibles : je n'ai pu les juger que par la mesure.
+- Pour chaque catégorie, dis-moi si le niveau te semble égal d'un preset à l'autre : il est réglé sur la crête, pas à l'oreille.
+- RANDOM et HYBRID, dix fois chacun : combien de résultats sont utilisables ?
+- Pendant l'écoute, tourne les quatre premières macros.
+
+**Installateurs.** Chaque passage de la CI sur `main` en produit pour les trois systèmes (onglet *Actions*, *Artifacts*). Ils ne sont pas signés : macOS demande d'autoriser le `.pkg` dans *Réglages → Confidentialité et sécurité*, et Windows affiche SmartScreen. Rien n'est publié.

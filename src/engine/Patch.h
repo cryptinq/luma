@@ -8,6 +8,9 @@
 
 namespace houle
 {
+// What is said about a sound, for whoever looks for it.
+struct About { std::string category, author, notes; std::vector<std::string> tags; bool operator== (const About&) const = default; };
+
 // Everything in a sound that is not a parameter. Copying one is cheap (heavy data is shared), which
 // is what makes undo a plain list of patches.
 struct Patch
@@ -21,6 +24,7 @@ struct Patch
     std::shared_ptr<const Sample> noise = computedNoises()[0];
     FxPatch fx;
     std::string name = "Init";
+    About about;
 
     bool operator== (const Patch&) const = default;
     Patch() { for (auto& t : tables) t = Wavetable::basicShapes(); for (auto& r : remaps) r = Route::straight(); }

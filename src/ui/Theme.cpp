@@ -17,6 +17,14 @@ juce::Font value (float h) { return juce::Font (juce::FontOptions (face (2)).wit
 Look::Look()
 {
     setDefaultSansSerifTypeface (face (0));
+    setDefaultLookAndFeel (this);
+    setColour (juce::AlertWindow::backgroundColourId, panel);
+    setColour (juce::AlertWindow::textColourId, text);
+    setColour (juce::AlertWindow::outlineColourId, line);
+    setColour (juce::TextButton::buttonColourId, well);
+    setColour (juce::TooltipWindow::backgroundColourId, well);
+    setColour (juce::TooltipWindow::textColourId, text);
+    setColour (juce::TooltipWindow::outlineColourId, line);
     setColour (juce::ResizableWindow::backgroundColourId, background);
     setColour (juce::ScrollBar::thumbColourId, line.brighter (0.3f));
     setColour (juce::PopupMenu::backgroundColourId, panel);

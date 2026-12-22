@@ -1,0 +1,699 @@
+#include "Helpers.h"
+#include "UserFolder.h"
+#include "plugin/Mix.h"
+#include "state/Audition.h"
+#include "state/Factory.h"
+#include "state/Library.h"
+#include "state/ModuleFile.h"
+#include "state/State.h"
+#include "state/TableFile.h"
+#include "ui/Editor.h"
+#include <mutex>
+#include <random>
+#include <set>
+#include <thread>
+using namespace houle;
+
+namespace
+{
+struct Home // a folder of Houle's own, gone with the test
+{
+    juce::File at = juce::File::createTempFile ("houle");
+    UserFolder user { at };
+    Home() { at.createDirectory(); }
+    ~Home() { at.deleteRecursively(); }
+};
+Sound plain (const char* name = "Plain")
+{
+    Sound s;
+    for (auto& p : registry()) s.values.push_back (p.defaultNorm());
+    s.patch.name = name;
+    return s;
+}
+std::shared_ptr<const Wavetable> tableOf (const char* name, float a)
+{
+    std::vector<float> f (size_t (kFrameSize) * 3);
+    for (size_t i = 0; i < f.size(); ++i) f[i] = float (std::sin (2 * kPi * double (i) / kFrameSize)) * 0.5f + a * float (std::sin (6 * kPi * double (i) / kFrameSize));
+    return Wavetable::create (name, f);
+}
+Sound& put (Sound& s, int param, float real) { s.values[size_t (param)] = registry()[size_t (param)].toNorm (real); return s; }
+Sound& link (Sound& s, int line, int source, int dest, float amount, int aux = 0)
+{
+    auto& r = s.patch.routes[size_t (line)];
+    r = Route(); r.source = source; r.dest = dest; r.aux = aux;
+    return put (s, P::matrix (line), amount);
+}
+template <class Done> bool wait (Editor& e, Done&& done)
+{
+    for (int i = 0; i < 2000; ++i) { e.frame(); if (done()) return true; std::this_thread::sleep_for (std::chrono::milliseconds (10)); }
+    return false;
+}
+}
+
+TEST_CASE ("factory_presets")
+{
+    const auto mistakes = factory::mistakes();
+    for (auto& m : mistakes) UNSCOPED_INFO (m);
+    CHECK (mistakes.empty());
+    const auto& all = factory::presets();
+    CHECK (all.size() >= 80);
+    std::set<std::string> names;
+    std::map<std::string, int> kinds;
+    for (auto& p : all) { names.insert (p.name); ++kinds[p.category]; CHECK (p.tags.size() >= 2); }
+    CHECK (names.size() == all.size());
+    CHECK (kinds.size() == 8);
+
+    std::atomic<size_t> next { 0 };
+    std::mutex lock;
+    std::vector<std::string> wrong;
+    const auto work = [&]
+    {
+        for (size_t i; (i = next++) < all.size();)
+        {
+            std::string detail;
+            const auto f = audition::faults (factory::preset (i), detail);
+            const std::lock_guard l (lock);
+            for (auto& x : f) wrong.push_back (all[i].name + ": " + x);
+        }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned t = 1; t < std::clamp (std::thread::hardware_concurrency(), 1u, 4u); ++t) threads.emplace_back (work);
+    work();
+    for (auto& t : threads) t.join();
+    for (auto& w : wrong) UNSCOPED_INFO (w);
+    measure ("factory_presets", double (wrong.size() + mistakes.size()), "<=", 0, "to correct");
+}
+
+TEST_CASE ("The wavetables that come with Houle", "[quick]")
+{
+    const auto& all = factory::tables();
+    CHECK (all.size() >= 40);
+    std::set<std::string> names;
+    std::vector<std::vector<float>> seen;
+    for (auto& i : all)
+    {
+        CAPTURE (i.name);
+        const auto t = factory::table (i.name);
+        REQUIRE (t);
+        CHECK (names.insert (i.name).second);
+        CHECK (t == factory::table (i.name)); CHECK (factory::isFactory (t));
+        const auto s = t->source();
+        float top = 0;
+        for (int f = 0; f < t->frames(); ++f)
+        {
+            double sum = 0, loud = 0;
+            for (int k = 0; k < kFrameSize; ++k) { const float x = s[size_t (f * kFrameSize + k)]; REQUIRE (std::isfinite (x)); sum += x; loud += x * x; top = std::max (top, std::fabs (x)); }
+            CHECK (std::fabs (sum / kFrameSize) < 0.02);
+            CHECK (loud / kFrameSize > 1e-4);
+        }
+        CHECK (top > 0.3f); CHECK (top <= 1.001f);
+        for (auto& other : seen) CHECK (other != s);
+        seen.push_back (s);
+    }
+    CHECK (factory::table ("Nothing of the kind") == nullptr);
+    CHECK (! factory::isFactory (Wavetable::basicShapes()));
+}
+
+TEST_CASE ("A preset file keeps the sound and what is said about it", "[quick]")
+{
+    const Home home;
+    auto s = plain ("Été");
+    s.patch.about = { "Bass", "Someone", "Line one\nLine two \"quoted\"", { "deep", "dark blue" } };
+    s.patch.tables[0] = factory::table (factory::tables()[0].name);
+    s.patch.tables[1] = tableOf ("Mine", 0.2f);
+    REQUIRE (state::saveTable (state::tableFolder().getChildFile ("Sub/Mine.wav"), s.patch.tables[1]->source()));
+    s.patch.tables[1] = state::loadTable (state::tableFolder().getChildFile ("Sub/Mine.wav")).table;
+    s.patch.tables[2] = tableOf ("Nowhere", 0.3f);
+    put (s, P::Amp, 0.5f);
+    const auto inside = state::presetFolder().getChildFile ("In.houle"), named = state::presetFolder().getChildFile ("Out.houle");
+    REQUIRE (state::savePreset (inside, s, true).wasOk()); REQUIRE (state::savePreset (named, s, false).wasOk());
+    CHECK (named.getSize() < inside.getSize());
+
+    state::PresetHead h;
+    REQUIRE (state::readHead (inside, h));
+    CHECK (h.name == juce::String::fromUTF8 ("Été")); CHECK (h.about.category == "Bass"); CHECK (h.about.author == "Someone"); CHECK (h.about.notes == s.patch.about.notes); CHECK (h.about.tags == s.patch.about.tags);
+
+    for (auto& f : { inside, named })
+    {
+        Sound t;
+        juce::StringArray missing;
+        REQUIRE (state::loadPreset (f, t, missing).wasOk());
+        CHECK (missing.isEmpty()); CHECK (t.values == s.values); CHECK (t.patch.about.notes == s.patch.about.notes);
+        for (size_t o = 0; o < 3; ++o) CHECK (t.patch.tables[o]->source() == s.patch.tables[o]->source());
+        CHECK (t.patch.tables[0] == s.patch.tables[0]); // ours: only named
+    }
+    // The file it names goes away: it says so, and plays all the same.
+    state::tableFolder().deleteRecursively();
+    Sound t;
+    juce::StringArray missing;
+    REQUIRE (state::loadPreset (named, t, missing).wasOk());
+    REQUIRE (missing.size() == 1); CHECK (missing[0].contains ("Mine")); CHECK (t.patch.tables[1]); CHECK (t.patch.tables[2]->source() == s.patch.tables[2]->source());
+
+    // Damaged, cut, empty, not one of ours, gone: an error, and nothing else.
+    juce::MemoryBlock b;
+    REQUIRE (inside.loadFileAsData (b));
+    const auto bad = state::presetFolder().getChildFile ("Bad.houle");
+    std::mt19937 g (1);
+    for (int k = 0; k < 60; ++k)
+    {
+        juce::MemoryBlock c = b;
+        if (k % 2) c.setSize (g() % c.getSize()); else for (int i = 0; i < 20; ++i) c[int (g() % 3000)] = char (g());
+        REQUIRE (bad.replaceWithData (c.getData(), c.getSize()));
+        Sound u; juce::StringArray m; state::PresetHead head;
+        state::readHead (bad, head);
+        if (const auto r = state::loadPreset (bad, u, m); r.failed()) CHECK (r.getErrorMessage().contains ("Bad")); else CHECK (u.values.size() == size_t (P::Count));
+    }
+    CHECK (state::loadPreset (home.at.getChildFile ("Gone.houle"), t, missing).getErrorMessage().contains ("not there"));
+    // A preset never reads outside the folder, whatever it names.
+    const auto outside = home.at.getParentDirectory().getChildFile (home.at.getFileName() + " outside.wav");
+    REQUIRE (state::saveTable (outside, s.patch.tables[1]->source()));
+    juce::MemoryBlock n;
+    REQUIRE (named.loadFileAsData (n));
+    const juce::String good = "Wavetables/Sub/Mine.wav", evil = "../" + outside.getFileName();
+    juce::MemoryBlock out;
+    for (size_t i = 0; i < n.getSize();)
+        if (i + 8 <= n.getSize() && std::memcmp (&n[i], "JSON", 4) == 0) // its size comes after its name
+        {
+            const int size = int (juce::ByteOrder::littleEndianInt (&n[i + 4]));
+            const auto json = juce::String::fromUTF8 (&n[i + 8], size).replace (good, evil).replace (good.replace ("/", "\\/"), evil);
+            REQUIRE (json.contains (evil));
+            const int length = int (json.getNumBytesAsUTF8());
+            out.append ("JSON", 4); out.append (&length, 4); out.append (json.toRawUTF8(), size_t (length));
+            i += 8 + size_t (size);
+        }
+        else out.append (&n[i++], 1);
+    REQUIRE (bad.replaceWithData (out.getData(), out.getSize()));
+    REQUIRE (state::loadPreset (bad, t, missing).wasOk());
+    CHECK (missing.size() == 1);
+    outside.deleteFile();
+}
+
+TEST_CASE ("The library: search, favourites, packs", "[quick]")
+{
+    const Home home;
+    auto s = plain ("Deep One");
+    s.patch.about = { "Bass", "Ann", "for the chorus", { "dark blue", "round" } };
+    s.patch.tables[0] = tableOf ("Mine", 0.2f);
+    REQUIRE (state::savePreset (state::presetFolder().getChildFile ("Set/Low/Deep One.houle"), s, true).wasOk());
+    REQUIRE (state::presetFolder().getChildFile ("Broken.houle").replaceWithText ("nothing"));
+    auto all = state::scan();
+    REQUIRE (all.size() == factory::presets().size() + 2);
+    const auto count = [&] (const char* q) { return std::count_if (all.begin(), all.end(), [&] (auto& e) { return state::matches (e, juce::String (q).toLowerCase()); }); };
+    CHECK (count ("") == int (all.size())); CHECK (count ("deep one") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
+    const auto find = [&] (const char* id) { const auto i = std::find_if (all.begin(), all.end(), [&] (auto& e) { return e.id == id; }); REQUIRE (i != all.end()); return *i; };
+    CHECK (find ("Set/Low/Deep One.houle").folder == "Set/Low");
+    Sound t; juce::StringArray missing;
+    CHECK (state::load (find ("Broken.houle"), t, missing).failed());
+    REQUIRE (state::setFavourite ("Set/Low/Deep One.houle", true)); REQUIRE (state::setFavourite ("factory/" + juce::String (factory::presets()[0].name), true));
+    all = state::scan();
+    CHECK (std::count_if (all.begin(), all.end(), [] (auto& e) { return e.favourite; }) == 2);
+    REQUIRE (state::setFavourite ("Set/Low/Deep One.houle", false));
+    CHECK (state::favourites().size() == 1);
+
+    // Out in a pack, and in again in another folder.
+    const auto pack = home.at.getChildFile ("My pack.zip");
+    CHECK (state::exportPack (pack, { all[0] }, "My pack").failed()); // ours only
+    REQUIRE (state::exportPack (pack, { find ("Set/Low/Deep One.houle") }, "My pack").wasOk());
+    {
+        const Home other;
+        const auto r = state::importPack (pack);
+        CHECK (r.error == ""); CHECK (r.added == 1); CHECK (r.kept == 0);
+        const auto again = state::importPack (pack);
+        CHECK (again.added == 0); CHECK (again.kept == 0);
+        auto found = state::presetFolder().findChildFiles (juce::File::findFiles, true);
+        REQUIRE (found.size() == 1);
+        REQUIRE (state::loadPreset (found[0], t, missing).wasOk());
+        CHECK (t.patch.tables[0]->source() == s.patch.tables[0]->source());
+        // Another file of that name is never written over.
+        REQUIRE (found[0].replaceWithText ("mine"));
+        const auto third = state::importPack (pack);
+        CHECK (third.added == 0); CHECK (third.kept == 1); CHECK (found[0].loadFileAsString() == "mine");
+
+        // Paths that lead out of the folder, files that have nothing to do there.
+        juce::ZipFile::Builder zip;
+        for (const char* n : { "../out.houle", "/abs.houle", "Presets/../../out.houle", "Presets/a/run.sh", ".hidden.houle", "C:\\x.houle", "Presets\\..\\..\\out.houle" }) zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, n, juce::Time());
+        zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, "Kit/good.houle", juce::Time());
+        const auto evil = other.at.getChildFile ("evil.zip");
+        { juce::FileOutputStream o (evil); REQUIRE (zip.writeToStream (o, nullptr)); }
+        const auto before = other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.houle");
+        const auto e = state::importPack (evil);
+        CHECK (e.added == 1); CHECK (state::presetFolder().getChildFile ("evil/Kit/good.houle").existsAsFile());
+        CHECK (other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.houle") == before);
+        REQUIRE (evil.replaceWithText ("not a zip"));
+        CHECK (state::importPack (evil).error.contains ("damaged")); CHECK (state::importPack (other.at.getChildFile ("none.zip")).error.isNotEmpty());
+    }
+}
+
+TEST_CASE ("A locked module stays when the sound changes", "[quick]")
+{
+    using namespace module;
+    auto now = plain ("Now"), next = plain ("Next");
+    now.patch.tables[0] = tableOf ("Kept", 0.1f); next.patch.tables[0] = tableOf ("New", 0.4f); next.patch.tables[1] = tableOf ("New B", 0.3f);
+    put (now, P::osc (0, P::OscLevel), 0.3f); put (next, P::osc (0, P::OscLevel), 0.9f); put (next, P::osc (1, P::OscLevel), 0.8f);
+    link (now, 0, Source::Velocity, P::osc (0, P::OscPosition), 0.5f);       // stays
+    link (now, 1, Source::Lfo1, P::osc (0, P::OscLevel), 0.5f);              // LFO 1 is another one from now on
+    link (now, 2, Source::Macro1, P::osc (0, P::OscPan), 0.5f);
+    link (now, 3, Source::Lfo1 + 1, P::osc (0, P::OscFine), 0.25f);          // LFO 2 is locked too
+    link (next, 0, Source::Env1 + 1, P::osc (0, P::OscPosition), 0.7f);      // would move what is locked
+    link (next, 1, Source::Macro1, P::matrix (0), 0.7f);                     // and so would this one
+    link (next, 2, Source::Env1 + 1, P::osc (1, P::OscPosition), 0.7f);
+    Locks l {}; l[OscA] = l[Lfo1 + 1] = true;
+    auto s = next;
+    keepLocked (now, l, s);
+    CHECK (s.patch.tables[0] == now.patch.tables[0]); CHECK (s.patch.tables[1] == next.patch.tables[1]);
+    CHECK (s.values[size_t (P::osc (0, P::OscLevel))] == now.values[size_t (P::osc (0, P::OscLevel))]);
+    CHECK (s.values[size_t (P::osc (1, P::OscLevel))] == next.values[size_t (P::osc (1, P::OscLevel))]);
+    std::set<std::pair<int, int>> lines;
+    for (auto& r : s.patch.routes) if (r.used()) lines.insert ({ r.source, r.dest });
+    CHECK (lines == std::set<std::pair<int, int>> { { Source::Velocity, P::osc (0, P::OscPosition) }, { Source::Lfo1 + 1, P::osc (0, P::OscFine) }, { Source::Env1 + 1, P::osc (1, P::OscPosition) } });
+    s = next; keepLocked (now, {}, s);
+    CHECK (s.values == next.values);
+
+    // In the plug-in: one step of undo, the quality is the user's, the locks go with the project.
+    Processor p;
+    p.setSound (now);
+    p.setParam (P::Quality, 0);
+    p.setLock (OscA, true); p.setLock (Effects, true);
+    const int slot = addEffect (p, 0, FxKind::Chorus);
+    REQUIRE (slot >= 0);
+    const auto held = p.sound();
+    p.loadPreset (next);
+    CHECK (p.patch().tables[0] == now.patch.tables[0]); CHECK (p.patch().fx.racks[0] == held.patch.fx.racks[0]); CHECK (p.patch().name == "Next");
+    CHECK (p.parameter (P::Quality).getValue() == 0);
+    REQUIRE (p.undo()); CHECK (p.sound().values == held.values); CHECK (p.patch().name == "Now");
+    juce::MemoryBlock b;
+    p.getStateInformation (b);
+    Processor q;
+    q.setStateInformation (b.getData(), int (b.getSize()));
+    CHECK (q.locked() == p.locked()); CHECK (q.locks[OscA]); CHECK (! q.locks[OscB]);
+}
+
+TEST_CASE ("preset_change", "[quick]")
+{
+    // Soft sounds, so that what remains is the change itself. Fourth difference, as for the effects.
+    auto a = plain ("A"), b = plain ("B");
+    for (auto* s : { &a, &b }) { put (*s, P::osc (0, P::OscPosition), 0); put (*s, P::osc (0, P::OscLevel), 0.4f); put (*s, P::osc (0, P::OscPhaseRandom), 0); put (*s, P::env (0, P::EnvAttack), 0.03f); put (*s, P::env (0, P::EnvRelease), 0.2f); }
+    put (b, P::osc (0, P::OscCoarse), 7); put (b, P::MasterVolume, 0.5f);
+    b.patch.fx.slots[0].type = FxKind::Reverb; b.patch.fx.racks[0] = { 0 };
+    b.values[size_t (P::fx (0, P::FxOn))] = 1; b.values[size_t (P::fx (0, P::FxMix))] = 0.5f;
+    a.patch.fx.slots[0].type = FxKind::Delay; a.patch.fx.racks[0] = { 0 };
+    a.values[size_t (P::fx (0, P::FxOn))] = 1; a.values[size_t (P::fx (0, P::FxMix))] = 0.5f;
+    double worst = -300, loudest = 0;
+    for (int block : { 64, 441, 1024 })
+        for (int way = 0; way < 3; ++way) // another preset, undo and redo, one on top of the other
+        {
+            Processor p;
+            p.setPlayConfigDetails (0, 2, 48000, block);
+            p.prepareToPlay (48000, block);
+            p.setSound (a);
+            std::vector<float> out;
+            juce::AudioBuffer<float> x (2, block);
+            const int blocks = 4 * 48000 / block, each = std::max (1, 12000 / block);
+            for (int k = 0; k < blocks; ++k)
+            {
+                juce::MidiBuffer m;
+                if (k % each == 0) for (int key : { 45, 52 }) { m.addEvent (juce::MidiMessage::noteOff (1, key), 0); m.addEvent (juce::MidiMessage::noteOn (1, key, 0.8f), 1); }
+                if (k % each == each / 2)
+                {
+                    const bool odd = k / each % 2 == 0;
+                    if (way == 1 && k / each > 1) { if (odd) CHECK (p.undo()); else CHECK (p.redo()); }
+                    else p.loadPreset (odd ? b : a);
+                    if (way == 2) { p.loadPreset (a); p.loadPreset (odd ? b : a); }
+                }
+                x.clear();
+                p.processBlock (x, m);
+                out.insert (out.end(), x.getReadPointer (0), x.getReadPointer (0) + block);
+            }
+            double top = 0;
+            for (size_t i = 4800; i < out.size(); ++i) { top = std::max (top, std::fabs (double (out[i]) - 4.0 * out[i - 1] + 6.0 * out[i - 2] - 4.0 * out[i - 3] + out[i - 4])); loudest = std::max (loudest, double (std::fabs (out[i]))); }
+            CAPTURE (block, way, analysis::db (top));
+            CHECK (analysis::db (top) <= -60);
+            worst = std::max (worst, analysis::db (top));
+        }
+    CHECK (loudest > 0.05);
+    measure ("preset_change", worst, "<=", -60, "dB");
+}
+
+TEST_CASE ("Changing the sound does not disturb the audio thread nor lose notes", "[quick]")
+{
+    Engine e;
+    e.prepare (48000);
+    std::vector<float> l (256), r (256);
+    std::array<Sound, 3> s { factory::preset (0), factory::preset (20), factory::preset (40) };
+    const auto block = [&] (std::initializer_list<MidiEvent> ev = {}) { const AudioThreadScope watched; e.process (l.data(), r.data(), 256, ev.begin(), int (ev.size()), {}); };
+    for (int k = 0; k < 60; ++k)
+    {
+        e.hold (true);
+        e.setPatch (s[size_t (k % 3)].patch);
+        if (k % 4 == 0) block ({ { 3, 0x90, 50, 100 } }); // while it is being written
+        for (int i = 0; i < P::Count; ++i) e.setParam (i, s[size_t (k % 3)].values[size_t (i)]);
+        e.hold (false);
+        block ({ { 0, 0x90, 60, 100 }, { 5, 0x90, 64, 100 }, { 9, 0x80, 64, 0 } }); // during the fade
+        for (int j = 0; j < 6; ++j) block();
+        CHECK (e.activeVoices() >= 1);
+        for (float x : l) REQUIRE (std::isfinite (x));
+        block ({ { 0, 0x80, 60, 0 }, { 0, 0x80, 50, 0 } });
+    }
+}
+
+TEST_CASE ("Variations, hybrids and new sounds", "[quick]")
+{
+    const auto a = factory::preset (0), b = factory::preset (30), c = factory::preset (60);
+    std::set<std::vector<float>> seen;
+    for (uint64_t seed = 1; seed <= 6; ++seed)
+        for (auto& s : { mix::hybrid (a, b, seed), mix::vary (c, 0.5f, seed), mix::random ({ a, b, c }, seed) })
+        {
+            CHECK (s.values.size() == size_t (P::Count));
+            for (float v : s.values) { REQUIRE (v >= 0); REQUIRE (v <= 1); }
+            const auto h = audition::play (s);
+            CHECK (h.finite); CHECK (audition::dB (h.rms) > -70); CHECK (h.peak < 1);
+            CHECK (! s.patch.name.empty());
+            seen.insert (s.values);
+        }
+    CHECK (seen.size() >= 15);
+    CHECK (mix::hybrid (a, b, 3).values == mix::hybrid (a, b, 3).values);
+    CHECK (mix::random ({}, 1).values.empty());
+    // A line on the amount of a line follows it, and a macro keeps its name.
+    auto x = plain ("X y"), y = plain ("Z w");
+    for (auto* s : { &x, &y }) { link (*s, 0, Source::Env1 + 1, P::osc (0, P::OscPosition), 0.5f); link (*s, 1, Source::Macro1 + 2, P::matrix (0), 0.5f); s->patch.macroNames[2] = s == &x ? "Of X" : "Of Z"; link (*s, 2, Source::Velocity, P::filter (0, 0) + 1, 0.2f); }
+    for (uint64_t seed = 1; seed < 9; ++seed)
+    {
+        const auto h = mix::hybrid (x, y, seed);
+        int lines = 0;
+        for (auto& r : h.patch.routes) if (r.used())
+        {
+            ++lines;
+            if (r.source < Source::Macro1 || r.source > Source::Macro8) continue;
+            CHECK (P::isMatrix (r.dest)); CHECK (h.patch.routes[size_t (r.dest - P::matrix (0))].source == Source::Env1 + 1);
+            const auto n = h.patch.macroNames[size_t (r.source - Source::Macro1)];
+            CHECK ((n == "Of X" || n == "Of Z"));
+        }
+        CHECK (lines == 3);
+    }
+}
+
+TEST_CASE ("What is asked in the middle of a block waits for the present sound to be out", "[quick]")
+{
+    // The request comes from another thread: here, from inside the block, through a table that is being replaced.
+    Engine e;
+    e.prepare (48000);
+    std::vector<float> l (8192), r (8192);
+    const auto run = [&] (int n, std::initializer_list<MidiEvent> ev = {}) { const AudioThreadScope watched; e.process (l.data(), r.data(), n, ev.begin(), int (ev.size()), {}); };
+    // Notes and controllers during the fade: nothing hangs.
+    const std::vector<std::vector<MidiEvent>> endings { { { 1, 0x90, 60, 100 }, { 20, 0xB0, 123, 0 } }, { { 1, 0x90, 60, 100 }, { 20, 0xB0, 120, 0 } }, { { 1, 0xB0, 64, 127 }, { 2, 0x90, 60, 100 }, { 20, 0xB0, 121, 0 }, { 30, 0x80, 60, 0 } } };
+    for (auto& ending : endings)
+    {
+        run (256, { { 0, 0x90, 50, 100 } }); run (4096);
+        e.hold (true); e.setPatch (factory::preset (3).patch); e.hold (false);
+        { const AudioThreadScope watched; e.process (l.data(), r.data(), 256, ending.data(), int (ending.size()), {}); }
+        for (int k = 0; k < 400 && e.activeVoices() > 0; ++k) run (4096);
+        CHECK (e.activeVoices() == 0);
+        run (64, { { 0, 0xB0, 64, 0 } });
+    }
+    // One thread writes two silent sounds, the other plays long blocks. One has an empty table, the other no
+    // level: anything heard is a mixture of the two.
+    auto high = plain(), low = plain();
+    high.patch.tables[0] = Wavetable::create ("Nothing", std::vector<float> (size_t (kFrameSize), 0.0f));
+    low.values[size_t (P::osc (0, P::OscLevel))] = 0;
+    e.hold (true); e.setPatch (low.patch); for (int i = 0; i < P::Count; ++i) e.setParam (i, low.values[size_t (i)]); e.hold (false);
+    run (8192);
+    std::atomic<bool> stop { false };
+    std::atomic<int> faults { 0 };
+    std::thread audio ([&]
+    {
+        std::vector<float> a (8192), b (8192);
+        const MidiEvent on { 0, 0x90, 60, 100 };
+        while (! stop) { e.process (a.data(), b.data(), 8192, &on, 1, {}); for (float x : a) if (! (std::fabs (x) < 1e-4f)) ++faults; }
+    });
+    for (int k = 0; k < 300; ++k)
+    {
+        const auto& s = k & 1 ? high : low;
+        e.hold (true);
+        e.setPatch (s.patch);
+        for (int i = 0; i < P::Count; ++i) e.setParam (i, s.values[size_t (i)]);
+        e.hold (false);
+        e.collect();
+        if (k % 7 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    stop = true; audio.join();
+    CHECK (faults == 0);
+}
+
+TEST_CASE ("The phrases of the preview", "[quick]")
+{
+    for (double bpm : { 1e12, 1e-12, 0.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() }) // a host may say anything
+    {
+        Preview v; v.play (0);
+        std::array<MidiEvent, 64> e;
+        CHECK (v.add (e.data(), 0, 64, 8192, 48000, bpm) == 0);
+    }
+    for (int clip = 0; clip < int (clips().size()); ++clip)
+    {
+        std::vector<std::vector<std::array<int, 4>>> all;
+        for (int block : { 32, 512, 6000 })
+        {
+            Preview v;
+            v.play (clip);
+            std::vector<std::array<int, 4>> got;
+            std::array<int, 128> down {};
+            std::array<MidiEvent, 256> e;
+            for (int at = 0; at < 48000 * 9; at += block)
+            {
+                const AudioThreadScope watched;
+                const int n = v.add (e.data(), 0, int (e.size()), block, 48000, 120);
+                for (int i = 0; i < n; ++i)
+                {
+                    if (i) CHECK (e[size_t (i)].offset >= e[size_t (i - 1)].offset);
+                    CHECK (e[size_t (i)].offset < block);
+                    down[e[size_t (i)].d1] += e[size_t (i)].status == 0x90 ? 1 : -1;
+                    CHECK (down[e[size_t (i)].d1] >= 0);
+                    if (e[size_t (i)].status == 0x90 && at + e[size_t (i)].offset < 48000 * 8) got.push_back ({ (at + e[size_t (i)].offset + 2) / 8, e[size_t (i)].d1, e[size_t (i)].d2, 0 });
+                }
+            }
+            std::sort (got.begin(), got.end());
+            CHECK (got.size() >= 3);
+            all.push_back (got);
+            v.stop();
+            const int n = v.add (e.data(), 0, int (e.size()), block, 48000, 120);
+            for (int i = 0; i < n; ++i) --down[e[size_t (i)].d1];
+            for (int d : down) CHECK (d == 0);
+            CHECK (v.add (e.data(), 0, int (e.size()), block, 48000, 120) == 0);
+        }
+        CAPTURE (clip);
+        CHECK (all[0].size() == all[1].size()); CHECK (all[1].size() == all[2].size());
+    }
+}
+
+TEST_CASE ("Presets of a module and of a rack", "[quick]")
+{
+    const Home home;
+    using namespace module;
+    Processor p;
+    auto s = factory::preset (1);
+    p.setSound (s);
+    const auto f = state::moduleFolder (OscA).getChildFile ("Mine.houle");
+    REQUIRE (state::saveModule (f, p.sound(), OscA).wasOk());
+    Copy c; juce::StringArray missing;
+    REQUIRE (state::loadModule (f, c, missing).wasOk());
+    CHECK (c.from == OscA); CHECK (c.table->source() == s.patch.tables[0]->source());
+    paste (p, OscB, c, false);
+    for (int i = 0; i < size (OscA); ++i) CHECK (p.sound().values[size_t (first (OscB) + i)] == s.values[size_t (first (OscA) + i)]);
+    // What modulates it stays the same, wherever it is saved from and loaded to, as with a copy.
+    for (int from = OscA; from <= OscC; ++from)
+        for (int source = OscA; source <= OscC; ++source)
+            for (int to = OscA; to <= OscC; ++to)
+            {
+                CAPTURE (from, source, to);
+                const auto fm = [&] (int osc) { for (int k = 0; k < WarpMode::Count; ++k) if (std::string (warpInfo (k).name).rfind ("FM", 0) == 0 && WarpMode::source (k) == osc) return k; return -1; };
+                REQUIRE (fm (source) > 0);
+                auto x = plain();
+                x.values[size_t (P::osc (from, P::OscWarp1))] = registry()[size_t (P::osc (0, P::OscWarp1))].toNorm (float (fm (source)));
+                x.patch.remaps[size_t (from) * 2 + 1].points[0].y = 0.25f;
+                const auto h = state::moduleFolder (from).getChildFile ("Fm.houle");
+                REQUIRE (state::saveModule (h, x, from).wasOk()); REQUIRE (state::loadModule (h, c, missing).wasOk());
+                CHECK (c.from == from); CHECK (c.values == copy (x, from).values); CHECK (c.curves == copy (x, from).curves);
+                Processor q;
+                paste (q, to, c, false);
+                const int expected = source == from ? to : source == to ? from : source; // B modulated by A, on A, is A modulated by B
+                CHECK (int (registry()[size_t (P::osc (0, P::OscWarp1))].toReal (q.sound().values[size_t (P::osc (to, P::OscWarp1))]) + 0.5f) == fm (expected));
+            }
+    for (int m : { int (Sub), int (Noise), int (Filter2), int (Env1) + 2, int (Lfo1) + 4 })
+    {
+        CAPTURE (m);
+        const auto g = state::moduleFolder (m).getChildFile ("One.houle");
+        REQUIRE (state::saveModule (g, p.sound(), m).wasOk()); REQUIRE (state::loadModule (g, c, missing).wasOk());
+        CHECK (alike (c.from, m)); CHECK (c.values == copy (p, m).values);
+    }
+    // A rack, over another one.
+    const auto rack = state::rackFolder().getChildFile ("Two.houle");
+    auto t = plain();
+    t.patch.fx.slots[3].type = FxKind::Delay; t.patch.fx.slots[1].type = FxKind::Drive; t.patch.fx.racks[0] = { 3, 1 };
+    t.values[size_t (P::fx (3, P::FxMix))] = 0.3f; t.values[size_t (P::fx (1, P::FxMix))] = 0.7f;
+    REQUIRE (state::saveRack (rack, t, 0).wasOk());
+    const auto before = p.sound();
+    REQUIRE (state::loadRack (rack, p, 0, missing).wasOk());
+    const auto fx = p.patch().fx;
+    REQUIRE (fx.racks[0].size() == 2);
+    CHECK (fx.slots[size_t (fx.racks[0][0])].type == FxKind::Delay); CHECK (fx.slots[size_t (fx.racks[0][1])].type == FxKind::Drive);
+    CHECK (p.sound().values[size_t (P::fx (fx.racks[0][1], P::FxMix))] == 0.7f);
+    REQUIRE (p.undo()); CHECK (p.sound().values == before.values);
+    // A whole sound is not a module.
+    REQUIRE (state::savePreset (state::rackFolder().getChildFile ("Whole.houle"), s, true).wasOk());
+    CHECK (state::loadRack (state::rackFolder().getChildFile ("Whole.houle"), p, 0, missing).getErrorMessage().contains ("browser"));
+}
+
+TEST_CASE ("The arrows work before the browser was ever opened", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& b = e.content.presets();
+    b.step (1); b.step (1); b.step (1); // clicks made while the list is read all count
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (2).name.toStdString());
+    b.step (-5);
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (b.count() - 3).name.toStdString());
+
+    // Init is a preset like the others: locks and oversampling stay.
+    p.setLock (module::Filter1, true);
+    p.setParam (P::Quality, 1); p.setParam (P::filter (0, P::FltCutoff), 0.123f); p.setParam (P::osc (0, P::OscLevel), 0.123f);
+    p.initialise();
+    CHECK (p.patch().name == "Init"); CHECK (p.parameter (P::Quality).getValue() == 1);
+    CHECK (p.parameter (P::filter (0, P::FltCutoff)).getValue() == 0.123f); CHECK (p.parameter (P::osc (0, P::OscLevel)).getValue() != 0.123f);
+
+    // An armed hybrid does not outlive the page.
+    e.content.browse (true); b.hybrid(); e.content.browse (false);
+    b.step (1); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (b.currentRow()).name.toStdString());
+
+    // The preset of a module is not a sound.
+    const auto f = state::moduleFolder (module::Env1).getChildFile ("Slow.houle");
+    REQUIRE (state::saveModule (f, p.sound(), module::Env1).wasOk());
+    b.importFiles ({ f }); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("module"));
+    REQUIRE (state::presetFolder().createDirectory()); REQUIRE (f.copyFileTo (state::presetFolder().getChildFile ("Slow.houle")));
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    const auto now = p.sound().values;
+    b.load ("Slow.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("module")); CHECK (p.sound().values == now);
+    // Mixing with a damaged file says that it is damaged.
+    REQUIRE (state::presetFolder().getChildFile ("Bad.houle").replaceWithText ("x"));
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.hybrid(); b.load ("Bad.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
+}
+
+TEST_CASE ("The browser", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    e.content.browse (true);
+    auto& b = e.content.presets();
+    const int ours = int (factory::presets().size());
+    REQUIRE (wait (e, [&] { return b.count() == ours; }));
+    b.category ("Bass");
+    const int basses = b.count();
+    CHECK (basses >= 10); CHECK (basses < ours);
+    b.category (""); b.search ("Acid Tide"); REQUIRE (b.count() == 1);
+    b.load (b.entry (0).id);
+    REQUIRE (wait (e, [&] { return p.patch().name == "Acid Tide"; }));
+    REQUIRE (p.undo()); CHECK (p.patch().name != "Acid Tide"); REQUIRE (p.redo()); e.frame();
+
+    // One after the other, in the list as it was filtered.
+    b.search ("in:bass");
+    const auto first = b.entry (0).name.toStdString(), last = b.entry (b.count() - 1).name.toStdString();
+    b.load (b.entry (0).id); b.step (-1); // the second is asked for before the first has come
+    REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.patch().name == last);
+    b.step (1); REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.patch().name == first);
+
+    // Saved, found again, never over another one without a word.
+    b.saveForm();
+    b.name.setText ("Mine/2", false); b.kind.setText ("Lead", false); b.tags.setText ("one, two words", false); b.author.setText ("Me", false); b.folder.setText ("../Set\\Low", false);
+    CHECK (b.save (false));
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    const auto file = state::presetFolder().getChildFile ("Set/Low/Mine2.houle");
+    CHECK (file.existsAsFile()); CHECK (p.patch().name == "Mine2");
+    b.search ("tag:\"two words\" author:me"); REQUIRE (b.count() == 1); CHECK (b.entry (0).folder == "Set/Low");
+    b.saveForm(); b.folder.setText ("Set/Low", false); CHECK (! b.save (false)); CHECK (b.message().contains ("already")); CHECK (b.save (true));
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.search (""); b.place ("Set"); CHECK (b.count() == 1); b.place ("*"); CHECK (b.count() == 0);
+
+    // A damaged file says so and changes nothing.
+    REQUIRE (state::presetFolder().getChildFile ("Bad.houle").replaceWithText ("x"));
+    b.place (""); b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.search ("bad"); 
+    const auto now = p.sound().values;
+    b.load ("Bad.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
+
+    // New sounds; what is locked stays.
+    b.search ("");
+    p.setLock (module::Filter1, true);
+    const int cutoff = module::first (module::Filter1) + 2;
+    const float kept = p.sound().values[size_t (cutoff)];
+    b.random(); REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.sound().values != now); CHECK (p.sound().values[size_t (cutoff)] == kept);
+    const auto rolled = p.sound().values;
+    b.vary(); REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.sound().values != rolled); CHECK (p.sound().values[size_t (cutoff)] == kept);
+    b.hybrid(); b.load (b.entry (5).id); REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.sound().values[size_t (cutoff)] == kept);
+    CHECK (b.message().contains ("Half"));
+    b.revert(); CHECK (p.patch().name == "Init");
+
+    // The wheel over the name goes to the next one, with the page closed.
+    e.content.browse (false);
+    b.search ("in:bass"); b.load (b.entry (0).id); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    const std::function<PresetBar* (juce::Component&)> find = [&] (juce::Component& c) -> PresetBar* { if (auto* x = dynamic_cast<PresetBar*> (&c)) return x; for (auto* k : c.getChildren()) if (auto* x = find (*k)) return x; return nullptr; };
+    auto* bar = find (e.content); REQUIRE (bar != nullptr);
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto t0 = juce::Time::getCurrentTime();
+    juce::MouseWheelDetails w {}; w.deltaY = -0.2f;
+    bar->mouseWheelMove (juce::MouseEvent (source, {}, {}, 0, 0, 0, 0, 0, bar, bar, t0, {}, t0, 1, false), w);
+    REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.patch().name == b.entry (1).name.toStdString());
+    b.search ("");
+
+    // The phrase stops with the page.
+    e.content.browse (true);
+    b.togglePreview(); CHECK (p.preview.playing());
+    e.content.browse (false); CHECK (! p.preview.playing());
+    b.rescan(); // and the window may close while the disk is read
+    window.reset();
+}
+
+#if defined(__GLIBC__)
+#include <malloc.h>
+TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]")
+{
+    const Home home;
+    Processor p;
+    p.prepareToPlay (48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& b = e.content.presets();
+    juce::AudioBuffer<float> audio (2, 512);
+    std::vector<double> live;
+    for (int turn = 0; turn < 5; ++turn)
+    {
+        for (int i = 0; i < int (factory::presets().size()); ++i)
+        {
+            b.step (1);
+            REQUIRE (wait (e, [&] { return ! b.busy(); }));
+            for (int k = 0; k < 40; ++k) { juce::MidiBuffer m; if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0); if (k == 20) m.addEvent (juce::MidiMessage::noteOff (1, 48), 0); p.processBlock (audio, m); }
+            for (int k = 0; k < 4; ++k) e.frame();
+        }
+        const auto m = mallinfo2();
+        live.push_back (double (m.uordblks + m.hblkhd) / 1048576);
+        std::printf ("turn %d: live %.2f MB, free in the heap %.2f MB\n", turn, live.back(), double (m.fordblks) / 1048576);
+    }
+    // The steps of undo are all there, and exact.
+    const auto last = p.sound();
+    int back = 0; while (p.undo()) ++back;
+    CHECK (back == 5 * int (factory::presets().size()));
+    CHECK (p.patch().routes.size() == size_t (P::numRoutes)); CHECK (p.patch() == Sound (plain ("Init")).patch);
+    while (p.redo()) {}
+    CHECK (p.sound().values == last.values); CHECK (p.patch().fx == last.patch.fx); CHECK (p.patch().routes == last.patch.routes); CHECK (p.patch().lfos == last.patch.lfos);
+    measure ("memory_presets", live[4] - live[2], "<=", 2, "MB");
+}
+#endif

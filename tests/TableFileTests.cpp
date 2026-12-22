@@ -1,6 +1,8 @@
 #include "Helpers.h"
+#include "UserFolder.h"
 #include "plugin/Processor.h"
 #include "state/State.h"
+#include "state/Factory.h"
 #include "state/TableFile.h"
 #include "ui/Editor.h"
 #include <catch2/catch_approx.hpp>
@@ -508,13 +510,7 @@ TEST_CASE ("Work in the background ends before the editor, and lack of memory is
 TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
 {
     const Folder folder;
-    struct User { User (const juce::File& f) : old (juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {})) { set (f.getFullPathName()); } ~User() { set (old); } static void set (const juce::String& s) {
-#if JUCE_WINDOWS
-        _putenv_s ("HOULE_USER_DIR", s.toRawUTF8());
-#else
-        if (s.isEmpty()) unsetenv ("HOULE_USER_DIR"); else setenv ("HOULE_USER_DIR", s.toRawUTF8(), 1);
-#endif
-    } juce::String old; } user (folder.at);
+    const UserFolder user (folder.at);
     const auto put = [&] (const char* name, uint32_t seed) { const auto f = state::tableFolder().getChildFile (name); REQUIRE (state::saveTable (f, anyFrames (1, seed))); return anyFrames (1, seed); };
     const auto a = put ("A/Same.wav", 1), b = put ("B/Same.wav", 2);
     REQUIRE (state::tableFolder().getChildFile ("C/Bad.wav").create().wasOk()); REQUIRE (state::tableFolder().getChildFile ("C/Bad.wav").replaceWithText ("nothing"));
@@ -525,10 +521,13 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
     auto* name = part<juce::Button> (*panel, "Wavetable"); REQUIRE (name != nullptr);
     const auto go = [&] (int by) { panel->stepTable (by); wait (o, [&] { return name->getButtonText() != "Loading..."; }); o.editor.frame(); return o.now(); };
+    std::vector<Frames> ours; // those that come with Houle are first
+    for (auto& t : factory::tables()) ours.push_back (factory::table (t.name)->source());
+    for (auto& t : ours) CHECK (go (1) == t);
     CHECK (go (1) == a); CHECK (go (1) == b);
     CHECK (go (1) == b); // the damaged one: said, and nothing changes
     CHECK (go (1) == d); CHECK (go (1) == basic);
-    CHECK (go (-1) == d); CHECK (go (-1) == d); CHECK (go (-1) == b); CHECK (go (-1) == a); CHECK (go (-1) == basic);
+    CHECK (go (-1) == d); CHECK (go (-1) == d); CHECK (go (-1) == b); CHECK (go (-1) == a); CHECK (go (-1) == ours.back()); CHECK (go (-1) == ours[ours.size() - 2]); CHECK (go (1) == ours.back());
     // Quicker than the files: each click counts.
     panel->stepTable (1); panel->stepTable (1); CHECK (wait (o, [&] { return o.now() == b; }));
 }

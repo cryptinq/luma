@@ -1,5 +1,7 @@
 #include "state/State.h"
+#include "state/Factory.h"
 #include "state/SampleFile.h"
+#include "state/TableFile.h"
 #include "plugin/Processor.h"
 
 namespace houle::state
@@ -98,6 +100,42 @@ juce::File userFolder()
 #endif
 }
 
+static juce::String utf8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+bool readAbout (const void* data, size_t size, juce::String& name, About& a)
+{
+    const auto v = juce::JSON::parse (juce::String::fromUTF8 (static_cast<const char*> (data), int (size)));
+    if (! v.isObject()) return false;
+    name = v["name"].toString().substring (0, 200);
+    const auto text = [&] (const char* k, int most) { return v[k].toString().substring (0, most).toStdString(); };
+    a.category = text ("category", 100); a.author = text ("author", 200); a.notes = text ("notes", 5000);
+    a.tags.clear();
+    if (const auto* tags = v["tags"].getArray()) for (auto& t : *tags) if (a.tags.size() < 50 && t.toString().trim().isNotEmpty()) a.tags.push_back (t.toString().trim().substring (0, 60).toStdString());
+    return true;
+}
+static juce::String writeAbout (const Patch& p)
+{
+    auto* o = new Object(); var v (o);
+    o->setProperty ("name", utf8 (p.name)); o->setProperty ("category", utf8 (p.about.category)); o->setProperty ("author", utf8 (p.about.author)); o->setProperty ("notes", utf8 (p.about.notes));
+    juce::Array<var> tags;
+    for (auto& t : p.about.tags) tags.add (utf8 (t));
+    o->setProperty ("tags", tags);
+    return juce::JSON::toString (v, true);
+}
+
+// The file of the user's folder that holds exactly this, as a path from there; nothing when there is none.
+template <class Same> static juce::String fileOf (const juce::String& folder, const juce::String& name, const Same& same)
+{
+    for (auto& f : userFolder().getChildFile (folder).findChildFiles (juce::File::findFiles, true))
+        if (f.getFileNameWithoutExtension() == name && same (f)) return f.getRelativePathFrom (userFolder()).replaceCharacter ('\\', '/');
+    return {};
+}
+static juce::File fileAt (const juce::String& path) // never outside the folder, whatever a preset says
+{
+    if (path.isEmpty() || juce::File::isAbsolutePath (path)) return {};
+    const auto f = userFolder().getChildFile (path);
+    return f.isAChildOf (userFolder()) && f.existsAsFile() ? f : juce::File();
+}
+
 void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 {
     const auto& r = registry();
@@ -113,6 +151,9 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     for (int i = 0; i < 128; ++i)
         if (const int c = extras.controllers[size_t (i)]; c >= 0) midi.add (juce::Array<var> { i, juce::String (r[size_t (c)].id) });
     root->setProperty ("midi", midi);
+    juce::Array<var> locks;
+    for (auto& l : extras.locks) locks.add (l);
+    root->setProperty ("locks", locks);
 
     juce::Array<var> routes, lfos, macros;
     const auto straight = Route::straight();
@@ -153,14 +194,44 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     root->setProperty ("racks", racks); root->setProperty ("effects", modules);
     const bool computed = std::find (computedNoises().begin(), computedNoises().end(), p.noise) != computedNoises().end();
     if (computed) root->setProperty ("noise", juce::String (p.noise->name()));
+    juce::String noiseFile;
+    if (! computed && ! extras.embed && p.noise)
+        noiseFile = fileOf ("Noises", utf8 (p.noise->name()), [&] (const juce::File& f)
+        {
+            juce::String error;
+            const auto s = loadSample (f, error);
+            if (! s || s->length() != p.noise->length() || s->rate() != p.noise->rate()) return false;
+            for (int c = 0; c < 2; ++c) if (! std::equal (s->channel (c), s->channel (c) + s->length(), p.noise->channel (c))) return false;
+            return true;
+        });
+    if (noiseFile.isNotEmpty()) root->setProperty ("noiseFile", noiseFile);
+    // Those that come with Houle are only named.
+    std::array<bool, P::numOscs> named {};
+    juce::Array<var> tables;
+    for (size_t i = 0; i < p.tables.size(); ++i)
+    {
+        const auto& t = p.tables[i];
+        if (! t || t == Wavetable::basicShapes()) continue;
+        const bool ours = factory::isFactory (t);
+        const auto file = ours || extras.embed ? juce::String() : fileOf ("Wavetables", utf8 (t->name()), [&] (const juce::File& f) { const auto l = loadTable (f); return l.table && l.table->source() == t->source(); });
+        if (! ours && file.isEmpty()) continue;
+        named[i] = true;
+        auto* o = new Object(); var v (o);
+        o->setProperty ("osc", int (i));
+        if (ours) o->setProperty ("factory", utf8 (t->name())); else o->setProperty ("file", file);
+        tables.add (v);
+    }
+    root->setProperty ("tables", tables);
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
     s.write ("HOUL", 4);
     s.writeInt (formatVersion);
+    const auto about = writeAbout (p);
+    chunk (s, "META", about.toRawUTF8(), about.getNumBytesAsUTF8());
     chunk (s, "JSON", json.toRawUTF8(), json.getNumBytesAsUTF8());
     for (size_t i = 0; i < p.tables.size(); ++i)
-        if (p.tables[i] && p.tables[i] != Wavetable::basicShapes())
+        if (p.tables[i] && p.tables[i] != Wavetable::basicShapes() && ! named[i])
         {
             juce::MemoryOutputStream w;
             w.writeInt (int (i));
@@ -170,7 +241,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             for (float x : images) w.writeFloat (x);
             chunk (s, "WAVT", w.getData(), w.getDataSize());
         }
-    if (juce::MemoryBlock flac; p.noise && ! computed && encodeSample (*p.noise, flac))
+    if (juce::MemoryBlock flac; p.noise && ! computed && noiseFile.isEmpty() && encodeSample (*p.noise, flac))
     {
         juce::MemoryOutputStream w;
         w.writeString (juce::String::fromUTF8 (p.noise->name().c_str()));
@@ -194,6 +265,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         const int n = s.readInt();
         if (n < 0 || n > s.getNumBytesRemaining()) return false; // cut short
         const char* bytes = static_cast<const char*> (data) + s.getPosition();
+        if (std::memcmp (tag, "META", 4) == 0) { juce::String unused; readAbout (bytes, size_t (n), unused, out.patch.about); }
         if (std::memcmp (tag, "JSON", 4) == 0) root = juce::JSON::parse (juce::String::fromUTF8 (bytes, n));
         if (std::memcmp (tag, "WAVT", 4) == 0)
         {
@@ -259,9 +331,26 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         for (auto& v : *a)
             if (const int slot = int (v.getProperty ("slot", -1)); slot >= 0 && slot < int (p.remaps.size())) p.remaps[size_t (slot)] = toShape (v, Route::straight());
     for (auto& x : computedNoises()) if (root["noise"].toString() == juce::String (x->name())) p.noise = x;
+    juce::StringArray missing;
+    if (const auto file = root["noiseFile"].toString(); file.isNotEmpty())
+    {
+        juce::String error;
+        if (auto s = loadSample (fileAt (file), error)) p.noise = s; else missing.add ("the noise " + file);
+    }
+    if (const auto* a = root["tables"].getArray())
+        for (auto& v : *a)
+        {
+            const int o = int (v.getProperty ("osc", -1));
+            if (o < 0 || o >= P::numOscs) continue;
+            const auto ours = v["factory"].toString(), file = v["file"].toString();
+            auto t = ours.isNotEmpty() ? factory::table (ours.toStdString()) : loadTable (fileAt (file)).table;
+            if (t) p.tables[size_t (o)] = std::move (t); else missing.add ("the wavetable " + (ours.isNotEmpty() ? ours + notInThisVersion : file));
+        }
     p.velocity = toShape (root["velocityCurve"], Route::straight());
     p.note = toShape (root["noteCurve"], Route::straight());
     extras = Extras();
+    extras.missing = missing;
+    if (const auto* a = root["locks"].getArray()) for (auto& v : *a) extras.locks.add (v.toString());
     extras.editorWidth = juce::jlimit (0, 10000, int (root.getProperty ("editorWidth", 0)));
     if (const auto* a = root["midi"].getArray())
         for (auto& v : *a)

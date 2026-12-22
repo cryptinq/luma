@@ -41,18 +41,19 @@ static float warpNorm (int mode) { return registry()[size_t (P::osc (0, P::OscWa
 // The same warp, listening to another node.
 static int listening (int mode, int node) { return mode - WarpMode::source (mode) + node; }
 
-Copy copy (const Processor& p, int m)
+Copy copy (const Processor& p, int m) { return copy (p.sound(), m); }
+Copy copy (const Sound& s, int m)
 {
-    const auto patch = p.patch();
+    const auto& patch = s.patch;
     Copy c;
     c.from = m;
-    for (int i = 0; i < size (m); ++i) c.values.push_back (p.parameter (first (m) + i).getValue());
+    for (int i = 0; i < size (m); ++i) c.values.push_back (s.values[size_t (first (m) + i)]);
     if (m <= OscC) { c.table = patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) c.curves[s] = patch.remaps[size_t (m) * 2 + s]; }
     if (m == Noise) c.noise = patch.noise;
     if (m >= Fx1) c.effect = patch.fx.slots[size_t (m - Fx1)];
     else if (m >= Lfo1) c.curves[0] = patch.lfos[size_t (m - Lfo1)];
     for (int i = 0; i < P::numRoutes; ++i)
-        if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) c.lines.push_back ({ r, p.parameter (P::matrix (i)).getValue(), r.dest - first (m) });
+        if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) c.lines.push_back ({ r, s.values[size_t (P::matrix (i))], r.dest - first (m) });
     return c;
 }
 

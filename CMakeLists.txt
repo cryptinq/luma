@@ -80,7 +80,7 @@ juce_add_plugin(Houle
     NEEDS_CURL FALSE)
 file(GLOB PLUGIN_SOURCES CONFIGURE_DEPENDS src/state/*.cpp src/state/*.h src/plugin/*.cpp src/plugin/*.h src/ui/*.cpp src/ui/*.h)
 target_sources(Houle PRIVATE ${PLUGIN_SOURCES})
-file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf)
+file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf tools/factory/wavetables.txt tools/factory/presets.txt tools/factory/levels.txt)
 juce_add_binary_data(HouleAssets HEADER_NAME HouleAssets.h NAMESPACE Assets SOURCES ${ASSETS})
 target_compile_definitions(Houle PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
@@ -116,6 +116,7 @@ if(HOULE_TESTS)
     endfunction()
     houle_tool(houle-render tools/render/Main.cpp)
     houle_tool(houle-shot tools/shot/Main.cpp)
+    houle_tool(houle-factory tools/factory/Main.cpp)
     file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
     houle_tool(houle-tests ${TEST_SOURCES})
     target_link_libraries(houle-tests PRIVATE Catch2::Catch2)

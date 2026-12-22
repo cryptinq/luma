@@ -13,7 +13,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.2 Phase, aléa, mémoire de phase | fait | block_invariance, state_roundtrip |
 | 7.2 Suivi du pitch bend clavier coupé | à faire | |
 | 7.2 Menu de module : init, copier, coller, échanger, glisser | fait | « Modules: copy, paste, initialise and swap… », « Oscillator page… » |
-| 7.2 Verrou de module | à faire | phase 7, avec les presets |
+| 7.2 Verrou de module | fait | « A locked module stays when the sound changes » |
 | 7.3 256 images, mipmaps, position par paliers et lisse | fait | alias_wavetable, saw_brightness, click_table_change |
 | 7.3 Affichage 2D et 3D animé | fait | « Editor: every page opens », captures |
 | 7.3 Menu à dossiers, flèches, dossier utilisateur | fait | « Wavetable editor and oscillator: files… », captures |
@@ -34,7 +34,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.11 Mixeur | à faire | |
 | 7.12 Dix modules d'effets de base et rack Main | fait | `alias_drive`, `click_effects`, `effect_settings`, `tests/FxTests.cpp`, « Effects page… », N9 |
 | 7.12 Décaleur, convolution, utility, séparateurs, trois racks | à faire | |
-| 7.12 Presets de module et de rack | à faire | phase 7, avec le navigateur |
+| 7.12 Presets de module et de rack | fait | « Presets of a module and of a rack » |
 | 7.13 Quatre enveloppes AHDSR, courbures, synchro, legato inversé, édition | fait | modulation_depth, block_invariance, captures |
 | 7.14 LFO dessinés, déclenchement, vitesse, calage, mouvement, portée | fait | N7, « Curve editor », modulation_depth |
 | 7.14 Suivi du swing | à faire | |
@@ -58,14 +58,18 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.20 Suréchantillonnage et rendu hors ligne | fait | alias_wavetable, N3 |
 | 7.20 Préférences communes | à faire | |
 | 7.20 Glisser vers le DAW | à faire | |
-| 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | à faire | |
+| 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | fait | `preset_change`, `tests/PresetTests.cpp`, N10 |
 | 8.1 Pages OSC, FX, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens », « Effects page… » |
 | 8.1 Éditeur de tables | fait | « Wavetable editor… », captures |
 | 8.1 Page MIX, panneaux ARP et CLIP | à faire | |
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
-| 8.2 Verrou dans le menu | à faire | |
+| 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |
+| 8.3 Direction visuelle, animations réductibles | fait | captures de `houle-shot`, « Reduce animations » (page GLOBAL), une planche ouverte à chaque phase |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |
 | 8.4 Accessibilité, clavier, contraste | à faire | |
-| 9 Contenu d'usine | à faire | |
-| 12 Livraison : documentation, installateurs, licences | à faire | |
+| 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Houle » |
+| 9 Contenu pour la 1.0 : 80 tables, 30 bruits, 20 réponses, 60 formes et motifs, 200 presets | à faire | phase 12 |
+| 12 Installateurs provisoires | fait | `tools/package.py`, CI |
+| 12 Livraison : documentation, licences, installateurs définitifs | à faire | phase 12 |
+| 5.2 `fuzz` : dix minutes de paramètres, MIDI et presets au hasard | fait | `fuzz` |

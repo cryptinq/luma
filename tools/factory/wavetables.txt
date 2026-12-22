@@ -1,0 +1,50 @@
+# Factory wavetables. One per line:  Name ; Folder ; number of images ; steps separated by |
+# A step is a formula of the wavetable editor (y: position in the table, 0 to 1; q: harmonic), or
+# @normalise  @offset  @align  @blur  @morph N (spectral, up to N images)  @fade N (samples at the edges)
+# Names are saved in presets and projects: a published line is never renamed nor changed.
+Slow Tide ; Analog ; 64 ; z = q == 1 ? 1 : (q < 2 + 300*y^2 ? 1/q : 1/q * exp(-(q - 2 - 300*y^2) / (4 + 40*y)))
+Saw to Square ; Analog ; 32 ; z = (q % 2 == 1 ? 1 : 1 - y) / q
+Hull Pulse ; Analog ; 64 ; z = w < 0.5 + 0.47*y ? 0.9 : -0.9 | @offset | @normalise
+Two Saws ; Analog ; 64 ; z = (1 - 2*((w + 0.5) % 1)) * 0.5 + (1 - 2*((w + 0.5 + 0.5*y) % 1)) * 0.5 | @offset | @normalise
+Triangle Climb ; Analog ; 48 ; z = 2*(w < 0.5 + 0.48*y ? w/(0.5 + 0.48*y) : (1 - w)/(0.5 - 0.48*y)) - 1 | @offset | @normalise
+Worn Saw ; Analog ; 32 ; z = tanh((1.2 + 5*y) * (x*0.8 + 0.18*sin(2*pi*x + 0.7))) | @offset | @normalise
+Rounded Square ; Analog ; 48 ; z = tanh((0.6 + 14*y^2) * sin(2*pi*w)) | @normalise
+Drifting Pair ; Analog ; 64 ; z = q == 1 ? 1 : (1/q) * abs(cos(pi*q*y*0.25)) | @normalise
+Sync Sweep ; Sync ; 96 ; z = 1 - 2*((w * (1 + 7*y)) % 1) | @offset | @normalise
+Sync Sine ; Sync ; 96 ; z = sin(2*pi*w*(1 + 6*y)) * (1 - w^6) | @offset | @normalise
+Soft Sync ; Sync ; 64 ; z = sin(2*pi*w*(1 + 5*y)) * sin(pi*w) | @offset | @normalise
+Sync Square ; Sync ; 96 ; z = ((w * (1 + 5*y)) % 1) < 0.5 ? 0.9*(1 - 0.4*w) : -0.9*(1 - 0.4*w) | @offset | @normalise
+Glass Rod ; FM ; 64 ; z = sin(2*pi*w + 5*y*sin(6*pi*w)) | @normalise
+Bent Reed ; FM ; 64 ; z = sin(2*pi*w + 4*y*sin(2*pi*w)) | @offset | @normalise
+Bell Buoy ; FM ; 64 ; z = sin(2*pi*w)*0.6 + sin(14*pi*w + 3*y*sin(22*pi*w))*0.4*(0.3 + 0.7*y) | @normalise
+Two Operators ; FM ; 64 ; z = sin(2*pi*w + (1 + 5*y)*sin(4*pi*w + 2*y*sin(2*pi*w))) | @offset | @normalise
+Fold Deep ; Fold ; 64 ; z = sin((1.57 + 12*y) * sin(2*pi*w)) | @normalise
+Fold Aslant ; Fold ; 64 ; z = sin((1.57 + 9*y) * (sin(2*pi*w) + 0.35*y)) | @offset | @normalise
+Fold Straight ; Fold ; 64 ; z = abs(((sin(2*pi*w)*(1 + 6*y) + 1) % 4 + 4) % 4 - 2) - 1 | @offset | @normalise
+Reef ; Fold ; 64 ; z = tanh(3*sin((2 + 8*y)*sin(2*pi*w) + 2*sin(6*pi*w)*y)) | @normalise
+Aaah to Eee ; Voice ; 64 ; z = (1/q) * (0.06 + exp(-((q*110 - (700 - 420*y))/90)^2) + 0.6*exp(-((q*110 - (1100 + 1200*y))/120)^2) + 0.4*exp(-((q*110 - (2500 + 500*y))/180)^2)) * sqrt(q) | @normalise
+Oooh to Aaah ; Voice ; 64 ; z = (1/q) * (0.05 + exp(-((q*110 - (320 + 400*y))/80)^2) + 0.5*exp(-((q*110 - (750 + 400*y))/100)^2) + 0.25*exp(-((q*110 - 2600)/200)^2)) * sqrt(q) | @normalise
+Choir Far ; Voice ; 64 ; z = (q == 1 ? 0.6 : 0) + exp(-((q - 4 - 5*y)/1.8)^2)*0.8 + exp(-((q - 11 - 9*y)/2.5)^2)*0.35 + 0.04/q | @normalise
+Fog Horn ; Voice ; 48 ; z = exp(-((q - 3 - 3*y)/2.2)^2) + 0.7/q^1.3 | @normalise
+Throat ; Voice ; 96 ; z = 0.35/q + 0.9*exp(-((q - 2 - 26*y)/1.6)^2) | @normalise
+Odd Ladder ; Spectral ; 64 ; z = q % 2 == 1 && q < 2 + 60*y ? 1/q^0.7 : 0 | @normalise
+Octave Stack ; Spectral ; 32 ; z = (q == 1 ? 1 : 0) + (q == 2 ? y : 0) + (q == 4 ? y^1.5 : 0) + (q == 8 ? y^2 : 0)*0.8 + (q == 16 ? y^3 : 0)*0.6 + (q == 32 ? y^4 : 0)*0.4 | @normalise
+Fifth Organ ; Spectral ; 32 ; z = (q == 2 ? 0.8 : 0) + (q == 1 ? 0.7 : 0) + (q == 3 ? 0.6*y : 0) + (q == 4 ? 0.6 : 0) + (q == 6 ? 0.5*y : 0) + (q == 8 ? 0.4*(1 - y) + 0.2 : 0) + (q == 12 ? 0.3*y : 0) | @normalise
+Comb Teeth ; Spectral ; 64 ; z = (1/q) * (0.5 + 0.5*cos(2*pi*q*(0.02 + 0.3*y))) | @normalise
+Rolling Hole ; Spectral ; 64 ; z = (1/q) * (1 - exp(-((q - 1 - 40*y)/(2 + 8*y))^2)) | @normalise
+Bright Shoal ; Spectral ; 64 ; z = q == 1 ? 0.8 : exp(-((q - 30 + 26*y)/(5 + 8*y))^2)*0.4 | @normalise
+Prime Water ; Spectral ; 64 ; z = q == 1 || q == 2 || q == 3 || q == 5 || q == 7 || q == 11 || q == 13 || q == 17 || q == 19 || q == 23 || q == 29 || q == 31 ? 1/q^(1.4 - y) : 0 | @normalise
+Shimmer Bars ; Spectral ; 64 ; z = (q == 1 ? 0.8 : 0) + (q % 7 == 3 ? 1/sqrt(q)*y : 0) + (q % 5 == 1 ? 0.5/sqrt(q)*(1 - y) : 0) | @normalise
+Salt ; Digital ; 48 ; z = rint(sin(2*pi*w) * (16 - 14*y)) / (16 - 14*y) | @normalise
+Steps ; Digital ; 48 ; z = sin(2*pi*rint(w*(64 - 60*y))/(64 - 60*y)) | @offset | @normalise
+Folded Paper ; Digital ; 64 ; z = sin(2*pi*(w + y*w*(1 - w)*4)) * cos(2*pi*w*rint(1 + 7*y)) | @offset | @normalise
+Exclusive ; Digital ; 32 ; z = sign(sin(2*pi*w)) * sign(sin(2*pi*w*(2 + rint(14*y)))) * (0.9 - 0.3*w) | @offset | @normalise
+Chirp Down ; Digital ; 64 ; z = sin(2*pi*(1 - w)^(1 + 3*y) * (2 + 10*y)) * (1 - w^10) | @offset | @normalise
+Hard Wind ; Noise ; 64 ; z = (1 - y)*sin(2*pi*w) + y*rand*0.9 | @normalise
+Sand Grains ; Noise ; 64 ; z = sin(2*pi*w) * (1 + 2*y*rand) | @offset | @normalise
+Random Harbour ; Noise ; 64 ; z = q == 1 ? 1 : (0.5 + 0.5*rand)/q^(1.6 - 1.1*y) | @normalise
+Under the Keel ; Bass ; 48 ; z = tanh((1 + 4*y)*(sin(2*pi*w) + 0.4*y*sin(4*pi*w + 1) + 0.3*y*sin(6*pi*w))) | @offset | @normalise
+Growl Pool ; Bass ; 96 ; z = sin(2*pi*w + 3*sin(2*pi*w + 6*y))*0.7 + 0.5*sin(6*pi*w + 4*y*sin(4*pi*w)) | @offset | @normalise
+Iron Hull ; Bass ; 96 ; z = tanh(2.5*sin(2*pi*w + (1 + 4*y)*sin(6*pi*w))*(0.6 + 0.4*cos(2*pi*w*rint(1 + 6*y)))) | @offset | @normalise
+Rubber Line ; Bass ; 48 ; z = 0.7*sin(2*pi*w) + 0.5*exp(-20*(w - 0.2 - 0.5*y)^2 * (2 + 20*y)) | @offset | @normalise
+Tearing Sail ; Bass ; 96 ; z = tanh(4*(x*(1 - x^4) + 0.6*sin(2*pi*w*(2 + 9*y))*(1 - abs(x)))) | @offset | @normalise

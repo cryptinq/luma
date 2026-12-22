@@ -1,6 +1,7 @@
 #include "ui/Sources.h"
 #include "core/Warp.h"
 #include "state/SampleFile.h"
+#include "state/ModuleFile.h"
 #include "state/State.h"
 
 namespace houle
@@ -33,6 +34,17 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
         menu.addSeparator();
         for (int o = 0; o <= module::OscC; ++o) if (o != m) menu.addItem ("Swap with " + juce::String (module::name (o)), [p, m, o] { module::swapOscs (*p, m, o); });
     }
+    menu.addSeparator();
+    addPresets (ui, menu, state::moduleFolder (m, slot < 0 ? -1 : ui.patch().fx.slots[size_t (slot)].type), at, [&ui, m, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
+    {
+        module::Copy part;
+        juce::StringArray missing;
+        const auto r = state::loadModule (f, part, missing);
+        if (r.wasOk() && module::alike (part.from, m)) { module::paste (ui.p, m, part, false); if (missing.isEmpty()) return; }
+        if (c) tell (ui, r.failed() ? r.getErrorMessage() : missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + missing.joinIntoString (", "), *c);
+    }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
+    menu.addSeparator();
+    addLock (ui, menu, slot < 0 ? m : int (module::Effects));
     ui.showMenu (menu, at);
 }
 
@@ -45,6 +57,13 @@ void ModuleButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
     g.setColour (hasKeyboardFocus (false) || down ? theme::action : over ? theme::text : theme::dim);
     const auto c = getLocalBounds().toFloat().getCentre();
+    if (ui.p.locks[size_t (std::min (module, int (module::Effects)))]) // a padlock
+    {
+        g.setColour (theme::action);
+        g.fillRoundedRectangle (c.x - 5, c.y - 1, 10, 7, 1.5f);
+        g.drawRoundedRectangle (c.x - 3, c.y - 6, 6, 8, 3, 1.5f);
+        return;
+    }
     for (int i = -1; i <= 1; ++i) g.fillRect (c.x - 5, c.y + float (i) * 4 - 0.75f, 10.0f, 1.5f);
 }
 int ModuleButton::under (const juce::MouseEvent& e) const

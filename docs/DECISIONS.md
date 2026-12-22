@@ -105,7 +105,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 - **Place** : l'éditeur couvre la page et les modulateurs, pas l'en-tête ni le clavier. Choisir une image déplace la position de l'oscillateur : on entend ce que l'on voit.
 - **Dessin entendu en direct** : la table est republiée au plus six fois par seconde, car chaque remplacement est un court silence. Un geste reste un seul pas d'annulation.
-- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer.
+- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer. Les courbes et les lignes de matrice restées comme Houle les donne ne sont pas gardées non plus, et deux pas voisins partagent le même patch : N10 a montré que chaque preset parcouru coûtait 38 Ko, il en coûte 9.
 - **WAV sans bloc `clm `** : lu tel quel si sa longueur est un multiple de 2048 échantillons et tient en 256 images. Sinon, l'import propose ses modes.
 - **Capture** : à la note où un tour dure 2048 échantillons. L'oscillateur seul est pris sans modulation ni accord, une image par position ; ses warps passent alors à Off, puisqu'ils sont dans la table.
 - **Nom** : une table modifiée porte « (edited) » jusqu'à son export.
@@ -113,3 +113,24 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Niveau des tables** : un échantillon est borné à ±16 (+24 dB). Un fichier qui dépasse est ramené à ±1 en entier. En dessous, rien n'est touché, au bit près. Dans l'éditeur, une image tracée par ses harmoniques est ramenée à +6 dB au plus, car on l'entend pendant qu'on la dessine.
 - **Un dessin est seul** : toute autre action (touche, chargement fini, capture) le termine d'abord. Si la table change d'ailleurs, le dessin est abandonné.
 - **Taille tapée en note** : elle vaut pour la fréquence d'échantillonnage du fichier importé.
+
+## Phase 7 : presets et version 0.5
+
+- **Contenu calculé à la demande** : les tables d'usine sont des formules (`tools/factory/wavetables.txt`), les presets du texte (`presets.txt`). Tout est dans le binaire. Une table est calculée la première fois qu'on la demande, puis gardée. Un projet ne cite que son nom.
+- **Niveaux** : `houle-factory` joue une phrase de référence (deux notes, puis un accord), mesure la crête et écrit le volume qui l'amène à −6 dBFS (`levels.txt`). Il vérifie aussi que chaque macro change le son d'au moins −30 dB et ne dépasse pas 0 dBFS. Le test `factory_presets` refait ce contrôle.
+- **Fichier `.houle`** : le même conteneur que l'état d'un projet, avec les métadonnées dans un premier bloc `META`. Le navigateur lit ce bloc seul.
+- **Contenu utilisateur** : intégré par défaut. Sinon le preset cite le chemin dans le dossier de Houle, à condition que ce fichier contienne exactement la même chose. Un chemin qui sort du dossier est ignoré. Un pack exporté contient toujours tout.
+- **Changement sans clic** : l'ancien son s'éteint en 12 ms, puis tout est remis à zéro d'un coup. Les notes jouées pendant ce temps attendent. La molette, la pédale et la pression restent où elles sont. Annuler un chargement passe par le même chemin.
+- **Qualité** : un preset ne change pas le suréchantillonnage choisi. C'est un réglage de l'ordinateur, pas du son.
+- **Verrous** : ils appartiennent au projet. Un module verrouillé garde ses réglages, son contenu et les modulations dont la source a encore un sens. Les racks se verrouillent ensemble, car leurs modules n'ont pas d'identité d'un preset à l'autre.
+- **Aléatoire** : le hasard pur donne surtout du bruit. RANDOM croise trois presets de la liste affichée, puis varie le résultat. HYBRID prend sources, filtres, modulateurs et effets d'un côté ou de l'autre. Chaque candidat est joué en silence, réglé à −6 dBFS et rejeté s'il est muet.
+- **Presets de module** : un `.houle` où tout le reste est comme dans Init, dans un dossier par type de module.
+- **Packs** : rien n'est écrit hors du dossier de Houle, ni par-dessus un fichier existant. Seuls les presets, sons et images sont pris.
+- **Thread sanitizer** : `fuzz` et `factory_presets` n'y tournent pas, car rien n'y est partagé entre threads et ils y dureraient plus d'une heure. Ils tournent sur les trois systèmes et avec les deux autres sanitizers.
+- **`fuzz`** : 30 parties de 20 s, chacune avec sa graine (`HOULE_SEED` en rejoue une). « Revient à zéro » signifie sous −120 dBFS. Une fois les notes relâchées, le test ramène à des valeurs finies les réglages qui peuvent durer sans fin : réinjection du delay, durée de la réverbération, relâchement.
+- **N10** : la souris clique sur la flèche du preset suivant dans la fenêtre ouverte par Nova, toutes les deux secondes pendant dix minutes.
+- **Installateurs** : `tools/package.py`, non signés, installés pour de vrai puis comparés à la compilation (sur la CI pour Windows et macOS).
+- **N10, clic au changement** : le nouveau son part du silence. On cherche donc le début des zéros exacts après le clic de souris, et on compare la quatrième différence des 20 ms qui précèdent à celle du son d'avant. L'ancienne mesure prenait l'attaque de la note suivante pour un clic. Le seuil (6 dB) n'a pas bougé, et 90 % des changements au moins doivent montrer ce silence.
+- **Init est un preset comme les autres** : verrous et suréchantillonnage restent.
+- **Preset d'oscillateur** : il garde la place d'où il vient (A, B ou C), pour que la source d'un warp FM suive la même règle que le copier-coller.
+- **Contenu d'usine** : CC0, texte dans `tools/factory/LICENSE.txt`, joint aux paquets.

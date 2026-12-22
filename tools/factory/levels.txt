@@ -1,0 +1,84 @@
+# Written by houle-factory: the volume that brings each preset to the same level, in dB.
+Low Water ; -10.0
+Keel Growl ; -2.3
+Rubber Band ; -4.7
+Acid Tide ; -1.8
+Undertow ; -7.3
+Sinker ; -2.0
+Iron Rail ; -6.3
+Tearing Line ; -2.9
+Dockside ; -6.1
+Square Harbour ; -1.7
+Depth Charge ; -8.0
+Night Ferry ; -11.0
+Two Moorings ; -2.5
+Bilge Pump ; -10.1
+Signal Lamp ; -2.1
+Gull Cry ; -3.6
+Super Swell ; -11.2
+Tin Whistle ; -14.8
+Copper Wire ; -3.4
+Hollow Reed ; -12.0
+Foil ; -10.0
+Lighthouse ; -7.5
+Red Buoy ; -2.3
+Siren Song ; -2.2
+Broken Compass ; -9.0
+Razor Clam ; -4.6
+Morning Fog ; -6.1
+Glass Bay ; -13.9
+Harbour Choir ; -7.4
+Tide Table ; -8.3
+Velvet Hull ; -8.4
+Under Ice ; -9.6
+Paper Lantern ; -9.0
+Weather Front ; -6.8
+Slow Orbit ; -7.1
+Low Clouds ; -9.4
+Sunken Bells ; -6.6
+Gate at Dawn ; -7.0
+Still Water ; -9.8
+Drop on Slate ; -5.8
+Nylon Knot ; 0.5
+Marimba Deck ; -10.2
+Trance Anchor ; -0.7
+Ice Cubes ; -5.3
+Koto Mast ; -4.1
+Rain Gutter ; -3.4
+House Key ; -4.1
+Harp Seal ; -5.4
+Clockwork Crab ; -0.1
+Pizzicato Pier ; -5.3
+Electric Quay ; -5.4
+Chapel Organ ; -14.2
+Drawbar Boat ; -4.6
+Toy Piano ; -8.0
+Clavi Rope ; -1.1
+Felt Upright ; -8.1
+Vibes at Sea ; -8.8
+Harpsi Chord ; -4.7
+Digital Dawn ; -3.9
+Mute Keys ; -4.8
+Hull Kick ; -2.9
+Rope Snare ; -8.9
+Shingle Hat ; -1.5
+Barrel Tom ; -9.9
+Tin Lid ; -0.9
+Wood Block ; -2.1
+Clap of Foam ; 2.9
+Falling Mast ; -8.6
+Engine Room ; -10.4
+Geiger Garden ; 0.7
+Whale Fall ; -8.6
+Radio Atoll ; -2.6
+Kelp Forest ; -5.9
+Fault Line ; -7.7
+Distant Storm ; -5.6
+Slow Machine ; -12.6
+Sixteen Rowers ; -7.4
+Morse Coast ; -10.8
+Conveyor ; -10.4
+Lock Gates ; -10.9
+Tidal Clock ; -13.4
+Rust Belt ; -4.4
+Night Watch ; -5.1
