@@ -1,0 +1,18 @@
+#pragma once
+#include "plugin/Modules.h"
+#include <juce_core/juce_core.h>
+
+namespace houle { struct Sound; }
+
+// Presets of one module, or of a whole rack: a preset file in which everything else is as in Init.
+namespace houle::state
+{
+juce::File moduleFolder (int module, int effectType = -1); // by kind: an oscillator of A fits B
+juce::File rackFolder();
+juce::Array<juce::File> filesOf (const juce::File& folder);
+
+juce::Result saveModule (const juce::File&, const Sound&, int module);
+juce::Result loadModule (const juce::File&, module::Copy&, juce::StringArray& missing); // to be pasted
+juce::Result saveRack (const juce::File&, const Sound&, int rack);
+juce::Result loadRack (const juce::File&, Processor&, int rack, juce::StringArray& missing); // one step of undo; it replaces what is there
+}

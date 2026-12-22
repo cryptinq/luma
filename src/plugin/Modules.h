@@ -4,6 +4,7 @@
 namespace houle
 {
 class Processor;
+struct Sound;
 
 // The parts of a sound that can be initialised, copied, pasted and swapped as a whole.
 namespace module
@@ -27,6 +28,7 @@ int first (int);                                         // its parameters
 int size (int);
 bool alike (int a, int b);                               // a copy of one fits the other
 Copy copy (const Processor&, int);
+Copy copy (const Sound&, int);
 // Each is one step of undo.
 void paste (Processor&, int, const Copy&, bool withModulations);
 void initialise (Processor&, int);                       // also removes its modulations

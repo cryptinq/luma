@@ -1,6 +1,8 @@
 #pragma once
 #include "engine/Engine.h"
 #include "params/Registry.h"
+#include "plugin/Locks.h"
+#include "plugin/Preview.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
@@ -70,6 +72,9 @@ public:
     Sound sound() const;
     void setSound (const Sound&);                          // comes from the host: forgets the steps of undo
     void load (const Sound&);                              // comes from the user: one step of undo
+    void loadPreset (Sound);                               // the same, but locked modules and the quality settings stay
+    std::array<std::atomic<bool>, module::NumLocks> locks {};
+    module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
     // Changes made between the two are one step of undo. Calls may be nested. A step holds only what
     // the user has changed: automation and MIDI controllers are left alone.
@@ -100,6 +105,7 @@ public:
     int controllerOf (int param) const;
     std::array<std::atomic<int>, 128> controllers;         // parameter, or -1
 
+    Preview preview;                                       // plays while presets are looked through
     juce::MidiKeyboardState keyboard;                      // the keyboard on screen. Message thread only: it locks.
     Engine engine;
     std::atomic<int> editorWidth { 0 };
@@ -115,11 +121,13 @@ private:
     Patch current;
     std::atomic<int> changes { 0 };
     int depth = 0;
+    bool whole = false;
     struct Step
     {
         struct Value { int param; float from, to; };
         std::vector<Value> values;
         std::shared_ptr<const Patch> from, to;             // empty when the patch did not change
+        bool whole = false;                                // another sound: it goes out before this one is heard
     };
     void go (const Step&, bool back);
     static void pack (Step&);

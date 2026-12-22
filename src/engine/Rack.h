@@ -26,6 +26,7 @@ public:
     // --- Audio thread
     void step (const float* params, int n, const FxClock&) noexcept; // params: positions of the slots' parameters, modulated
     void look() noexcept { ready = held.load (std::memory_order_acquire) <= 0; } // before the changes of parameters are read
+    void wait() noexcept { ready = false; }      // whatever has been published stays where it is
     bool heard (int slot) const noexcept;        // false: nobody can hear its settings jump
     void sleep() noexcept;                       // everything has died away: the next sound starts afresh
     void rest() noexcept;                        // nothing sounds: changes are taken at once

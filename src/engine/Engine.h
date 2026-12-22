@@ -29,6 +29,9 @@ public:
     // --- Message thread (or any thread but the audio one, one at a time)
     void setPatch (const Patch&);          // publishes the modulations, curves and tables
     void holdEffects (bool on) noexcept { racks.hold (on); } // see EffectsHeld
+    // A whole other sound: what is published between the two waits, the present sound goes out in a few
+    // milliseconds, then everything is taken at once. Notes played meanwhile start after it. Nested.
+    void hold (bool on) noexcept { if (on) swapsHeld.fetch_add (1); else { swapsAsked.fetch_add (1); swapsHeld.fetch_sub (1); } }
     void collect();                        // releases what the audio thread no longer uses
     // --- With the audio stopped
     void prepare (double sampleRate);
@@ -68,6 +71,7 @@ private:
     void setFixedSources (Voice&, bool sameNote = false) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
+    void swapSound() noexcept;
     void beginStep() noexcept;
     void endStep() noexcept;
     void cutStep() noexcept;                       // an event: everything goes back to where it is now
@@ -120,6 +124,13 @@ private:
     std::array<Slot<RemapSet>, size_t (P::numOscs) * 2> remapSlots;
     static constexpr int numFades = P::numOscs + 1;                                          // the tables, then the noise
     float tableFade[numFades] {}, tableFadeAt[numFades] {}, tableFadeSlope[numFades] {}; // 1 -> 0 before a table is replaced, then back
+
+    std::atomic<int> swapsHeld { 0 };
+    std::atomic<uint32_t> swapsAsked { 0 };
+    uint32_t swapsDone = 0;
+    bool swapping = false;
+    float swapGain = 1;                            // of what is heard, on its way out
+    std::array<MidiEvent, 128> waiting {}; int numWaiting = 0; // played meanwhile
 
     Racks racks;
     std::vector<Voice> voices;

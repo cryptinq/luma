@@ -2,9 +2,10 @@
 #include "core/Lfo.h"
 #include <juce_core/juce_core.h>
 #include <array>
-namespace houle { struct Sound; }
+namespace houle { struct Sound; struct About; }
 
 // Container: "HOUL", format version, then chunks (4-character tag, size, bytes).
+//   META  always the first one: name, category, tags, author, notes, in JSON
 //   JSON  structured data, parameters by identifier
 //   WAVT  one embedded wavetable: index of the oscillator, name, 32-bit samples
 //   NOIS  the noise, when it comes from a file: name, FLAC
@@ -19,11 +20,16 @@ struct Extras // saved with the project, not with the sound
 {
     int editorWidth = 0;
     std::array<int, 128> controllers;
+    juce::StringArray locks;             // names of the locked modules
+    bool embed = true;                   // writing: wavetables and noises that are files of the user's folder too
+    juce::StringArray missing;           // reading: what the sound asks for and cannot be found
     Extras() { controllers.fill (-1); }
 };
 void write (const Sound&, const Extras&, juce::MemoryBlock&);
 // False when the data is damaged: nothing is returned then. Missing values take their default.
 bool read (const void*, int size, Sound&, Extras&);
+
+bool readAbout (const void*, size_t, juce::String& name, About&); // the META chunk
 
 juce::String shapeToText (const Shape&);
 bool textToShape (const juce::String&, Shape&);

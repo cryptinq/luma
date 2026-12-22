@@ -79,7 +79,7 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
         addParameter (p.release());
     }
     for (auto& c : controllers) c = -1;
-    events.resize (8192);
+    events.resize (8192); clips();
     keyboard.addListener (this);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
@@ -159,6 +159,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             if (const auto l = p->getLoopPoints()) { t.loopStart = l->ppqStart; t.loopEnd = l->ppqEnd; }
         }
     if (buffer.getNumChannels() < 2 || n == 0) return;
+    count = preview.add (events.data(), count, int (events.size()), n, getSampleRate(), t.bpm);
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, events.data(), count, t);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
 }
@@ -170,6 +171,7 @@ void Processor::getStateInformation (juce::MemoryBlock& out)
     state::Extras x;
     x.editorWidth = editorWidth;
     for (size_t i = 0; i < 128; ++i) x.controllers[i] = controllers[i];
+    for (int i = 0; i < module::NumLocks; ++i) if (locks[size_t (i)]) x.locks.add (module::lockName (i));
     state::write (sound(), x, out);
 }
 void Processor::setStateInformation (const void* data, int size)
@@ -179,6 +181,7 @@ void Processor::setStateInformation (const void* data, int size)
     if (! state::read (data, size, s, x)) return;
     setSound (s);
     editorWidth = x.editorWidth;
+    for (int i = 0; i < module::NumLocks; ++i) locks[size_t (i)] = x.locks.contains (module::lockName (i));
     for (size_t i = 0; i < 128; ++i) controllers[i] = x.controllers[i];
 }
 
@@ -193,8 +196,11 @@ Sound Processor::sound() const
     return s;
 }
 
+namespace { struct SoundHeld { explicit SoundHeld (Engine& x) : e (x) { e.hold (true); } ~SoundHeld() { e.hold (false); } Engine& e; }; }
+
 void Processor::setSound (const Sound& s)
 {
+    const SoundHeld out (engine);
     const EffectsHeld held (*this);
     FxPatch old;
     {
@@ -210,10 +216,20 @@ void Processor::setSound (const Sound& s)
     tellHost (old, s.patch.fx);
 }
 
+void Processor::loadPreset (Sound s)
+{
+    const auto now = sound();
+    module::keepLocked (now, locked(), s);
+    for (int i : { int (P::Quality), int (P::OfflineQuality) }) s.values[size_t (i)] = now.values[size_t (i)];
+    load (s);
+}
+
 void Processor::load (const Sound& s)
 {
+    const SoundHeld out (engine);
     const EffectsHeld held (*this);
     beginEdit();
+    whole = true;
     edit ([&] (Patch& p) { p = s.patch; });
     for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
         if (parameter (i).getValue() != s.values[size_t (i)]) parameter (i).change (s.values[size_t (i)]);
@@ -235,6 +251,7 @@ void Processor::beginEdit()
     forgetIfAsked();
     before = patch();
     touched.clear();
+    whole = false;
 }
 
 void Processor::endEdit()
@@ -246,6 +263,7 @@ void Processor::endEdit()
     const auto now = patch();
     if (! (before == now)) { s.from = std::make_shared<Patch> (std::move (before)); s.to = std::make_shared<Patch> (now); }
     if (s.values.empty() && ! s.from) return;
+    s.whole = whole;
     undoList.push_back (std::move (s));
     // No limit to the steps. The older ones keep their tables without what is needed to play them.
     if (undoList.size() > 4) pack (undoList[undoList.size() - 5]);
@@ -289,6 +307,8 @@ void Processor::pack (Step& s)
 
 void Processor::go (const Step& s, bool back)
 {
+    std::unique_ptr<SoundHeld> out;
+    if (s.whole) out = std::make_unique<SoundHeld> (engine);
     const EffectsHeld held (*this);
     if (s.from)
     {

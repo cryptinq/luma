@@ -168,6 +168,8 @@ void Engine::prepare (double sr)
 
 void Engine::reset() noexcept
 {
+    swapsDone = swapsAsked.load(); // before anything is taken
+    swapping = false; swapGain = 1; numWaiting = 0;
     for (auto& v : voices)
     {
         for (auto& e : v.at().env) e.kill();
@@ -571,6 +573,13 @@ void Engine::noteOff (int channel, int key, int vel) noexcept
 void Engine::midi (const MidiEvent& e) noexcept
 {
     const int channel = e.status & 0x0F;
+    if (const int kind = e.status & 0xF0; swapping && (kind == 0x80 || kind == 0x90 || (kind == 0xB0 && e.d1 == 64)))
+    {
+        if (numWaiting < int (waiting.size())) { waiting[size_t (numWaiting++)] = e; return; }
+        // More than anyone plays in a few milliseconds: at least, no note is left hanging.
+        if (kind != 0xB0) for (int i = 0; i < numWaiting; ++i) if (auto& w = waiting[size_t (i)]; (w.status & 0xF0) == 0x90 && (w.status & 0x0F) == channel && w.d1 == e.d1) w.d2 = 0;
+        if (kind != 0xB0) return;
+    }
     switch (e.status & 0xF0)
     {
         case 0x90:
@@ -810,8 +819,8 @@ void Engine::beginStep() noexcept
     for (int o = 0; o < numFades; ++o)
     {
         const bool table = o < numOscs;
-        bool other = table ? tableSlots[size_t (o)].changed() : noiseSlot.changed();
-        for (int w = 0; w < 2 && table; ++w) // so is a drawn curve, when it is heard
+        bool other = ! swapping && (table ? tableSlots[size_t (o)].changed() : noiseSlot.changed());
+        for (int w = 0; w < 2 && table && ! swapping; ++w) // so is a drawn curve, when it is heard
             if (remapSlots[size_t (o * 2 + w)].changed())
             {
                 bool used = false;
@@ -1013,8 +1022,10 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     transport = t;
     if (! (transport.bpm > 1 && transport.bpm < 10000)) transport.bpm = 120;
     shownBpm.store (float (transport.bpm), std::memory_order_relaxed);
-    pickUpChanges (false);
-    applyQuality();
+    const bool held = swapsHeld.load() > 0; // this one first: once it is zero, the request is there to be seen
+    swapping = held || swapsAsked.load() != swapsDone;
+    if (swapping) racks.wait();
+    else { pickUpChanges (false); applyQuality(); }
     if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
 
     int e = 0;
@@ -1026,10 +1037,18 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
             midi (ev[e]);
         }
         const int next = e < numEv ? std::min (n, ev[e].offset) : n;
+        if (stepLeft == 0 && swapping && ! held && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound();
         if (stepLeft == 0) beginStep();
         const int len = std::min (stepLeft, next - pos);
         if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }
         else render (l + pos, r + pos, len);
+        if (swapping)
+            for (int i = pos; i < pos + len; ++i)
+            {
+                swapGain = std::max (0.0f, swapGain - float (1 / (rate * 0.012)));
+                const float g = swapGain * swapGain * (3 - 2 * swapGain);
+                l[i] *= g; r[i] *= g;
+            }
         if ((stepLeft -= len) == 0) endStep();
         bool sounding = false;
         for (auto& v : voices) sounding |= v.active;
@@ -1046,6 +1065,19 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     loud.store (top[0] + top[1] > 1e-6f, std::memory_order_relaxed);
     for (int c = 0; c < 2; ++c) if (top[c] > peak[c].load (std::memory_order_relaxed)) peak[c].store (top[c], std::memory_order_relaxed);
     show();
+}
+
+// The hands stay where they are: wheel, bend, pressure and pedal. The keys held before are forgotten.
+void Engine::swapSound() noexcept
+{
+    const auto wheel = shared[0].wheel, pressure = shared[0].pressure, bent = shared[0].bend;
+    const float b = bend;
+    const bool down = pedal;
+    const int n = numWaiting;
+    reset();
+    shared[0].wheel = wheel; shared[0].pressure = pressure; shared[0].bend = bent;
+    bend = b; pedal = down;
+    for (int i = 0; i < n; ++i) midi (waiting[size_t (i)]);
 }
 
 void Engine::show() noexcept

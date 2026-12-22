@@ -1,0 +1,55 @@
+#include "plugin/Locks.h"
+#include "plugin/Processor.h"
+
+namespace houle::module
+{
+const char* lockName (int m) { return m == Effects ? "Effects" : name (m); }
+int lockOf (int param)
+{
+    if (P::isFx (param)) return Effects;
+    for (int m = 0; m < Fx1; ++m) if (param >= first (m) && param < first (m) + size (m)) return m;
+    return -1;
+}
+
+void keepLocked (const Sound& now, const Locks& locks, Sound& next)
+{
+    if (std::none_of (locks.begin(), locks.end(), [] (bool b) { return b; })) return;
+    auto& p = next.patch;
+    const auto locked = [&] (int param) { const int m = lockOf (param); return m >= 0 && locks[size_t (m)]; };
+    for (int i = 0; i < P::Count; ++i) if (locked (i)) next.values[size_t (i)] = now.values[size_t (i)];
+    for (int m = 0; m < Fx1; ++m)
+    {
+        if (! locks[size_t (m)]) continue;
+        if (m <= OscC) { p.tables[size_t (m)] = now.patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) p.remaps[size_t (m) * 2 + s] = now.patch.remaps[size_t (m) * 2 + s]; }
+        if (m == Noise) p.noise = now.patch.noise;
+        if (m >= Lfo1) p.lfos[size_t (m - Lfo1)] = now.patch.lfos[size_t (m - Lfo1)];
+    }
+    if (locks[Effects]) p.fx = now.patch.fx;
+
+    // --- Modulations
+    const auto drop = [&] (int line) { p.routes[size_t (line)] = Route(); next.values[size_t (P::matrix (line))] = registry()[size_t (P::matrix (line))].defaultNorm(); };
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto& r = p.routes[size_t (i)]; r.used() && locked (r.dest)) drop (i);
+    for (bool again = true; again;) // what moves the amount of a line goes with it
+    {
+        again = false;
+        for (int i = 0; i < P::numRoutes; ++i)
+            if (const auto& r = p.routes[size_t (i)]; r.used() && P::isMatrix (r.dest) && ! p.routes[size_t (r.dest - P::matrix (0))].used()) { drop (i); again = true; }
+    }
+    const auto known = [&] (int s)
+    {
+        if (s >= Source::Env1 && s < Source::Env1 + P::numEnvs) return bool (locks[size_t (Env1 + s - Source::Env1)]);
+        if (s >= Source::Lfo1 && s < Source::Lfo1 + kNumLfos) return bool (locks[size_t (Lfo1 + s - Source::Lfo1)]);
+        if (s >= Source::LfoY1 && s < Source::LfoY1 + kNumLfos) return bool (locks[size_t (Lfo1 + s - Source::LfoY1)]);
+        if (s >= Source::Macro1 && s < Source::Macro1 + kNumMacros) return false;
+        if (s >= Source::OscA && s <= Source::Filter2) return bool (locks[size_t (OscA + s - Source::OscA)]);
+        return true;
+    };
+    for (int i = 0; i < P::numRoutes; ++i)
+    {
+        const auto& r = now.patch.routes[size_t (i)];
+        if (! r.used() || ! locked (r.dest) || ! known (r.source) || ! known (r.aux)) continue;
+        for (int to = 0; to < P::numRoutes; ++to)
+            if (! p.routes[size_t (to)].used()) { p.routes[size_t (to)] = r; next.values[size_t (P::matrix (to))] = now.values[size_t (P::matrix (i))]; break; }
+    }
+}
+}
