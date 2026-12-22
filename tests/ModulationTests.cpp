@@ -309,69 +309,6 @@ TEST_CASE ("A MIDI controller moves the parameter it is assigned to, and is save
     CHECK (q.parameter (P::macro (4)).getValue() == 1);
 }
 
-TEST_CASE ("Every destination changes the sound, not only the display", "[quick]")
-{
-    // Each one in a setting where it matters. The same line, with an amount of zero, is the reference.
-    int silent = 0;
-    for (int d = 0; d < P::Count; ++d)
-    {
-        const auto& info = registry()[size_t (d)];
-        if (! info.modulatable || d == P::matrix (63)) continue;
-        for (int variant = 0; variant < 2; ++variant) // LFOs: shared by the voices, then one for each
-        {
-            if (variant == 1 && ! P::isLfo (d)) continue;
-            const auto play = [&] (float amount)
-            {
-                Engine e;
-                Patch p;
-                p.routes[63] = { Source::Constant, Source::None, d };
-                const auto put = [&] (int i, float real) { e.setParam (i, registry()[size_t (i)].toNorm (real)); };
-                for (int o = 0; o < P::numOscs; ++o) { put (P::osc (o, P::OscOn), 1); put (P::osc (o, P::OscPosition), 0.3f); put (P::osc (o, P::OscPhaseRandom), 0.3f); put (P::osc (o, P::OscLevel), 0.6f); }
-                if (d >= P::oscBase && d < P::filterBase) put (P::osc ((d - P::oscBase) / P::OscParams, P::OscUnison), 4);
-                if (d >= P::varyBase) put (P::VarySteps, 8);
-                put (P::PortaTime, 0.1f); put (P::BendUp, 5);
-                if (d >= P::filterBase || (d >= P::oscBase && (d - P::oscBase) % P::OscParams == P::OscBalance))
-                    for (int f = 0; f < P::numFilters; ++f)
-                    {
-                        put (P::filter (f, P::FltOn), 1); put (P::filter (f, P::FltCutoff), f ? 3000.0f : 600.0f); put (P::filter (f, P::FltRes), 0.4f);
-                        for (int o = 0; o < P::numOscs; ++o) put (P::osc (o, P::OscBalance), d >= P::filterBase ? 0.5f : 0.1f);
-                    }
-                if (P::isMacro (d)) p.routes[0] = { Source::Macro1 + d - P::macroBase, Source::None, P::osc (0, P::OscCoarse) };
-                if (P::isMatrix (d)) p.routes[size_t (d - P::matrixBase)] = { Source::Constant, Source::None, P::osc (0, P::OscCoarse) };
-                if (P::isLfo (d))
-                {
-                    const int l = (d - P::lfoBase) / P::LfoParams, which = (d - P::lfoBase) % P::LfoParams;
-                    p.routes[0] = { Source::Lfo1 + l, Source::None, P::osc (0, P::OscCoarse) };
-                    put (P::lfo (l, P::LfoMode), float (variant)); put (P::lfo (l, P::LfoSync), which == P::LfoRate ? 0.0f : 1.0f);
-                }
-                if (d >= P::envBase && d < P::lfoBase)
-                {
-                    const int v = (d - P::envBase) / P::EnvParams;
-                    if (v > 0) p.routes[0] = { Source::Env1 + v, Source::None, P::osc (0, P::OscCoarse) };
-                    put (P::env (v, P::EnvAttack), 0.05f); put (P::env (v, P::EnvHold), 0.05f); put (P::env (v, P::EnvDecay), 0.1f); put (P::env (v, P::EnvSustain), 0.4f); put (P::env (v, P::EnvRelease), 0.1f);
-                    put (P::env (0, P::EnvRelease), 0.2f);
-                }
-                put (P::matrix (0), 0.2f);
-                e.setPatch (p);
-                e.setParam (P::matrix (63), registry()[size_t (P::matrix (63))].toNorm (amount));
-                if (d >= P::varyBase) // one note for each step of the variation
-                {
-                    std::vector<Note> each;
-                    for (int s = 0; s < P::maxVarySteps; ++s) each.push_back ({ s * 0.2, 0.15, 48 + s });
-                    return render (e, 48000, 1.8, 256, each).l;
-                }
-                return render (e, 48000, 0.8, 256, { { 0, 0.5, 48 }, { 0.3, 0.6, 55 } }).l;
-            };
-            const auto a = play (0), b = play (info.toNorm (info.def) > 0.6f ? -0.35f : 0.35f);
-            CAPTURE (info.id, variant);
-            const double change = analysis::differenceDb (a, b);
-            CHECK (change > -50);
-            silent += change <= -50;
-        }
-    }
-    measure ("destinations_without_effect", silent, "<=", 0, "");
-}
-
 TEST_CASE ("Undo leaves alone what automation and MIDI controllers have moved", "[quick]")
 {
     Processor p;

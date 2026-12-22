@@ -21,6 +21,7 @@ public:
     // frames * 2048 samples. Computed with FFTs: never on the audio thread.
     static std::shared_ptr<const Wavetable> create (std::string name, std::vector<float> samples);
     static std::shared_ptr<const Wavetable> basicShapes();
+    static std::shared_ptr<const Wavetable> subShapes(); // sine, rounded, triangle, saw, square, pulse
 
     const float* row (int frame, int level) const noexcept { return data.data() + size_t (frame) * stride + offset[level]; }
     int frames() const noexcept { return count; }

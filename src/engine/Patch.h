@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Sample.h"
 #include "core/Wavetable.h"
 #include "engine/Modulation.h"
 #include <array>
@@ -15,9 +16,11 @@ struct Patch
     Shape velocity = Route::straight(), note = Route::straight();
     std::array<std::string, kNumMacros> macroNames;
     std::array<std::shared_ptr<const Wavetable>, P::numOscs> tables;
+    std::array<Shape, size_t (P::numOscs) * 2> remaps; // curves of the Remap warps, two for each oscillator
+    std::shared_ptr<const Sample> noise = computedNoises()[0];
     std::string name = "Init";
 
     bool operator== (const Patch&) const = default;
-    Patch() { for (auto& t : tables) t = Wavetable::basicShapes(); }
+    Patch() { for (auto& t : tables) t = Wavetable::basicShapes(); for (auto& r : remaps) r = Route::straight(); }
 };
 }

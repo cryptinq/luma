@@ -3,6 +3,7 @@
 #include "core/Filter.h"
 #include "core/Halfband.h"
 #include "core/Oscillator.h"
+#include "core/Sample.h"
 #include "core/Slot.h"
 #include "engine/Events.h"
 #include "engine/Patch.h"
@@ -72,7 +73,10 @@ private:
     void setBase (size_t param, float value) noexcept;
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
     void setOversampling (int factor) noexcept;
-    void routeVoice (Voice&, int samples) noexcept; // gains between the oscillators and the filters
+    void routeVoice (Voice&, int samples) noexcept; // gains between the sources and the filters
+    void arrange (Voice&) noexcept;                // in which order its parts are computed
+    struct Parts;
+    void renderParts (Voice&, Parts&, int from, int n) noexcept;
     float follow (int n) noexcept;
     int followLength = 0;
     double followRate = 0;
@@ -101,7 +105,12 @@ private:
     Slot<ModPlan> planSlot;
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
     const ModPlan* plan = nullptr;
-    float tableFade[P::numOscs] {}, tableFadeAt[P::numOscs] {}, tableFadeSlope[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
+    Slot<Sample> noiseSlot;
+    std::shared_ptr<const Wavetable> subTable = Wavetable::subShapes();
+    std::array<Shape, size_t (P::numOscs) * 2> remapShapes;                                  // what the sets below were made from
+    std::array<std::shared_ptr<const RemapSet>, size_t (P::numOscs) * 2> remapSets;
+    static constexpr int numFades = P::numOscs + 1;                                          // the tables, then the noise
+    float tableFade[numFades] {}, tableFadeAt[numFades] {}, tableFadeSlope[numFades] {}; // 1 -> 0 before a table is replaced, then back
 
     std::vector<Voice> voices;
     std::vector<float> filterMemory;               // the delay lines of the voices' filters

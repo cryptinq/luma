@@ -463,7 +463,8 @@ void Filter::run (float* l, float* r, int n, Tick&& tick) noexcept
         if (cl > 0) u = mixV (u, x * more, cl * cl * (3 - 2 * cl));
         float g = 1;
         if (fading) { open = clamp (open + gateStep, 0.0f, 1.0f); g = open * open * (3 - 2 * open); u = u * g; } // the input too: a delay would repeat its sudden start
-        const V wetSound = tick (c.c, u) * g;
+        V wetSound;
+        if constexpr (std::is_invocable_v<Tick, Filter&, const V*, V>) wetSound = tick (*this, c.c, u) * g; else wetSound = tick (c.c, u) * g;
         const V y = mixV (x, wetSound, w) * a;
         l[i] = y.l; r[i] = y.r;
     }
@@ -488,10 +489,13 @@ void Filter::render (float* l, float* r, int n) noexcept
         if (hard > 0) s1 = mixV (s1, sat (s1 * hard) * inverse, often);
         s2 = lp + lp - s2;
     };
-    const auto ladder = [&] (const LadderShape& shape, int kind)
+    // The kind is known when it is compiled: nothing is asked again for each sample.
+    const auto ladder = [&] (auto fixed)
     {
-        loop (l, r, n, [&] (const V* c, V x)
+        constexpr int kind = decltype (fixed)::value;
+        loop (l, r, n, [] (Filter& self, const V* c, V x)
         {
+            auto& s = self.s;
             V G[4], S = 0;
             for (int i = 0; i < 4; ++i)
             {
@@ -526,11 +530,11 @@ void Filter::render (float* l, float* r, int n) noexcept
 
     switch (sp.kernel)
     {
-        case Ladder: ladder (even, Ladder); break;
-        case Transistor: ladder (even, Transistor); break;
-        case Acid: ladder (acidShape, Acid); break;
-        case Diode: ladder (diodeShape, Diode); break;
-        case Dirty: ladder (even, Dirty); break;
+        case Ladder: ladder (std::integral_constant<int, Ladder>()); break;
+        case Transistor: ladder (std::integral_constant<int, Transistor>()); break;
+        case Acid: ladder (std::integral_constant<int, Acid>()); break;
+        case Diode: ladder (std::integral_constant<int, Diode>()); break;
+        case Dirty: ladder (std::integral_constant<int, Dirty>()); break;
         case Svf:
         {
             const bool one = sp.mode == Plain && sp.b == 1, extra = sp.mode == Plain && sp.b == 3;

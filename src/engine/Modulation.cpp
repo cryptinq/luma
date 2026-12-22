@@ -20,8 +20,8 @@ static const SourceInfo table[] = {
     { "random1", "Note Random 1", false, true }, { "random2", "Note Random 2", false, true }, { "random_each", "Note Random (each)", false, true },
     { "alternate1", "Note Alternate 1", false, true }, { "alternate2", "Note Alternate 2", false, true },
     { "voice_index", "Voice Index", false, true }, { "active_voices", "Active Voices", false, false }, { "constant", "Constant", false, false },
-    { "osc_a", "Osc A", true, true, false }, { "osc_b", "Osc B", true, true, false }, { "osc_c", "Osc C", true, true, false }, { "sub", "Sub", true, true, false }, { "noise", "Noise", true, true, false },
-    { "filter1", "Filter 1", true, true, false }, { "filter2", "Filter 2", true, true, false },
+    { "osc_a", "Osc A", true, true }, { "osc_b", "Osc B", true, true }, { "osc_c", "Osc C", true, true }, { "sub", "Sub", true, true }, { "noise", "Noise", true, true },
+    { "filter1", "Filter 1", true, true }, { "filter2", "Filter 2", true, true },
 };
 static_assert (sizeof table / sizeof *table == Source::Count);
 
@@ -32,7 +32,7 @@ int findSource (std::string_view id)
     return 0;
 }
 
-std::shared_ptr<const ModPlan> compile (const std::vector<Route>& routes, const std::array<Shape, kNumLfos>& lfos, const Shape& velocity, const Shape& note)
+std::shared_ptr<ModPlan> compile (const std::vector<Route>& routes, const std::array<Shape, kNumLfos>& lfos, const Shape& velocity, const Shape& note)
 {
     auto p = std::make_shared<ModPlan>();
     const auto straight = Route::straight();

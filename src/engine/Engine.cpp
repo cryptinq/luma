@@ -14,6 +14,7 @@ struct Glide // a controller: two poles, so that a jump has no edge
     void jump (float x) noexcept { goal = mid = value = x; }
     void move (float k) noexcept
     {
+        if (value == goal && mid == goal) return;
         mid += (goal - mid) * k; value += (mid - value) * k;
         if (std::fabs (goal - mid) + std::fabs (mid - value) < 1e-5f) mid = value = goal;
     }
@@ -29,7 +30,7 @@ struct Engine::Motion
     double glide = 1; // 0 -> 1
     float fade = 1;   // stolen: goes down to 0 within a few milliseconds
     Glide pressure;
-    Glide filterOn[numFilters], series, toFilters[numOscs]; // switches, turned within a few milliseconds
+    Glide filterOn[numFilters], series, toFilters[numSources]; // switches, turned within a few milliseconds
     Glide vary[VaryTime]; // pan, tuning and cutoff of the variation by voice
 };
 struct Engine::Shared
@@ -40,10 +41,17 @@ struct Engine::Shared
 
 struct Engine::Voice
 {
-    Motion at, end;              // where the step begins, where it ends
-    WavetableOsc osc[numOscs];
+    Motion motion[2];            // where the step begins, where it ends: they change places after each step
+    int now = 0;
+    Motion& at() noexcept { return motion[now]; }
+    const Motion& at() const noexcept { return motion[now]; }
+    Motion& end() noexcept { return motion[now ^ 1]; }
+    WavetableOsc osc[numOscs], sub;
+    SamplePlayer noise;
+    bool noiseOn = false;                      // switched on during the note: it starts then
     UnisonSettings unison[numOscs];
     UnisonLayout layout[numOscs];
+    float note[numOscs] { -1e9f, -1e9f, -1e9f }, frequency[numOscs] {};
     std::array<float, P::Count> v {};
     std::array<float, Source::Count> src {};
     int channel = 0, key = -1, varyStep = 0;
@@ -55,9 +63,14 @@ struct Engine::Voice
     bool dying = false;
     houle::Filter filter[numFilters];
     struct Ramp { float v = 0, d = 0; void to (float x, float k, bool snap) noexcept { if (snap) { v = x; d = 0; } else d = (x - v) * k; } float next() noexcept { return v += d; } };
-    Ramp send[numOscs][numFilters + 1];        // to each filter, then around them
+    Ramp send[numSources][numFilters + 1];        // to each filter, then around them
     Ramp out[numFilters], series;
-    bool filterRuns[numFilters] {}, fresh = true;
+    bool filterRuns[numFilters] {}, fresh = true, away[numSources] {}; // away: silent sources, not followed
+    float lastOut[numNodes] {};                // last sample of each part, for the loops between them
+    int order[numNodes] { NodeA, NodeB, NodeC, NodeSub, NodeNoise, NodeFilter1, NodeFilter2 };
+    uint32_t heard = 0;                        // parts whose sound modulates something
+    bool loops = false;
+    UnisonLayout one = layoutUnison ({});
 };
 
 static float smoothstep (float x) noexcept { return x * x * (3 - 2 * x); }
@@ -69,6 +82,8 @@ Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
     const auto& r = registry();
     for (size_t i = 0; i < r.size(); ++i) target[i] = r[i].defaultNorm();
     for (auto& d : dirty) d = ~0ull;
+    prepareWarps(); prepareSamples();
+    for (auto& r : remapShapes) r = Route::straight();
     setPatch (Patch());
     prepare (48000);
 }
@@ -83,13 +98,30 @@ void Engine::setParam (int i, float n) noexcept
 
 void Engine::setPatch (const Patch& p)
 {
-    planSlot.publish (compile (p.routes, p.lfos, p.velocity, p.note));
+    auto next = compile (p.routes, p.lfos, p.velocity, p.note);
+    for (size_t i = 0; i < remapSets.size(); ++i)
+    {
+        if (! (p.remaps[i] == remapShapes[i]))
+        {
+            remapShapes[i] = p.remaps[i];
+            if (p.remaps[i] == Route::straight()) remapSets[i] = nullptr;
+            else
+            {
+                auto set = std::make_shared<RemapSet>();
+                for (int v = 0; v < 4; ++v) (*set)[size_t (v)] = RemapTable (p.remaps[i], v);
+                remapSets[i] = std::move (set);
+            }
+        }
+        next->remaps[i] = remapSets[i];
+    }
+    planSlot.publish (std::move (next));
+    if (noiseSlot.latest() != p.noise) noiseSlot.publish (p.noise);
     for (size_t i = 0; i < tableSlots.size(); ++i)
         if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
 }
 void Engine::collect()
 {
-    planSlot.collect();
+    planSlot.collect(); noiseSlot.collect();
     for (auto& s : tableSlots) s.collect();
 }
 
@@ -106,7 +138,7 @@ void Engine::reset() noexcept
 {
     for (auto& v : voices)
     {
-        for (auto& e : v.at.env) e.kill();
+        for (auto& e : v.at().env) e.kill();
         v.active = v.held = v.sustained = v.dying = false;
     }
     shared[0] = Shared();
@@ -114,7 +146,8 @@ void Engine::reset() noexcept
     shared[1] = shared[0];
     for (auto& d : dirty) d.store (~0ull);
     for (auto& s : tableSlots) s.adopt();
-    for (int o = 0; o < numOscs; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
+    noiseSlot.adopt();
+    for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
     applyQuality();
     for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
@@ -145,6 +178,7 @@ void Engine::setOversampling (int factor) noexcept
     for (auto& v : voices)
     {
         for (auto& o : v.osc) o.prepare (rate * factor);
+        v.sub.prepare (rate * factor); v.noise.prepare (rate * factor);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
     }
 }
@@ -177,7 +211,12 @@ void Engine::pickUpChanges (bool snap) noexcept
     {
         real = base;
         if (plan) applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
-        for (auto& v : voices) v.stale = true;
+        for (auto& v : voices)
+        {
+            v.stale = true;
+            // The curves belong to the plan: those of the previous one may be released from now on.
+            for (int o = 0; o < numOscs; ++o) v.osc[o].setCurves (plan ? plan->remaps[size_t (o * 2)].get() : nullptr, plan ? plan->remaps[size_t (o * 2 + 1)].get() : nullptr);
+        }
     }
 }
 
@@ -309,13 +348,13 @@ void Engine::prime (Voice& v) noexcept
 {
     if (! plan) return;
     setFixedSources (v);
-    v.src[Source::PolyPressure] = v.at.pressure.value;
-    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.at.env[e].value();
+    v.src[Source::PolyPressure] = v.at().pressure.value;
+    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.at().env[e].value();
     for (int l = 0; l < numLfos; ++l)
         if (plan->lfosUsed >> l & 1)
         {
-            if (! sharedLfo (l)) advanceLfo (v.at.lfo[l], l, v.v.data(), 0, 0);
-            v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[0].lfo[l].out : v.at.lfo[l].out;
+            if (! sharedLfo (l)) advanceLfo (v.at().lfo[l], l, v.v.data(), 0, 0);
+            v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[0].lfo[l].out : v.at().lfo[l].out;
         }
     applyRoutes (plan->voice, v.src.data(), v.v.data(), v.each);
 }
@@ -339,7 +378,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     if (keep)
     {
         // Where the glide is now becomes its starting point.
-        v->pitchFrom = lerp (v->pitchFrom, v->pitchTo, Envelope::shape (float (v->at.glide), v->v[PortaCurve]));
+        v->pitchFrom = lerp (v->pitchFrom, v->pitchTo, Envelope::shape (float (v->at().glide), v->v[PortaCurve]));
         // Notes left from before Mono was switched on.
         for (auto& o : voices) if (&o != v && o.active && ! o.dying && (o.held || o.sustained)) releaseVoice (o, 0.5f);
     }
@@ -364,7 +403,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
                     case 0:
                     {
                         // A note that is still rising is not a quiet one: a chord must not steal itself.
-                        const bool ua = a.at.env[0].current() == Envelope::Attack, ub = b.at.env[0].current() == Envelope::Attack;
+                        const bool ua = a.at().env[0].current() == Envelope::Attack, ub = b.at().env[0].current() == Envelope::Attack;
                         if (ua != ub) return ub;
                         if (! ua && a.gain != b.gain) return a.gain < b.gain;
                         break;
@@ -388,7 +427,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
             v = &voices[0];
             for (auto& o : voices) if (o.gain < v->gain) v = &o;
         }
-        v->at = Motion();
+        v->at() = Motion();
         v->v = base;
         v->stale = false;
         v->gain = 0; v->dying = false;
@@ -396,15 +435,18 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
         for (auto& u : v->unison) u.voices = 0;
         v->fresh = true;
         for (auto& runs : v->filterRuns) runs = false;
-        for (int f = 0; f < numFilters; ++f) v->at.filterOn[f].jump (base[filter (f, FltOn)]);
-        for (int o = 0; o < numOscs; ++o) v->at.toFilters[o].jump (base[osc (o, OscRoute)] < 0.5f ? 1.0f : 0.0f);
-        v->at.series.jump (base[FilterSeries]);
+        for (int f = 0; f < numFilters; ++f) v->at().filterOn[f].jump (base[filter (f, FltOn)]);
+        for (int s = 0; s < numSources; ++s) v->at().toFilters[s].jump (base[sourceRoute (s)] < 0.5f ? 1.0f : 0.0f);
+        std::fill (std::begin (v->lastOut), std::end (v->lastOut), 0.0f);
+        for (int s = Source::OscA; s <= Source::Filter2; ++s) v->src[size_t (s)] = 0.5f;
+        v->noise.rest();
+        v->at().series.jump (base[FilterSeries]);
     }
 
     v->channel = channel; v->key = key; v->velocity = velocity;
     v->active = v->held = true; v->sustained = false;
     v->born = ++order;
-    v->at.pressure.jump (0);
+    v->at().pressure.jump (0);
     v->each = random.uni();
     alternate = ! alternate;
     v->src[Source::Random1] = random.uni();
@@ -415,18 +457,18 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     v->src[Source::VoiceIndex] = float (notes % 8) / 7;
     v->pitchTo = to;
     v->varyStep = int (notes % uint64_t (base[VarySteps]));
-    if (! keep) for (int i = 0; i < VaryTime; ++i) v->at.vary[i].jump (base[vary (v->varyStep, i)]);
+    if (! keep) for (int i = 0; i < VaryTime; ++i) v->at().vary[i].jump (base[vary (v->varyStep, i)]);
 
     for (int e = 0; e < numEnvs; ++e)
     {
-        auto& x = v->at.env[e];
+        auto& x = v->at().env[e];
         const bool over = x.current() == Envelope::Release || ! x.active(); // must start again, whatever Legato says
         if (over || connected == (base[env (e, EnvLegatoInvert)] > 0.5f)) x.start (false);
     }
     for (int l = 0; l < numLfos; ++l)
         if (int (base[lfo (l, LfoMode)]) != LfoSettings::Free && ! (keep && connected))
         {
-            v->at.lfo[l].trigger();
+            v->at().lfo[l].trigger();
             if (base[lfo (l, LfoMono)] > 0.5f && ! connected) shared[0].lfo[l].trigger();
         }
 
@@ -442,9 +484,14 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
             Random fixed; fixed.seed (uint64_t (o) + 7);
             v->osc[o].start (q[OscPhase] / 360, q[OscPhaseRandom], memory == 2 ? fixed : random);
         }
+    if (! keep) v->sub.start (p[sub (SubPhase)] / 360, 0, random);
+    // A recording starts again with each note, even when a voice goes from one to the next.
+    const float from01 = p[noise (NoiseStart)] + random.uni() * p[noise (NoiseStartRandom)];
+    v->noiseOn = base[noise (NoiseOn)] > 0.5f;
+    if (const auto* s = noiseSlot.get(); s && v->noiseOn && (! keep || ! connected || ! v->noise.sounding())) v->noise.start (*s, from01 - std::floor (from01));
     const bool glide = p[PortaTime] > 0.0005f && notes > 0 && (base[PortaAlways] > 0.5f || tied);
-    if (glide) { if (! keep) v->pitchFrom = from; v->at.glide = 0; }
-    else { v->pitchFrom = to; v->at.glide = 1; }
+    if (glide) { if (! keep) v->pitchFrom = from; v->at().glide = 0; }
+    else { v->pitchFrom = to; v->at().glide = 1; }
     last = v;
     ++notes;
     idle = 0;
@@ -455,7 +502,7 @@ void Engine::releaseVoice (Voice& v, float velocity) noexcept
     v.held = v.sustained = false;
     v.released = ++order;
     v.src[Source::ReleaseVelocity] = velocity;
-    for (auto& e : v.at.env) e.release();
+    for (auto& e : v.at().env) e.release();
     prime (v);
 }
 
@@ -485,7 +532,7 @@ void Engine::midi (const MidiEvent& e) noexcept
             if (e.d2 > 0) { noteOn (channel, e.d1 & 127, e.d2 & 127); break; }
             [[fallthrough]];
         case 0x80: noteOff (channel, e.d1 & 127, (e.status & 0xF0) == 0x80 ? e.d2 & 127 : 64); break;
-        case 0xA0: for (auto& v : voices) if (v.active && v.key == e.d1 && v.channel == channel) v.at.pressure.goal = float (e.d2 & 127) / 127; break;
+        case 0xA0: for (auto& v : voices) if (v.active && v.key == e.d1 && v.channel == channel) v.at().pressure.goal = float (e.d2 & 127) / 127; break;
         case 0xD0: shared[0].pressure.goal = float (e.d1 & 127) / 127; break;
         case 0xE0:
         {
@@ -506,7 +553,7 @@ void Engine::midi (const MidiEvent& e) noexcept
                 case 121: // reset all controllers
                     shared[0].wheel.goal = shared[0].pressure.goal = 0; shared[0].bend.goal = 0.5f; bend = 0;
                     pedal = false;
-                    for (auto& v : voices) if (v.active) { v.at.pressure.goal = 0; if (v.sustained) releaseVoice (v, 0.5f); }
+                    for (auto& v : voices) if (v.active) { v.at().pressure.goal = 0; if (v.sustained) releaseVoice (v, 0.5f); }
                     break;
                 case 123: for (auto& v : voices) if (v.active && (v.held || v.sustained)) releaseVoice (v, 0.5f); stackSize = 0; break;
                 default: break;
@@ -527,14 +574,19 @@ void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
 {
     const float* p = v.v.data();
     const float slower = p[vary (v.varyStep, VaryTime)], times = slower == 0 ? 1.0f : semitones (24 * slower);
-    for (int e = 0; e < numEnvs; ++e) m.env[e].advance (envSettings (e, p, times), n, rate);
+    for (int e = 0; e < numEnvs; ++e)
+    {
+        auto& x = m.env[e];
+        const bool waits = x.current() == Envelope::Idle || (x.current() == Envelope::Sustain && x.value() == p[env (e, EnvSustain)]);
+        if (! waits) x.advance (envSettings (e, p, times), n, rate);
+    }
     for (int l = 0; l < numLfos; ++l)
         if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
     const float k = follow (n);
     m.pressure.move (k);
     for (int i = 0; i < VaryTime; ++i) { m.vary[i].goal = p[vary (v.varyStep, i)]; m.vary[i].move (k); }
     for (int f = 0; f < numFilters; ++f) { m.filterOn[f].goal = p[filter (f, FltOn)]; m.filterOn[f].move (k); }
-    for (int o = 0; o < numOscs; ++o) { m.toFilters[o].goal = p[osc (o, OscRoute)] < 0.5f ? 1.0f : 0.0f; m.toFilters[o].move (k); }
+    for (int s = 0; s < numSources; ++s) { m.toFilters[s].goal = p[sourceRoute (s)] < 0.5f ? 1.0f : 0.0f; m.toFilters[s].move (k); }
     m.series.goal = p[FilterSeries]; m.series.move (k);
     if (m.glide < 1)
     {
@@ -557,18 +609,18 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     float* p = v.v.data();
     if (v.stale) { v.v = base; v.stale = false; applyRoutes (plan->voice, v.src.data(), p, v.each); }
 
-    v.end = v.at;
-    moveOn (v, v.end, n, n);
+    v.end() = v.at();
+    moveOn (v, v.end(), n, n);
     setFixedSources (v);
-    v.src[Source::PolyPressure] = v.end.pressure.value;
-    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end.env[e].value();
+    v.src[Source::PolyPressure] = v.end().pressure.value;
+    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end().env[e].value();
     for (int l = 0; l < numLfos; ++l)
-        if (plan->lfosUsed >> l & 1) v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[1].lfo[l].out : v.end.lfo[l].out;
+        if (plan->lfosUsed >> l & 1) v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[1].lfo[l].out : v.end().lfo[l].out;
     applyRoutes (plan->voice, v.src.data(), p, v.each);
 
     const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
-    const float glided = v.end.glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end.glide), p[PortaCurve]));
-    const float pitch = glided + bend * bendRange + p[MainTuning] + v.end.vary[VaryTune].value * 0.01f;
+    const float glided = v.end().glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end().glide), p[PortaCurve]));
+    const float pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
 
     for (int o = 0; o < numOscs; ++o)
     {
@@ -580,27 +632,63 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
         OscTargets to;
         to.on = on;
-        const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + q[OscOctave] * 12 + q[OscSemi] + q[OscFine] * 0.01f + q[OscCoarse];
-        to.frequency = 440 * semitones (note - 69);
+        const int tuning = int (q[OscTuning]);
+        const float interval = tuning == 0 ? q[OscOctave] * 12 + q[OscSemi] : 12 * std::log2 (tuning == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
+        const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + interval + q[OscFine] * 0.01f + q[OscCoarse];
+        if (note != v.note[o]) { v.note[o] = note; v.frequency[o] = 440 * semitones (note - 69); }
+        to.frequency = v.frequency[o];
         const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]);
-        const float pan = clamp (q[OscPan] + v.end.vary[VaryPan].value, -1.0f, 1.0f);
+        const float pan = clamp (q[OscPan] + v.end().vary[VaryPan].value, -1.0f, 1.0f);
         to.left = g * std::min (1.0f, 1 - pan); to.right = g * std::min (1.0f, 1 + pan);
         to.position = q[OscPosition] * float (t->frames() - 1);
         to.positionSpread = q[OscPosSpread] * float (t->frames() - 1);
         to.smooth = q[OscSmooth] > 0.5f;
+        for (int w = 0; w < 2; ++w) { to.warp.mode[w] = int (q[warp (w, WarpKind)]); to.warp.amount[w] = q[warp (w, WarpAmount)]; to.warp.var[w] = q[warp (w, WarpVar)]; }
+        to.warp.spread = q[OscWarpSpread];
         v.osc[o].step (*t, v.layout[o], to, n * oversampling);
+    }
+    const auto gains = [&] (float level, float pan, float& left, float& right)
+    {
+        const float g = level * level, x = clamp (pan + v.end().vary[VaryPan].value, -1.0f, 1.0f);
+        left = g * std::min (1.0f, 1 - x); right = g * std::min (1.0f, 1 + x);
+    };
+    if (const float* q = p + subBase; q[SubOn] > 0.5f || v.sub.sounding())
+    {
+        OscTargets to;
+        to.on = q[SubOn] > 0.5f;
+        to.frequency = 440 * semitones (pitch + q[SubOctave] * 12 + q[SubCoarse] - 69);
+        gains (q[SubLevel], q[SubPan], to.left, to.right);
+        to.position = q[SubShape];
+        v.sub.step (*subTable, v.one, to, n * oversampling);
+    }
+    else v.sub.rest();
+    if (const bool on = p[noise (NoiseOn)] > 0.5f; on != v.noiseOn)
+    {
+        v.noiseOn = on;
+        if (const auto* s = noiseSlot.get(); s && on && ! v.noise.sounding()) v.noise.start (*s, p[noise (NoiseStart)]);
+    }
+    if (const auto* s = noiseSlot.get(); s && v.noise.sounding())
+    {
+        const float* q = p + noiseBase;
+        SampleTargets to;
+        to.on = q[NoiseOn] > 0.5f; to.loop = q[NoiseLoop] > 0.5f;
+        to.speed = double (semitones ((q[NoiseKeyTrack] > 0.5f ? pitch - 60 : 0.0f) + q[NoiseCoarse] + q[NoiseFine] * 0.01f));
+        gains (q[NoiseLevel], q[NoisePan], to.left, to.right);
+        const float g = smoothstep (tableFade[numOscs]);
+        to.left *= g; to.right *= g;
+        v.noise.step (*s, to, n * oversampling);
     }
 
     for (int f = 0; f < numFilters; ++f)
     {
-        const bool runs = v.at.filterOn[f].value > 0 || v.end.filterOn[f].value > 0;
+        const bool runs = v.at().filterOn[f].value > 0 || v.end().filterOn[f].value > 0;
         if (runs && ! v.filterRuns[f]) v.filter[f].start();
         v.filterRuns[f] = runs;
         if (! runs) continue;
         const float* q = p + filter (f, 0);
         FilterSettings s;
         s.type = int (q[FltType]);
-        const float higher = (pitch - 60) * q[FltKey] + v.end.vary[VaryCutoff].value;
+        const float higher = (pitch - 60) * q[FltKey] + v.end().vary[VaryCutoff].value;
         s.cutoff = clamp (q[FltCutoff] * (higher == 0 ? 1.0f : semitones (higher)), 5.0f, 24000.0f);
         s.resonance = q[FltRes]; s.drive = q[FltDrive]; s.clean = q[FltClean] > 0.5f; s.var = q[FltVar];
         s.mix = q[FltMix]; s.level = q[FltLevel]; s.spread = q[FltSpread] * 0.5f;
@@ -609,27 +697,33 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     }
     routeVoice (v, n * oversampling);
 
-    const float gain = v.src[Source::Env1] * p[Amp] * smoothstep (v.end.fade);
+    const float gain = v.src[Source::Env1] * p[Amp] * smoothstep (v.end().fade);
     v.dgain = (gain - v.gain) / float (n * oversampling);
 }
 
 void Engine::routeVoice (Voice& v, int n) noexcept
 {
     const float* p = v.v.data();
-    const float k = 1 / float (n), on[] = { v.end.filterOn[0].value, v.end.filterOn[1].value };
-    for (int o = 0; o < numOscs; ++o)
+    const float k = 1 / float (n), on[] = { v.end().filterOn[0].value, v.end().filterOn[1].value };
+    for (int o = 0; o < numSources; ++o)
     {
+        // Silent and off: straight to where it should be, for when it comes back.
+        const bool rests = o < numOscs ? ! v.osc[o].sounding() : o == SourceSub ? ! v.sub.sounding() : ! v.noise.sounding();
+        if (rests) { for (auto& r : v.send[o]) r = {}; v.away[o] = true; continue; }
+        const bool snap = v.fresh || v.away[o];
+        v.away[o] = false;
         // Balance: both filters in full in the middle. What no filter takes goes around them.
-        const float b = p[osc (o, OscBalance)], in = v.end.toFilters[o].value;
+        const float b = p[sourceBalance (o)], in = v.end().toFilters[o].value;
         // In series, a first filter that is off lets the sound through to the second.
         const float one = std::min (1.0f, 2 - 2 * b), two = std::min (1.0f, 2 * b);
-        const float a[] = { in * on[0] * one, in * on[1] * std::min (1.0f, two + (1 - on[0]) * one * v.end.series.value) };
-        for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f], k, v.fresh);
-        v.send[o][numFilters].to (1 - std::max (a[0], a[1]), k, v.fresh);
+        const float a[] = { in * on[0] * one, in * on[1] * std::min (1.0f, two + (1 - on[0]) * one * v.end().series.value) };
+        for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f], k, snap);
+        v.send[o][numFilters].to (1 - std::max (a[0], a[1]), k, snap);
     }
     for (int f = 0; f < numFilters; ++f) v.out[f].to (on[f], k, v.fresh);
-    v.series.to (v.end.series.value * on[1], k, v.fresh);
+    v.series.to (v.end().series.value * on[1], k, v.fresh);
     v.fresh = false;
+    arrange (v);
 }
 
 bool Engine::needsFastSteps() const noexcept
@@ -657,13 +751,19 @@ void Engine::beginStep() noexcept
 
     smoothParams (quiet ? int (rate) : n);
     // A table is replaced in silence: down in 5 ms, swap, then up.
-    for (int o = 0; o < numOscs; ++o)
+    for (int o = 0; o < numFades; ++o)
     {
+        const bool table = o < numOscs, other = table ? tableSlots[size_t (o)].changed() : noiseSlot.changed();
         const float slope = float (1 / (rate * 0.005));
         auto& f = tableFade[o];
-        tableFadeAt[o] = f; tableFadeSlope[o] = tableSlots[size_t (o)].changed() ? -slope : slope;
+        tableFadeAt[o] = f; tableFadeSlope[o] = other ? -slope : slope;
         f = clamp (f + tableFadeSlope[o] * float (n), 0.0f, 1.0f);
-        if (tableFadeSlope[o] < 0 && (f == 0 || idle > 0)) { tableSlots[size_t (o)].adopt(); tableFadeAt[o] = f; tableFadeSlope[o] = 0; }
+        if (tableFadeSlope[o] < 0 && (f == 0 || idle > 0))
+        {
+            if (table) tableSlots[size_t (o)].adopt();
+            else if (const auto* s = noiseSlot.adopt()) for (auto& v : voices) if (v.active && v.noise.sounding()) v.noise.start (*s, 0);
+            tableFadeAt[o] = f; tableFadeSlope[o] = 0;
+        }
     }
     shared[1] = shared[0];
     moveOn (shared[1], n, n);
@@ -691,17 +791,17 @@ void Engine::endStep() noexcept
     for (auto& v : voices)
         if (v.active)
         {
-            v.at = v.end;
-            if (! v.at.env[0].active() || v.at.fade <= 0) v.active = v.held = v.sustained = false;
+            v.now ^= 1;
+            if (! v.at().env[0].active() || v.at().fade <= 0) v.active = v.held = v.sustained = false;
         }
 }
 
 void Engine::cutStep() noexcept
 {
     const int done = stepLength - stepLeft;
-    for (auto& v : voices) if (v.active) moveOn (v, v.at, done, 0);
+    for (auto& v : voices) if (v.active) moveOn (v, v.at(), done, 0);
     moveOn (shared[0], done, 0);
-    for (int o = 0; o < numOscs; ++o) tableFade[o] = clamp (tableFadeAt[o] + tableFadeSlope[o] * float (done), 0.0f, 1.0f);
+    for (int o = 0; o < numFades; ++o) tableFade[o] = clamp (tableFadeAt[o] + tableFadeSlope[o] * float (done), 0.0f, 1.0f);
     for (int m = 0; m < numMoved; ++m)
     {
         const size_t i = size_t (moved[size_t (m)]);
@@ -710,6 +810,95 @@ void Engine::cutStep() noexcept
     }
     smoothParams (done);
     stepLeft = 0;
+}
+
+// A part of the voice comes after those it listens to. When two of them listen to each other there
+// is no such order: they are computed sample by sample, with one sample of delay.
+void Engine::arrange (Voice& v) noexcept
+{
+    uint32_t needs[numNodes] {};
+    v.heard = plan->audioRate ? (1u << numNodes) - 1 : 0;
+    for (int o = 0; o < numOscs; ++o)
+        for (int w = 0; w < 2 && v.osc[o].sounding(); ++w)
+            if (const int from = WarpMode::source (v.osc[o].warpMode (w)); from >= 0 && from != o) { needs[o] |= 1u << from; v.heard |= 1u << from; }
+    v.loops = false;
+    if (v.heard == 0) { for (int i = 0; i < numNodes; ++i) v.order[i] = i; return; }
+    for (int f = 0; f < numFilters; ++f)
+        for (int s = 0; s < numSources; ++s)
+            if (v.send[s][f].v != 0 || v.send[s][f].d != 0) needs[NodeFilter1 + f] |= 1u << s;
+    if (v.series.v != 0 || v.series.d != 0) needs[NodeFilter2] |= 1u << NodeFilter1;
+    uint32_t done = 0;
+    for (int i = 0; i < numNodes; ++i)
+    {
+        int next = -1;
+        for (int k = 0; k < numNodes && next < 0; ++k) if (! (done >> k & 1) && (needs[k] & ~done) == 0) next = k;
+        if (next < 0)
+        {
+            v.loops = true;
+            for (int k = 0; k < numNodes && next < 0; ++k) if (! (done >> k & 1)) next = k;
+        }
+        v.order[i] = next;
+        done |= 1u << next;
+    }
+}
+
+struct Engine::Parts
+{
+    float x[2][kMaxSegment], in[numFilters][2][kMaxSegment], node[numNodes][kMaxSegment];
+};
+
+void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
+{
+    static constexpr float silence[kMaxSegment] {};
+    const bool filtered = v.filterRuns[0] || v.filterRuns[1];
+    uint32_t done = 0;
+    for (int part : v.order)
+    {
+        float* mono = v.heard >> part & 1 ? b.node[part] + from : nullptr;
+        if (mono) std::fill (mono, mono + n, 0.0f);
+        done |= 1u << part;
+        if (part < NodeFilter1)
+        {
+            const Wavetable* t = part < NodeSub ? tableSlots[size_t (part)].get() : subTable.get();
+            const Sample* s = noiseSlot.get();
+            if (part < NodeSub ? ! t || ! v.osc[part].sounding() : part == NodeSub ? ! v.sub.sounding() : ! s || ! v.noise.sounding()) continue;
+            float own[2][kMaxSegment];
+            float *l = b.x[0] + from, *r = b.x[1] + from;
+            if (filtered) { std::fill (own[0], own[0] + n, 0.0f); std::fill (own[1], own[1] + n, 0.0f); l = own[0]; r = own[1]; }
+            if (part < NodeSub)
+            {
+                std::array<const float*, 2> mod {};
+                for (int w = 0; w < 2; ++w)
+                    if (const int src = WarpMode::source (v.osc[part].warpMode (w)); src >= 0 && src != part)
+                        mod[size_t (w)] = done >> src & 1 ? b.node[src] + from : n == 1 ? &v.lastOut[src] : silence;
+                v.osc[part].render (*t, l, r, mono, n, mod);
+                if (&v == last) std::copy (v.osc[part].phase(), v.osc[part].phase() + kMaxUnison, lastPhases[part].begin());
+            }
+            else if (part == NodeSub) v.sub.render (*t, l, r, mono, n);
+            else v.noise.render (*s, l, r, mono, n);
+            if (! filtered) continue;
+            auto* send = v.send[part];
+            for (int i = 0; i < n; ++i)
+            {
+                const float p = send[0].next(), q = send[1].next(), c = send[2].next();
+                for (int e = 0; e < 2; ++e) { b.in[0][e][from + i] += own[e][i] * p; b.in[1][e][from + i] += own[e][i] * q; b.x[e][from + i] += own[e][i] * c; }
+            }
+            continue;
+        }
+        const int f = part - NodeFilter1;
+        if (! v.filterRuns[f]) continue;
+        float *l = b.in[f][0] + from, *r = b.in[f][1] + from;
+        v.filter[f].render (l, r, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = v.out[f].next(), s = f == 0 ? v.series.next() : 0;
+            l[i] *= g; r[i] *= g;
+            if (f == 0) { b.in[1][0][from + i] += l[i] * s; b.in[1][1][from + i] += r[i] * s; }
+            b.x[0][from + i] += l[i] * (1 - s); b.x[1][from + i] += r[i] * (1 - s);
+            if (mono) mono[i] = (l[i] + r[i]) * 0.5f;
+        }
+    }
+    for (int k = 0; k < numNodes; ++k) if (v.heard >> k & 1) v.lastOut[k] = clamp (b.node[k][from + n - 1], -4.0f, 4.0f);
 }
 
 void Engine::render (float* l, float* r, int n) noexcept
@@ -721,47 +910,23 @@ void Engine::render (float* l, float* r, int n) noexcept
     {
         if (! v.active) continue;
         // Only what this segment needs is cleared: with fast modulation it is a sample or two long.
-        const auto clear = [m] (float (&b)[2][kMaxSegment]) { for (auto& c : b) std::fill (c, c + m, 0.0f); };
-        float x[2][kMaxSegment], in[numFilters][2][kMaxSegment];
-        clear (x);
-        const bool filtered = v.filterRuns[0] || v.filterRuns[1];
-        if (filtered) for (auto& b : in) clear (b);
-        for (int o = 0; o < numOscs; ++o)
-            if (const Wavetable* t = tableSlots[size_t (o)].get(); t && v.osc[o].sounding())
+        Parts b;
+        const auto clear = [m] (float (&x)[2][kMaxSegment]) { for (auto& c : x) std::fill (c, c + m, 0.0f); };
+        clear (b.x);
+        if (v.filterRuns[0] || v.filterRuns[1]) for (auto& x : b.in) clear (x);
+        if (v.loops) for (int i = 0; i < m; ++i) renderParts (v, b, i, 1);
+        else renderParts (v, b, 0, m);
+        if (plan->audioRate) // the matrix hears them too
+            for (int k = 0; k < numNodes; ++k)
             {
-                if (! filtered) v.osc[o].render (*t, x[0], x[1], nullptr, m);
-                else
-                {
-                    float y[2][kMaxSegment];
-                    clear (y);
-                    v.osc[o].render (*t, y[0], y[1], nullptr, m);
-                    auto* send = v.send[o];
-                    for (int i = 0; i < m; ++i)
-                    {
-                        const float a = send[0].next(), b = send[1].next(), c = send[2].next();
-                        for (int s = 0; s < 2; ++s) { in[0][s][i] += y[s][i] * a; in[1][s][i] += y[s][i] * b; x[s][i] += y[s][i] * c; }
-                    }
-                }
-                if (&v == last) std::copy (v.osc[o].phase(), v.osc[o].phase() + kMaxUnison, lastPhases[o].begin());
+                float sum = 0;
+                for (int i = 0; i < m; ++i) sum += b.node[k][i];
+                v.src[size_t (Source::OscA + k)] = clamp (0.5f + 0.5f * sum / float (m), 0.0f, 1.0f);
             }
-        if (v.filterRuns[0])
-        {
-            v.filter[0].render (in[0][0], in[0][1], m);
-            for (int i = 0; i < m; ++i)
-            {
-                const float g = v.out[0].next(), s = v.series.next();
-                for (int c = 0; c < 2; ++c) { const float y = in[0][c][i] * g; in[1][c][i] += y * s; x[c][i] += y * (1 - s); }
-            }
-        }
-        if (v.filterRuns[1])
-        {
-            v.filter[1].render (in[1][0], in[1][1], m);
-            for (int i = 0; i < m; ++i) { const float g = v.out[1].next(); x[0][i] += in[1][0][i] * g; x[1][i] += in[1][1][i] * g; }
-        }
         for (int i = 0; i < m; ++i)
         {
             v.gain += v.dgain;
-            mix[0][i] += x[0][i] * v.gain; mix[1][i] += x[1][i] * v.gain;
+            mix[0][i] += b.x[0][i] * v.gain; mix[1][i] += b.x[1][i] * v.gain;
         }
     }
     for (int c = 0; c < 2; ++c)
@@ -826,10 +991,10 @@ void Engine::show() noexcept
         if (plan->lfosUsed >> i & 1)
         {
             const bool common = sharedLfo (i) || ! last;
-            const auto& o = common ? shared[0].lfo[i] : last->at.lfo[i];
+            const auto& o = common ? shared[0].lfo[i] : last->at().lfo[i];
             shownLfo[size_t (i)].store (o.position (lfoSettings (i, common ? real.data() : last->v.data()), plan->lfo[size_t (i)]), std::memory_order_relaxed);
         }
     for (int e = 0; e < numEnvs; ++e)
-        shownEnv[size_t (e)].store (sounding ? float (int (last->at.env[e].current())) + std::min (0.999f, last->at.env[e].progress()) : 0, std::memory_order_relaxed);
+        shownEnv[size_t (e)].store (sounding ? float (int (last->at().env[e].current())) + std::min (0.999f, last->at().env[e].progress()) : 0, std::memory_order_relaxed);
 }
 }

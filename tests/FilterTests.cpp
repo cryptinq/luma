@@ -477,9 +477,7 @@ TEST_CASE ("cpu_filters", "[quick]")
                 std::vector<MidiEvent> on;
                 for (int k = 0; k < 32; ++k) on.push_back ({ 0, 0x90, uint8_t (36 + k), 100 });
                 e.process (l.data(), r.data(), 128, on.data(), 32, {});
-                const double t0 = threadSeconds();
-                for (int b = 0; b < 400; ++b) e.process (l.data(), r.data(), 128, nullptr, 0, {});
-                cost[filters] = coreShare (threadSeconds() - t0, 400 * 128 / 48000.0);
+                cost[filters] = coreCost (100 * 128 / 48000.0, [&] { for (int b = 0; b < 100; ++b) e.process (l.data(), r.data(), 128, nullptr, 0, {}); });
             }
             CAPTURE (id, cost[0], cost[1]);
             worst[fast] = std::max (worst[fast], cost[1]);

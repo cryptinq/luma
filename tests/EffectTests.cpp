@@ -1,0 +1,134 @@
+#include "Helpers.h"
+#include <catch2/catch_approx.hpp>
+#include <functional>
+using namespace houle;
+
+// Plays a few notes in a setting where the parameter d matters. change: what is done to it.
+static std::vector<float> playAround (int d, int variant, const std::function<void (Engine&, Patch&)>& change)
+{
+    Engine e;
+    Patch p;
+    const auto put = [&] (int i, float real) { e.setParam (i, registry()[size_t (i)].toNorm (real)); };
+    for (int o = 0; o < P::numOscs; ++o) { put (P::osc (o, P::OscOn), 1); put (P::osc (o, P::OscPosition), 0.3f); put (P::osc (o, P::OscPhaseRandom), 0.3f); put (P::osc (o, P::OscLevel), 0.6f); }
+    if (d >= P::oscBase && d < P::subBase)
+    {
+        const int o = (d - P::oscBase) / P::OscParams, which = (d - P::oscBase) % P::OscParams;
+        put (P::osc (o, P::OscUnison), 4);
+        if (which >= P::OscTuning && which <= P::OscRatioDown) put (P::osc (o, P::OscTuning), which == P::OscHarmonic || which == P::OscTuning ? 1.0f : 2.0f);
+        if (which == P::OscTuning) put (P::osc (o, P::OscHarmonic), 3);
+        if (which >= P::OscWarp) // each in turn: the first slot, the second, then the spread
+        {
+            const int slot = which < P::OscWarp2 ? 0 : 1;
+            put (P::osc (o, P::warp (slot, P::WarpKind)), P::warp (slot, P::WarpVar) == which ? float (WarpMode::LowPass) : float (WarpMode::Bend));
+            put (P::osc (o, P::warp (slot, P::WarpAmount)), 0.4f);
+        }
+    }
+    if (d >= P::varyBase || d == P::VarySteps) { put (P::VarySteps, 8); put (P::vary (1, P::VaryTune), 60); }
+    if (d >= P::subBase && d < P::noiseBase) put (P::sub (P::SubOn), 1);
+    if (d >= P::noiseBase && d < P::filterBase) { put (P::noise (P::NoiseOn), 1); put (P::noise (P::NoiseStartRandom), d == P::noise (P::NoiseStartRandom) ? 0.3f : 0.0f); if (d == P::noise (P::NoiseLoop)) put (P::noise (P::NoiseCoarse), 40); }
+    put (P::PortaTime, 0.1f); put (P::BendUp, 5);
+    const auto isBalance = [&] { for (int s = 0; s < P::numSources; ++s) if (d == P::sourceBalance (s) || d == P::sourceRoute (s)) return true; return false; };
+    if (d >= P::filterBase || isBalance())
+        for (int f = 0; f < P::numFilters; ++f)
+        {
+            put (P::filter (f, P::FltOn), 1); put (P::filter (f, P::FltCutoff), f ? 3000.0f : 600.0f); put (P::filter (f, P::FltRes), 0.4f); put (P::filter (f, P::FltDrive), 0.3f);
+            for (int o = 0; o < P::numSources; ++o) put (P::sourceBalance (o), d >= P::filterBase ? 0.5f : 0.1f);
+        }
+    if (P::isMacro (d)) p.routes[0] = { Source::Macro1 + d - P::macroBase, Source::None, P::osc (0, P::OscCoarse) };
+    if (P::isMatrix (d)) p.routes[size_t (d - P::matrixBase)] = { Source::Constant, Source::None, P::osc (0, P::OscCoarse) };
+    if (P::isLfo (d))
+    {
+        const int l = (d - P::lfoBase) / P::LfoParams, which = (d - P::lfoBase) % P::LfoParams;
+        p.routes[0] = { Source::Lfo1 + l, Source::None, P::osc (0, P::OscCoarse) };
+        put (P::lfo (l, P::LfoMode), float (variant)); put (P::lfo (l, P::LfoSync), which == P::LfoRate || which == P::LfoTimesTen ? 0.0f : 1.0f);
+        p.lfos[size_t (l)].points = { { 0, 0, 0 }, { 0.2f, 1, 0 }, { 1, 0, 0 } }; // not the same both ways
+    }
+    if (d >= P::envBase && d < P::lfoBase)
+    {
+        const int v = (d - P::envBase) / P::EnvParams;
+        if (v > 0) p.routes[0] = { Source::Env1 + v, Source::None, P::osc (0, P::OscCoarse) };
+        put (P::env (v, P::EnvAttack), 0.05f); put (P::env (v, P::EnvHold), 0.05f); put (P::env (v, P::EnvDecay), 0.1f); put (P::env (v, P::EnvSustain), 0.4f); put (P::env (v, P::EnvRelease), 0.1f);
+        put (P::env (0, P::EnvRelease), 0.2f);
+    }
+    put (P::matrix (0), 0.2f);
+    if (d == P::Mono || d == P::Legato || d == P::PortaScaled || d == P::PortaAlways || (P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoMono)
+        || (d >= P::envBase && d < P::lfoBase && (d - P::envBase) % P::EnvParams == P::EnvLegatoInvert)) put (P::Mono, d == P::Mono || P::isLfo (d) ? 0.0f : 1.0f);
+    if (d == P::Legato) { put (P::env (0, P::EnvDecay), 0.1f); put (P::env (0, P::EnvSustain), 0.2f); }
+    if (d == P::StealPriority || d == P::Polyphony) put (P::Polyphony, 2);
+    change (e, p);
+    e.setPatch (p);
+
+    std::vector<Note> notes { { 0, 0.5, 48 }, { 0.3, 0.6, 55 } };
+    double seconds = 0.8;
+    if (d >= P::varyBase || d == P::VarySteps) // one note for each step of the variation
+    {
+        notes.clear(); seconds = 1.8;
+        for (int s = 0; s < P::maxVarySteps; ++s) notes.push_back ({ s * 0.2, s * 0.2 + 0.15, 48 + s });
+    }
+    if (d == P::PortaAlways) notes = { { 0, 0.2, 48 }, { 0.3, 0.6, 60 } };
+    if (d == P::StealPriority) notes = { { 0, 0.7, 60, 40 }, { 0.1, 0.7, 48, 120 }, { 0.2, 0.7, 55, 90 }, { 0.4, 0.7, 72, 60 } };
+    if (d == P::SameNote) notes = { { 0, 0.2, 48 }, { 0.21, 0.5, 48 } };
+    if (d == P::BendUp || d == P::BendDown)
+    {
+        std::vector<float> l (38400), r (38400);
+        const MidiEvent ev[] = { { 0, 0x90, 48, 100 }, { 4800, 0xE0, 0, uint8_t (d == P::BendUp ? 127 : 0) } };
+        e.prepare (48000);
+        for (int i = 0; i < 38400; i += 256) { MidiEvent now[2]; int n = 0; for (auto x : ev) if (x.offset >= i && x.offset < i + 256) { x.offset -= i; now[n++] = x; } e.process (l.data() + i, r.data() + i, 256, now, n, {}); }
+        return l;
+    }
+    if (d == P::OfflineQuality) e.setOffline (true);
+    Transport t;
+    if (P::isLfo (d)) { t.playing = true; t.ppq = 3.3; t.seconds = 1.65; }
+    auto y = render (e, 48000, seconds, 256, notes, t);
+    y.l.insert (y.l.end(), y.r.begin(), y.r.end());
+    return y.l;
+}
+
+TEST_CASE ("Every destination changes the sound, not only the display", "[quick]")
+{
+    // The same line, with an amount of zero, is the reference.
+    int silent = 0;
+    for (int d = 0; d < P::Count; ++d)
+    {
+        const auto& info = registry()[size_t (d)];
+        if (! info.modulatable || d == P::matrix (63)) continue;
+        for (int variant = 0; variant < 2; ++variant) // LFOs: shared by the voices, then one for each
+        {
+            if (variant == 1 && ! P::isLfo (d)) continue;
+            const auto play = [&] (float amount)
+            {
+                return playAround (d, variant, [&] (Engine& e, Patch& p)
+                {
+                    p.routes[63] = { Source::Constant, Source::None, d };
+                    e.setParam (P::matrix (63), registry()[size_t (P::matrix (63))].toNorm (amount));
+                });
+            };
+            const auto a = play (0), b = play (info.toNorm (info.def) > 0.6f ? -0.35f : 0.35f);
+            CAPTURE (info.id, variant);
+            const double change = analysis::differenceDb (a, b);
+            CHECK (change > -50);
+            silent += change <= -50;
+        }
+    }
+    measure ("destinations_without_effect", silent, "<=", 0, "");
+}
+
+TEST_CASE ("param_has_effect", "[quick]")
+{
+    // Every parameter of the registry, set to its other values one after the other. The list of
+    // exceptions is empty: each one has a setting where it is heard.
+    int silent = 0;
+    for (int d = 0; d < P::Count; ++d)
+    {
+        const auto& info = registry()[size_t (d)];
+        const auto play = [&] (float norm) { return playAround (d, P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoHost ? 0 : 1, [&] (Engine& e, Patch&) { if (norm >= 0) e.setParam (d, norm); }); };
+        const int choices = info.discrete() ? int (info.max - info.min) + 1 : 3;
+        const auto a = play (0);
+        double change = -300;
+        for (int i = 1; i < std::min (choices, 6) && change < -60; ++i) change = std::max (change, analysis::differenceDb (a, play (float (i) / float (std::min (choices, 6) - 1))));
+        CAPTURE (info.id);
+        CHECK (change > -60);
+        silent += change <= -60;
+    }
+    measure ("param_has_effect", silent, "<=", 0, "without effect");
+}

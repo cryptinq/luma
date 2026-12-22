@@ -7,6 +7,7 @@ namespace houle { struct Sound; }
 // Container: "HOUL", format version, then chunks (4-character tag, size, bytes).
 //   JSON  structured data, parameters by identifier
 //   WAVT  one embedded wavetable: index of the oscillator, name, 32-bit samples
+//   NOIS  the noise, when it comes from a file: name, FLAC
 // Unknown chunks are skipped, so that an older version opens a newer file as well as it can.
 namespace houle::state
 {

@@ -63,6 +63,15 @@ inline double coreShare (double seconds, double audioSeconds)
     return 100 * seconds / audioSeconds / slower;
 }
 
+// Cost of a piece of work, in percent of a core. The best of a few tries: what is on top of it is
+// what the other programs took.
+template <class Work> double coreCost (double audioSeconds, Work&& work)
+{
+    double best = 1e9;
+    for (int t = 0; t < 5; ++t) { const double t0 = threadSeconds(); work(); best = std::min (best, threadSeconds() - t0); }
+    return coreShare (best, audioSeconds);
+}
+
 struct Rendered { std::vector<float> l, r; };
 struct Note { double on, off; int key; int vel = 100; };
 

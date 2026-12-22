@@ -29,13 +29,31 @@ constexpr bool isLfo (int p) { return p >= lfoBase && p < lfoBase + numLfos * Lf
 enum Osc : int
 {
     OscOn, OscOctave, OscSemi, OscFine, OscCoarse, OscPhase, OscPhaseRandom, OscPhaseMemory, OscLevel, OscPan, OscKeyTrack,
-    OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscRoute, OscBalance, OscParams
+    OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscRoute, OscBalance,
+    OscTuning, OscHarmonic, OscRatioUp, OscRatioDown, OscWarp, OscWarp1 = OscWarp, OscWarp1Amount, OscWarp1Var, OscWarp2, OscWarp2Amount, OscWarp2Var, OscWarpSpread, OscParams
 };
+enum : int { WarpKind, WarpAmount, WarpVar, WarpParams };
+constexpr int warp (int slot, int p) { return OscWarp + slot * WarpParams + p; } // within an oscillator
+
 constexpr int numOscs = 3, oscBase = lfoBase + numLfos * LfoParams;
 constexpr int osc (int o, int p) { return oscBase + o * OscParams + p; }
 
 enum Flt : int { FltOn, FltType, FltCutoff, FltRes, FltDrive, FltClean, FltVar, FltMix, FltLevel, FltSpread, FltKey, FltParams };
-constexpr int numFilters = 2, filterBase = oscBase + numOscs * OscParams;
+
+enum Sub : int { SubOn, SubShape, SubOctave, SubCoarse, SubPhase, SubLevel, SubPan, SubRoute, SubBalance, SubParams };
+constexpr int subBase = oscBase + numOscs * OscParams;
+constexpr int sub (int p) { return subBase + p; }
+enum Noise : int { NoiseOn, NoiseLoop, NoiseStart, NoiseStartRandom, NoiseKeyTrack, NoiseCoarse, NoiseFine, NoiseLevel, NoisePan, NoiseRoute, NoiseBalance, NoiseParams };
+constexpr int noiseBase = subBase + SubParams;
+constexpr int noise (int p) { return noiseBase + p; }
+
+// The five sources of a voice: the oscillators, then Sub and Noise.
+constexpr int numSources = numOscs + 2, SourceSub = numOscs, SourceNoise = numOscs + 1;
+constexpr int sourceOn (int s) { return s < numOscs ? osc (s, OscOn) : s == SourceSub ? sub (SubOn) : noise (NoiseOn); }
+constexpr int sourceRoute (int s) { return s < numOscs ? osc (s, OscRoute) : s == SourceSub ? sub (SubRoute) : noise (NoiseRoute); }
+constexpr int sourceBalance (int s) { return s < numOscs ? osc (s, OscBalance) : s == SourceSub ? sub (SubBalance) : noise (NoiseBalance); }
+
+constexpr int numFilters = 2, filterBase = noiseBase + NoiseParams;
 constexpr int filter (int f, int p) { return filterBase + f * FltParams + p; }
 constexpr int FilterSeries = filterBase + numFilters * FltParams;
 

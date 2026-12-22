@@ -1,6 +1,7 @@
 #include "params/Registry.h"
 #include "params/Params.h"
 #include "core/Filter.h"
+#include "core/Warp.h"
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -244,6 +245,8 @@ std::vector<ParamInfo> build()
     }
     assert (int (b.list.size()) == P::oscBase);
 
+    std::vector<std::string> warps;
+    for (int m = 0; m < WarpMode::Count; ++m) warps.push_back (warpInfo (m).name);
     for (int o = 0; o < P::numOscs; ++o)
     {
         const std::string i = std::string ("osc_") + char ('a' + o) + "_", n = std::string ("Osc ") + char ('A' + o) + " ";
@@ -270,7 +273,44 @@ std::vector<ParamInfo> build()
         b.toggle (i + "smooth", n + "Smooth Position", false);
         b.choice (i + "route", n + "Route", { "Filters", "No Filter" }, 0);
         b.level (i + "balance", n + "Filter Balance", 0); // 0: filter 1, 50 %: both in full, 100 %: filter 2
+        // Replaces octave and semitone: whole multiples of the note, for FM.
+        b.choice (i + "tuning", n + "Tuning", { "Semitones", "Harmonics", "Ratio" }, 0);
+        b.integer (i + "harmonic", n + "Harmonic", 1, 32, 1).modulatable = true;
+        b.integer (i + "ratio_up", n + "Ratio Numerator", 1, 32, 1).modulatable = true;
+        b.integer (i + "ratio_down", n + "Ratio Denominator", 1, 32, 1).modulatable = true;
+        for (int w = 1; w <= 2; ++w)
+        {
+            const std::string j = i + "warp" + std::to_string (w), m = n + "Warp " + std::to_string (w);
+            b.choice (j + "_mode", m + " Mode", warps, 0);
+            b.level (j + "_amount", m + " Amount", 0);
+            b.level (j + "_var", m + " Var", 0.2f);
+        }
+        b.level (i + "warp_spread", n + "Unison Warp Spread", 0);
     }
+    assert (int (b.list.size()) == P::subBase);
+
+    b.toggle ("sub_on", "Sub On", false);
+    b.choice ("sub_shape", "Sub Shape", { "Sine", "Rounded", "Triangle", "Saw", "Square", "Pulse" }, 0).modulatable = true;
+    b.integer ("sub_octave", "Sub Octave", -4, 4, -1, Unit::Octaves).modulatable = true;
+    b.add ("sub_coarse", "Sub Coarse", -64, 64, 0, Unit::Semitones);
+    b.add ("sub_phase", "Sub Phase", 0, 360, 0, Unit::Degrees);
+    b.level ("sub_level", "Sub Level", 0.75f).decibels = 2;
+    b.add ("sub_pan", "Sub Pan", -1, 1, 0, Unit::Pan);
+    b.choice ("sub_route", "Sub Route", { "Filters", "No Filter" }, 0);
+    b.level ("sub_balance", "Sub Filter Balance", 0);
+    assert (int (b.list.size()) == P::noiseBase);
+
+    b.toggle ("noise_on", "Noise On", false);
+    b.toggle ("noise_loop", "Noise Loop", true);
+    b.level ("noise_start", "Noise Start", 0);
+    b.level ("noise_start_random", "Noise Start Random", 1);
+    b.toggle ("noise_key_track", "Noise Key Tracking", false);
+    b.add ("noise_coarse", "Noise Coarse", -64, 64, 0, Unit::Semitones);
+    b.add ("noise_fine", "Noise Fine", -100, 100, 0, Unit::Cents);
+    b.level ("noise_level", "Noise Level", 0.5f).decibels = 2;
+    b.add ("noise_pan", "Noise Pan", -1, 1, 0, Unit::Pan);
+    b.choice ("noise_route", "Noise Route", { "Filters", "No Filter" }, 0);
+    b.level ("noise_balance", "Noise Filter Balance", 0);
     assert (int (b.list.size()) == P::filterBase);
 
     std::vector<std::string> types;

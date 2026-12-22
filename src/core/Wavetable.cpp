@@ -73,4 +73,36 @@ std::shared_ptr<const Wavetable> Wavetable::basicShapes()
     }();
     return table;
 }
+
+std::shared_ptr<const Wavetable> Wavetable::subShapes()
+{
+    static const auto table = []
+    {
+        const Fft f (kFrameSize);
+        std::vector<float> s;
+        for (int k = 0; k < 6; ++k)
+        {
+            std::vector<Fft::C> x (kFrameSize);
+            for (int h = 1; h < kFrameSize / 2; ++h)
+            {
+                const Fft::C sine (0, -0.5 * kFrameSize);
+                Fft::C a = 0;
+                const bool odd = h & 1;
+                if (k == 0) a = h == 1 ? sine : 0;
+                if (k == 1) a = odd ? sine / double (h) * std::exp (-0.35 * (h - 1)) : 0; // square, corners off
+                if (k == 2) a = odd ? sine * (h & 2 ? -1.0 : 1.0) / double (h * h) : 0;
+                if (k == 3) a = -sine * (odd ? -1.0 : 1.0) / double (h);
+                if (k == 4) a = odd ? sine / double (h) : 0;
+                if (k == 5) a = sine * (1.0 - std::polar (1.0, -2 * kPi * h * 0.2)) / double (h);
+                x[size_t (h)] = a; x[size_t (kFrameSize - h)] = std::conj (a);
+            }
+            f.inverse (x.data());
+            double peak = 0;
+            for (auto& c : x) peak = std::max (peak, std::fabs (c.real()));
+            for (auto& c : x) s.push_back (float (c.real() / peak));
+        }
+        return create ("Sub", std::move (s));
+    }();
+    return table;
+}
 }

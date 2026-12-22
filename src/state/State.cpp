@@ -1,4 +1,5 @@
 #include "state/State.h"
+#include "state/SampleFile.h"
 #include "plugin/Processor.h"
 
 namespace houle::state
@@ -128,6 +129,13 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     root->setProperty ("routes", routes); root->setProperty ("lfos", lfos); root->setProperty ("macros", macros);
     root->setProperty ("velocityCurve", toVar (p.velocity)); root->setProperty ("noteCurve", toVar (p.note));
 
+    juce::Array<var> remaps;
+    for (size_t i = 0; i < p.remaps.size(); ++i)
+        if (! (p.remaps[i] == straight)) { auto v = toVar (p.remaps[i]); v.getDynamicObject()->setProperty ("slot", int (i)); remaps.add (v); }
+    root->setProperty ("remaps", remaps);
+    const bool computed = std::find (computedNoises().begin(), computedNoises().end(), p.noise) != computedNoises().end();
+    if (computed) root->setProperty ("noise", juce::String (p.noise->name()));
+
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
     s.write ("HOUL", 4);
@@ -143,6 +151,13 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             for (float x : p.tables[i]->source()) w.writeFloat (x);
             chunk (s, "WAVT", w.getData(), w.getDataSize());
         }
+    if (juce::MemoryBlock flac; p.noise && ! computed && encodeSample (*p.noise, flac))
+    {
+        juce::MemoryOutputStream w;
+        w.writeString (juce::String::fromUTF8 (p.noise->name().c_str()));
+        w.write (flac.getData(), flac.getSize());
+        chunk (s, "NOIS", w.getData(), w.getDataSize());
+    }
 }
 
 bool read (const void* data, int size, Sound& sound, Extras& extras)
@@ -173,6 +188,14 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             for (int i = 0; i < count; ++i) x.push_back (w.readFloat());
             if (index >= 0 && index < int (out.patch.tables.size())) out.patch.tables[size_t (index)] = Wavetable::create (name.toStdString(), std::move (x));
         }
+        if (std::memcmp (tag, "NOIS", 4) == 0)
+        {
+            juce::MemoryInputStream w (bytes, size_t (n), false);
+            const auto name = w.readString();
+            const auto at = size_t (w.getPosition());
+            if (auto noise = decodeSample (bytes + at, size_t (n) - at, name)) out.patch.noise = std::move (noise);
+            else return false;
+        }
         s.skipNextBytes (n);
     }
     auto* values = root["params"].getDynamicObject();
@@ -196,6 +219,10 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         for (int i = 0; i < a->size() && i < kNumLfos; ++i) p.lfos[size_t (i)] = toShape (a->getReference (i), Shape());
     if (const auto* a = root["macros"].getArray())
         for (int i = 0; i < a->size() && i < kNumMacros; ++i) p.macroNames[size_t (i)] = a->getReference (i).toString().substring (0, 40).toStdString();
+    if (const auto* a = root["remaps"].getArray())
+        for (auto& v : *a)
+            if (const int slot = int (v.getProperty ("slot", -1)); slot >= 0 && slot < int (p.remaps.size())) p.remaps[size_t (slot)] = toShape (v, Route::straight());
+    for (auto& x : computedNoises()) if (root["noise"].toString() == juce::String (x->name())) p.noise = x;
     p.velocity = toShape (root["velocityCurve"], Route::straight());
     p.note = toShape (root["noteCurve"], Route::straight());
     extras = Extras();
