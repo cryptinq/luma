@@ -613,5 +613,26 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     int count = 0;
     for (auto& v : voices) count += v.active;
     shownVoices.store (count, std::memory_order_relaxed);
+    float top[2] {};
+    for (int i = 0; i < n; ++i) { top[0] = std::max (top[0], std::fabs (l[i])); top[1] = std::max (top[1], std::fabs (r[i])); }
+    for (int c = 0; c < 2; ++c) if (top[c] > peak[c].load (std::memory_order_relaxed)) peak[c].store (top[c], std::memory_order_relaxed);
+    show();
+}
+
+void Engine::show() noexcept
+{
+    const bool sounding = last && last->active;
+    for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
+    for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
+    for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);
+    for (int i = 0; i < numLfos; ++i)
+        if (plan->lfosUsed >> i & 1)
+        {
+            const bool shared = base[size_t (lfo (i, LfoMono))] > 0.5f || int (base[size_t (lfo (i, LfoMode))]) == LfoSettings::Free || ! last;
+            const auto& o = shared ? freeMotion->lfo[i] : last->at.lfo[i];
+            shownLfo[size_t (i)].store (o.position (lfoSettings (i, shared ? real.data() : last->v.data()), plan->lfo[size_t (i)]), std::memory_order_relaxed);
+        }
+    for (int e = 0; e < numEnvs; ++e)
+        shownEnv[size_t (e)].store (sounding ? float (int (last->at.env[e].current())) + std::min (0.999f, last->at.env[e].progress()) : 0, std::memory_order_relaxed);
 }
 }

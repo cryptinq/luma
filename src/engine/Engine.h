@@ -33,6 +33,12 @@ public:
     // --- Any thread. The audio thread picks the value up at its next block.
     void setParam (int index, float norm) noexcept;
     float getParam (int index) const noexcept { return target[size_t (index)].load (std::memory_order_relaxed); }
+    // What the interface shows: values as modulated for the last voice, and the sources.
+    float shownValue (int index) const noexcept { return shownValues[size_t (index)].load (std::memory_order_relaxed); }
+    float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
+    float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
+    float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
+    float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
 
     // --- Audio thread
@@ -56,6 +62,7 @@ private:
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
     Envelope::Settings envSettings (int index, const float* values) const noexcept;
     void advanceLfo (Lfo&, int index, const float* values, int samples) noexcept;
+    void show() noexcept;
     float notePitch (int key) const noexcept { return float (key); }
 
     std::array<std::atomic<float>, P::Count> target;
@@ -100,5 +107,10 @@ private:
     Halfband<6> down4[2];
     float mix[2][kMaxSegment] {};
     std::atomic<int> shownVoices { 0 };
+    std::array<std::atomic<float>, P::Count> shownValues {};
+    std::array<std::atomic<float>, Source::Count> shownSources {};
+    std::array<std::atomic<float>, kNumLfos> shownLfo {};
+    std::array<std::atomic<float>, P::numEnvs> shownEnv {};
+    std::atomic<float> peak[2] {};
 };
 }

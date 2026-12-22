@@ -27,12 +27,13 @@ void Content::resized()
 
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), content (p), processor (p)
 {
+    // Read first: the limits below resize the editor once, before its real size is known.
+    const int w = p.editorWidth > 0 ? p.editorWidth.load() : Content::width;
     setLookAndFeel (&*look);
     addAndMakeVisible (content);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio (double (Content::width) / Content::height);
     setResizeLimits (Content::width * 3 / 4, Content::height * 3 / 4, Content::width * 2, Content::height * 2);
-    const int w = p.editorWidth > 0 ? p.editorWidth.load() : Content::width;
     setSize (w, w * Content::height / Content::width);
 }
 Editor::~Editor() { setLookAndFeel (nullptr); }

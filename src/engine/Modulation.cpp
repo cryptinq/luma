@@ -48,7 +48,11 @@ std::shared_ptr<const ModPlan> compile (const std::vector<Route>& routes, const 
             p->audioRate |= sourceInfo (s).audio;
             if (s >= Source::Lfo1 && s <= Source::LfoY10) p->lfosUsed |= 1u << ((s - Source::Lfo1) % kNumLfos);
         }
-        (registry()[size_t (r.dest)].scope == Scope::Voice ? p->voice : p->global).push_back (e);
+        // Amounts and macros feed both sides: each voice has its own, and the global destinations
+        // follow those of the last voice.
+        const bool feeds = P::isMatrix (r.dest) || P::isMacro (r.dest);
+        if (feeds || registry()[size_t (r.dest)].scope == Scope::Voice) p->voice.push_back (e);
+        if (feeds || registry()[size_t (r.dest)].scope == Scope::Global) p->global.push_back (e);
     }
     // Amounts and macros are computed first: they feed the other lines within the same step.
     const auto rank = [] (int d) { return P::isMatrix (d) ? 0 : P::isMacro (d) ? 1 : 2; };

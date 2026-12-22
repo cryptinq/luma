@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Plays the scenarios of SPEC 11.1 inside Nova and writes their results as JSON for verify.py.
+
+Nova's repository is only read: the test program is built in .cache, and Nova's settings, caches and
+projects live in a folder of their own, never the user's."""
+import argparse, json, os, shutil, subprocess, sys
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+NOVA = Path(os.environ.get("NOVA_DIR", "/mnt/data/dev/apps/nova"))
+CRATE, RUN = ROOT / ".cache/nova-harness", ROOT / ".cache/nova-run"
+SEQUENCE = [(0, 1, 57, 100), (1, .5, 60, 80), (1.5, .5, 64, 60), (2, 2, 45, 110), (3, 1.5, 69, 90), (5, 1, 72, 127)]
+
+
+def call(cmd, env=None, timeout=1800):
+    p = subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout, p.stderr
+
+
+def build():
+    (CRATE / "src").mkdir(parents=True, exist_ok=True)
+    for f in (ROOT / "tests/nova/src").glob("*.rs"):
+        to = CRATE / "src" / f.name
+        if not to.exists() or to.read_text() != f.read_text():
+            to.write_text(f.read_text())
+    (CRATE / "Cargo.toml").write_text((ROOT / "tests/nova/Cargo.toml.in").read_text().replace("@NOVA@", str(NOVA)))
+    if not (CRATE / "Cargo.lock").exists():
+        shutil.copyfile(NOVA / "Cargo.lock", CRATE / "Cargo.lock")
+    shutil.copyfile(NOVA / "rust-toolchain.toml", CRATE / "rust-toolchain.toml")
+    p = subprocess.run([str(ROOT / "tools/contained"), "cargo", "build", "--release", "--offline"], cwd=CRATE,
+                       env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / ".cache/nova-target")}, capture_output=True, text=True)
+    if p.returncode:
+        print(p.stderr[-4000:])
+        sys.exit("the test program does not build against Nova")
+    return ROOT / ".cache/nova-target/release/houle-nova"
+
+
+def isolated():
+    env = {**os.environ}
+    for k, d in {"HOME": "home", "XDG_CONFIG_HOME": "cfg", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data", "TMPDIR": "tmp"}.items():
+        (RUN / d).mkdir(parents=True, exist_ok=True)
+        env[k] = str(RUN / d)
+    return env
+
+
+def db(x):
+    return float(20 * np.log10(max(float(x), 1e-15)))
+
+
+def stereo(f):
+    return np.fromfile(f, dtype="<f4").reshape(-1, 2)
+
+
+def pitch(x, rate):
+    x = x * np.blackman(len(x))
+    n = 1 << 19
+    m = np.abs(np.fft.rfft(x, n))
+    lo, hi = int(200 * n / rate), int(240 * n / rate)
+    k = lo + int(np.argmax(m[lo:hi]))
+    a, b, c = np.log(m[k - 1:k + 2] + 1e-30)
+    return (k + .5 * (a - c) / (a - 2 * b + c)) * rate / n
+
+
+class Nova:
+    def __init__(self, args):
+        self.args, self.bin, self.env = args, build(), isolated()
+        self.work = RUN / "work"
+        shutil.rmtree(self.work, ignore_errors=True)
+        self.work.mkdir(parents=True)
+        self.folder = RUN / "vst3"
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.folder.mkdir()
+        shutil.copytree(args.plugin, self.folder / Path(args.plugin).name)
+
+    def play(self, n, timeout=1800):
+        code, out, err = call([ROOT / "tools/contained", ROOT / "tools/headless", self.bin, n, self.folder, self.work], self.env, timeout)
+        (self.work / f"{n}.log").write_text(out + err)
+        last = out.strip().splitlines()[-1] if out.strip() else ""
+        r = json.loads(last) if last.startswith("{") else {}
+        if code or "error" in r:
+            raise RuntimeError(r.get("error") or f"exit code {code}: {(err or out)[-600:]}")
+        return r
+
+    def ours(self, name, rate, block, extra=()):
+        """The same sequence through houle-render, as raw samples."""
+        import struct, wave
+        mid = self.work / f"{name}.mid"
+        write_midi(mid, SEQUENCE)
+        wav = self.work / f"{name}.wav"
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-render", "--midi", mid, "--sr", rate, "--block", block,
+                               "--seconds", 4, "--bpm", 120, "--out", wav, "--report", self.work / f"{name}.json", *extra])
+        if code:
+            raise RuntimeError(f"houle-render: {err or out}")
+        d = wav.read_bytes()
+        at = d.index(b"data") + 8
+        return np.frombuffer(d[at:at + struct.unpack("<I", d[at - 4:at])[0]], dtype="<f4").reshape(-1, 2)
+
+    # --- Scenarios: (ok, value, limit)
+    def N1(self):
+        r = self.play("N1")
+        return r["ok"], f"{r['name']}, {r['categories']}, {r['params']} parameters", "Instrument, Synth"
+
+    def N2(self):
+        r = self.play("N2")
+        from PIL import Image
+        colours = len(Image.open(r["shot"]).convert("RGB").getcolors(1 << 24))
+        ok = r["resized"] == 20 and r["growth_kb"] <= 4096 and colours >= 50
+        return ok, f"20 cycles, {r['resized']} resized, {r['growth_kb'] / 1024:+.1f} MB, {colours} colours", "20 resized, <= +4 MB, >= 50 colours"
+
+    def N3(self):
+        self.play("N3")
+        worst, loud = -300, 0
+        for rate, block in ((48000, 512), (44100, 128)):
+            a, b = stereo(self.work / f"n3-{rate}.f32"), self.ours(f"n3-{rate}", rate, block)
+            n = min(len(a), len(b))
+            worst, loud = max(worst, db(np.abs(a[:n] - b[:n]).max())), max(loud, np.abs(a).max())
+        return worst <= -80 and loud > .05, f"{worst:.1f} dB", "<= -80 dB"
+
+    def N4(self):
+        cents, stuck = 0, 0
+        files = self.play("N4")["files"]
+        for f, rate in files:
+            x = stereo(self.work / f)
+            if np.abs(x).max() < .02:
+                raise RuntimeError(f"{f} is silent")
+            cents = max(cents, abs(1200 * np.log2(pitch(x[int(.3 * rate):int(1.8 * rate), 0], rate) / 220)))
+            stuck = max(stuck, np.abs(x[int(2.3 * rate):]).max())
+        return cents <= 1 and stuck == 0, f"{cents:.3f} cents, tail {stuck:g}, {len(files)} settings", "<= 1 cent, silence"
+
+
+def write_midi(path, notes, ppq=960):
+    ev = sorted([(round(s * ppq), 1, bytes([0x90, k, v])) for s, l, k, v in notes] + [(round((s + l) * ppq), 0, bytes([0x80, k, 64])) for s, l, k, v in notes])
+
+    def var(n):
+        b = [n & 127]
+        while n := n >> 7:
+            b.insert(0, n & 127 | 128)
+        return bytes(b)
+    t, body = 0, b"\x00\xff\x51\x03" + (500000).to_bytes(3, "big")
+    for at, _, m in ev:
+        body += var(at - t) + m
+        t = at
+    body += b"\x00\xff\x2f\x00"
+    path.write_bytes(b"MThd" + (6).to_bytes(4, "big") + bytes([0, 0, 0, 1]) + ppq.to_bytes(2, "big") + b"MTrk" + len(body).to_bytes(4, "big") + body)
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--phase", type=int, default=0)
+    a.add_argument("--plugin", required=True)
+    a.add_argument("--build-dir", required=True)
+    a.add_argument("--out", required=True)
+    a.add_argument("--only")
+    a = a.parse_args()
+    before = subprocess.run(["git", "-C", str(NOVA), "status", "--porcelain"], capture_output=True, text=True).stdout
+    nova, results = Nova(a), {}
+    since = {1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 2, 8: 3, 9: 5, 10: 7, 11: 11, 12: 12}
+    for n, phase in since.items():
+        name = f"N{n}"
+        if phase > a.phase or not hasattr(nova, name) or (a.only and a.only != name):
+            continue
+        try:
+            ok, value, limit = getattr(nova, name)()
+            results[name] = {"state": "passed" if ok else "failed", "value": value, "limit": limit}
+        except Exception as e:
+            results[name] = {"state": "failed", "value": str(e)[:600], "limit": ""}
+    after = subprocess.run(["git", "-C", str(NOVA), "status", "--porcelain"], capture_output=True, text=True).stdout
+    if before != after:
+        sys.exit("Nova's repository changed during the tests")
+    Path(a.out).write_text(json.dumps(results, indent=1, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

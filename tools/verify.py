@@ -25,6 +25,17 @@ DONE_PHASE = 0  # last phase whose criteria are met; raised at the end of each p
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.
 MEASURES = [
+    (1, "alias_wavetable", "<=", -90, "dB"),
+    (1, "block_invariance", "<=", -100, "dB"),
+    (1, "cpu_idle", "<=", 0.3, "% of a core"),
+    (1, "audio_thread_violations", "<=", 0, ""),
+    (1, "saw_brightness", "<=", 1, "dB"),
+    (1, "tuning", "<=", 1, "cents"),
+    (1, "click_knobs", "<=", -60, "dB"),
+    (1, "click_voice_stealing", "<=", -60, "dB"),
+    (1, "click_table_change", "<=", -60, "dB"),
+    (2, "modulation_depth", "<=", 0.001, ""),
+    (2, "state_roundtrip", "<=", -200, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)

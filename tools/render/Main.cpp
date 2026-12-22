@@ -10,6 +10,19 @@
 
 using namespace juce;
 
+// Plays like a host would, at a constant tempo, when --bpm is given.
+struct Head final : AudioPlayHead
+{
+    double bpm = 120, rate = 48000; int64 sample = 0;
+    Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setIsPlaying (true); p.setBpm (bpm); p.setTimeInSamples (sample); p.setTimeInSeconds (double (sample) / rate);
+        p.setPpqPosition (double (sample) / rate * bpm / 60); p.setTimeSignature (TimeSignature { 4, 4 });
+        return p;
+    }
+};
+
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI init;
@@ -59,6 +72,9 @@ int main (int argc, char** argv)
     }
     seq.sort();
 
+    Head head;
+    head.bpm = num ("--bpm", 120); head.rate = rate;
+    if (args.has ("--bpm")) p.setPlayHead (&head);
     p.setNonRealtime (true);
     p.prepareToPlay (rate, block);
     AudioBuffer<float> out (2, total), chunk (2, block);
@@ -67,6 +83,7 @@ int main (int argc, char** argv)
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = jmin (block, total - pos);
+        head.sample = pos;
         AudioBuffer<float> view (chunk.getArrayOfWritePointers(), 2, n);
         MidiBuffer midi;
         for (; next < seq.getNumEvents(); ++next)
