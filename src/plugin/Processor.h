@@ -122,6 +122,7 @@ private:
         std::shared_ptr<const Patch> from, to;             // empty when the patch did not change
     };
     void go (const Step&, bool back);
+    static void pack (Step&);
     void tellHost (const FxPatch& old, const FxPatch& now);
     void forgetIfAsked();
     std::vector<Step::Value> touched;

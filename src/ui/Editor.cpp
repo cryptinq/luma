@@ -59,6 +59,10 @@ Content::Content (Processor& p) : ui (p, *this)
     for (juce::Component* c : { (juce::Component*) undo.get(), (juce::Component*) redo.get(), (juce::Component*) init.get(), (juce::Component*) meter.get(), (juce::Component*) volume.get(), (juce::Component*) macros.get(), (juce::Component*) mods.get(), (juce::Component*) voices.get() })
         addAndMakeVisible (c);
     ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[2])->show (line); };
+    ui.editTable = [this] (int osc) { editTable (osc); };
+    ui.importTyped = [this] (int osc, const juce::Array<juce::File>& f) { editTable (osc); tableEditor->importTyped (f); };
+    tableEditor = std::make_unique<TableEditor> (ui, [this] { editTable (-1); });
+    addChildComponent (*tableEditor);
     showPage ("OSC");
     setSize (width, height);
 }
@@ -69,8 +73,17 @@ bool Content::showPage (const juce::String& name)
     int which = -1;
     for (int i = 0; i < pages.size(); ++i) if (name.equalsIgnoreCase (pageNames[i])) which = i;
     if (which < 0) return false;
+    if (tableEditor->isVisible()) editTable (-1);
     for (int i = 0; i < pages.size(); ++i) { pages[i]->setVisible (i == which); tabs[i]->selected = i == which; tabs[i]->repaint(); }
     return true;
+}
+void Content::editTable (int osc)
+{
+    // What is under it neither shows nor costs anything.
+    tableEditor->setVisible (osc >= 0);
+    for (juce::Component* c : { (juce::Component*) macros.get(), (juce::Component*) mods.get() }) c->setVisible (osc < 0);
+    for (int i = 0; i < pages.size(); ++i) pages[i]->setVisible (osc < 0 && tabs[i]->selected);
+    if (osc >= 0) { tableEditor->open (osc); if (tableEditor->isShowing()) tableEditor->grabKeyboardFocus(); }
 }
 bool Content::keyPressed (const juce::KeyPress& k)
 {
@@ -96,6 +109,7 @@ void Content::resized()
     meter->setBounds (970, 4, 150, 42);
     volume->setBounds (1128, 0, 64, 48);
     for (auto* p : pages) p->setBounds (8, 56, width - 16, 416);
+    tableEditor->setBounds (8, 56, width - 16, 636);
     macros->setBounds (8, 480, 248, 212);
     mods->setBounds (264, 480, width - 272, 212);
     voices->setBounds (8, 698, width - 16, 58);

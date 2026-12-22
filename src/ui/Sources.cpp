@@ -203,11 +203,11 @@ void NoisePanel::showNoises()
 void NoisePanel::load (const juce::File& f)
 {
     name.setButtonText ("Loading...");
-    juce::Thread::launch ([f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() mutable
+    ui.inBackground ([f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
-        juce::MessageManager::callAsync ([s, error, id, self = std::move (self)]
+        return [s, error, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             self->shown = nullptr; // shows the name again, whatever happened
@@ -215,8 +215,8 @@ void NoisePanel::load (const juce::File& f)
             juce::PopupMenu m;
             m.addSectionHeader (error);
             self->ui.showMenu (m, self->name);
-        });
-    });
+        };
+    }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; });
 }
 bool NoisePanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void NoisePanel::filesDropped (const juce::StringArray& f, int, int) { load (juce::File (f[0])); }

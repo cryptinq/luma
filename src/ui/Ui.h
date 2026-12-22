@@ -1,4 +1,6 @@
 #pragma once
+#include <mutex>
+#include <thread>
 #include "plugin/Processor.h"
 #include "ui/Theme.h"
 
@@ -42,6 +44,7 @@ class Ui
 {
 public:
     Ui (Processor& pr, juce::Component& r) : p (pr), root (r) {}
+    ~Ui();                               // waits for the work under way, which is asked to stop
 
     Processor& p;
     juce::Component& root;               // menus and drag images live here, so that they scale too
@@ -53,6 +56,9 @@ public:
     int countFrom (int source);
 
     void tick();
+    // The work is done on another thread; what it returns is then called here, at the next frame.
+    // `failed` is called instead when it could not be done, for lack of memory.
+    void inBackground (std::function<std::function<void()>()> work, std::function<void()> failed);
     bool visible (const juce::Component&) const; // on the page being shown, window or not
     void showMenu (juce::PopupMenu&, juce::Component& at);
     void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot, const juce::Component* owner = nullptr);
@@ -61,6 +67,8 @@ public:
     // Opens a field over a control to type its value.
     void typeValue (int param, juce::Component& over, juce::Rectangle<int> place);
     std::function<void (int line)> showInMatrix;
+    std::function<void (int osc)> editTable;
+    std::function<void (int osc, const juce::Array<juce::File>&)> importTyped; // asks for the size of an image first
     bool reducedMotion = false;
 
     // --- Dragging a modulator
@@ -80,6 +88,11 @@ private:
     std::unique_ptr<juce::CallOutBox> popup;
     const juce::Component* popupOwner = nullptr;
     std::unique_ptr<juce::TextEditor> field;
+    struct Finished { std::mutex lock; std::vector<std::function<void()>> list; };
+    Finished finished;
+    struct Job { std::thread thread; std::atomic<bool> done { false }; };
+    std::vector<std::unique_ptr<Job>> jobs; // never left behind: the host may unload the plugin
+    std::atomic<bool> stopping { false };
     std::shared_ptr<int> alive = std::make_shared<int>();
 };
 

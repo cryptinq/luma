@@ -139,13 +139,16 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
     : Live (u), osc (o), select (std::move (f)), on (u, P::osc (o, P::OscOn), juce::String::charToString (juce::juce_wchar ('A' + o))),
       smooth (u, P::osc (o, P::OscSmooth), "SMOOTH", "glides between the images of the table instead of stepping"),
       track (u, P::osc (o, P::OscKeyTrack), "KEY", "the pitch follows the keyboard"),
-      table ("", [this] { select(); }), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
-      swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), menu (u, o), wave (u, o), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
+      table ("", [this] { expanded ? showTables() : select(); }, "Which wavetable. A sound or a picture can also be dropped here"), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
+      swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { stepTable (-1); }, "Previous wavetable"), next (">", [this] { stepTable (1); }, "Next wavetable"),
+      edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
       memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
       tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM")
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
                                 (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2 }) addAndMakeVisible (c);
+    setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
+    for (auto* b : { &previous, &next, &edit }) addAndMakeVisible (b);
     memory.prefix = "Phase memory: ";
     const auto add = [&] (int p, const char* c, const char* help = "") { addAndMakeVisible (knobs.add (new Floater (u, P::osc (o, p), c, help))); };
     add (P::OscOctave, "OCT"); add (P::OscSemi, "SEMI"); add (P::OscFine, "FINE"); add (P::OscCoarse, "COARSE", "continuous pitch, the usual target for modulation");
@@ -159,7 +162,7 @@ void OscPanel::setExpanded (bool b)
 {
     expanded = b;
     for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (b || (i >= 12 && i < 15));
-    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &view, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2 }) c->setVisible (b);
+    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &view, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &edit }) c->setVisible (b);
     showTuning();
     resized();
     repaint();
@@ -177,6 +180,90 @@ void OscPanel::tick()
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
+
+// --- Its wavetable
+static juce::Array<juce::File> tablesOnDisk()
+{
+    auto files = state::tableFolder().findChildFiles (juce::File::findFiles, true, state::tableFiles);
+    files.sort();
+    return files;
+}
+void OscPanel::showTables()
+{
+    juce::PopupMenu m;
+    m.addItem ("Basic Shapes", true, tableName == "Basic Shapes", [this] { useBasicShapes(); });
+    // The folders of the disk are those of the menu.
+    const std::function<void (const juce::File&, juce::PopupMenu&)> add = [&] (const juce::File& folder, juce::PopupMenu& to)
+    {
+        for (auto& d : folder.findChildFiles (juce::File::findDirectories, false)) { juce::PopupMenu sub; add (d, sub); if (sub.getNumItems() > 0) to.addSubMenu (d.getFileName(), sub); }
+        auto files = folder.findChildFiles (juce::File::findFiles, false, state::tableFiles);
+        files.sort();
+        for (auto& f : files) to.addItem (f.getFileNameWithoutExtension(), true, f.getFileNameWithoutExtension() == tableName, [this, f] { loadTable ({ f }); });
+    };
+    m.addSeparator();
+    add (state::tableFolder(), m);
+    m.addSeparator();
+    m.addItem ("Load a file...", [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Load a wavetable", state::tableFolder(), state::tableFiles);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) offer ({ c.getResult() }); });
+    });
+    m.addItem ("Open the folder", [] { state::tableFolder().createDirectory(); state::tableFolder().revealToUser(); });
+    m.addItem ("Edit...", [this] { if (ui.editTable) ui.editTable (osc); });
+    ui.showMenu (m, table);
+}
+void OscPanel::useBasicShapes()
+{
+    ++loading;
+    asked = juce::File(); askedIn = Wavetable::basicShapes();
+    ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
+}
+void OscPanel::stepTable (int by)
+{
+    const auto files = tablesOnDisk();
+    int at = 0; // 0: the basic shapes, then the files
+    // From the last one asked for, even when it is still on its way or cannot be read; by its name when
+    // the table has come from elsewhere since.
+    if (askedIn && askedIn == ui.p.patch().tables[size_t (osc)]) at = files.indexOf (asked) + 1;
+    else { const auto now = tableName.replace (" (edited)", ""); for (int i = files.size(); i-- > 0;) if (files[i].getFileNameWithoutExtension() == now) at = i + 1; }
+    at = (at + by + files.size() + 1) % (files.size() + 1);
+    if (at > 0) loadTable ({ files[at - 1] }); else useBasicShapes();
+}
+void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import how)
+{
+    table.setButtonText ("Loading...");
+    asked = files[0]; askedIn = ui.p.patch().tables[size_t (osc)];
+    ui.inBackground ([files, how, id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
+    {
+        auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how);
+        return [r, id, self]
+        {
+            if (self == nullptr || id != self->loading) return;
+            self->tableName = {}; // shows the name again, whatever happened
+            if (r.table) { self->askedIn = r.table; self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
+            self->tick();
+            juce::PopupMenu m; m.addSectionHeader (r.error);
+            self->ui.showMenu (m, self->table);
+        };
+    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) self->tableName = {}; });
+}
+bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
+void OscPanel::filesDropped (const juce::StringArray& names, int, int)
+{
+    juce::Array<juce::File> files;
+    for (auto& n : names) files.add (juce::File (n));
+    offer (files);
+}
+void OscPanel::offer (const juce::Array<juce::File>& files)
+{
+    if (files.size() > 1 || state::plainImages (files[0]) > 0) { loadTable (files); return; }
+    juce::PopupMenu m;
+    m.addSectionHeader ("Import " + files[0].getFileName());
+    for (int i = 0; i < int (table::Import::Count); ++i)
+        if (table::Import (i) == table::Import::Fixed) m.addItem (juce::String (table::name (table::Import (i))) + "...", [this, files] { if (ui.importTyped) ui.importTyped (osc, files); });
+        else m.addItem (table::name (table::Import (i)), [this, i, files] { loadTable (files, table::Import (i)); });
+    ui.showMenu (m, table);
+}
 void OscPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
@@ -195,6 +282,9 @@ void OscPanel::resized()
         view.setBounds (top.removeFromRight (30)); top.removeFromRight (4);
         smooth.setBounds (top.removeFromRight (58)); top.removeFromRight (4);
         track.setBounds (top.removeFromRight (36)); top.removeFromRight (4);
+        edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4);
+        next.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
+        previous.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
     }
     table.setBounds (top);
     r.removeFromTop (6);

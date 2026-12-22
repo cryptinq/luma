@@ -247,7 +247,8 @@ void Processor::endEdit()
     if (! (before == now)) { s.from = std::make_shared<Patch> (std::move (before)); s.to = std::make_shared<Patch> (now); }
     if (s.values.empty() && ! s.from) return;
     undoList.push_back (std::move (s));
-    if (undoList.size() > 500) undoList.erase (undoList.begin());
+    // No limit to the steps. The older ones keep their tables without what is needed to play them.
+    if (undoList.size() > 4) pack (undoList[undoList.size() - 5]);
     redoList.clear();
 }
 
@@ -275,13 +276,31 @@ void Processor::setParam (int index, float norm)
     endEdit();
 }
 
+void Processor::pack (Step& s)
+{
+    for (auto* side : { &s.from, &s.to })
+        if (*side)
+        {
+            auto p = std::make_shared<Patch> (**side);
+            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes()) t = t->packed();
+            *side = std::move (p);
+        }
+}
+
 void Processor::go (const Step& s, bool back)
 {
     const EffectsHeld held (*this);
     if (s.from)
     {
         const juce::ScopedLock l (lock);
+        const auto before = current.tables;
         current = back ? *s.from : *s.to;
+        for (size_t i = 0; i < current.tables.size(); ++i) 
+        {
+            auto& t = current.tables[i];
+            if (t && before[i] && before[i]->sameAs (*t)) t = before[i];
+            else if (t && ! t->playable()) t = Wavetable::unpacked (t, before[i].get());
+        }
         engine.setPatch (current);
         ++changes;
     }

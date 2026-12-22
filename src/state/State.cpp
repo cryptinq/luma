@@ -165,8 +165,9 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             juce::MemoryOutputStream w;
             w.writeInt (int (i));
             w.writeString (juce::String::fromUTF8 (p.tables[i]->name().c_str()));
-            w.writeInt (int (p.tables[i]->source().size()));
-            for (float x : p.tables[i]->source()) w.writeFloat (x);
+            const auto images = p.tables[i]->source();
+            w.writeInt (int (images.size()));
+            for (float x : images) w.writeFloat (x);
             chunk (s, "WAVT", w.getData(), w.getDataSize());
         }
     if (juce::MemoryBlock flac; p.noise && ! computed && encodeSample (*p.noise, flac))

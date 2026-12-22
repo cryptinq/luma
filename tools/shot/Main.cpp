@@ -31,6 +31,7 @@ int main (int argc, char** argv)
     e->setSize (roundToInt (houle::Content::width * scale), roundToInt (houle::Content::height * scale));
     auto& editor = dynamic_cast<houle::Editor&> (*e);
     if (args.has ("--page") && ! editor.content.showPage (args.get ("--page"))) { std::cerr << "unknown page\n"; return 2; }
+    if (args.has ("--table")) editor.content.editTable (args.get ("--table").getIntValue());
     if (args.has ("--mod")) editor.content.showModulator (houle::findSource (args.get ("--mod").toStdString()));
     if (args.has ("--demo")) // a few modulations and a note, to see the displays at work
     {

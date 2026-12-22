@@ -1,4 +1,5 @@
 #include "ui/Ui.h"
+#include "core/Stop.h"
 
 namespace houle
 {
@@ -82,7 +83,33 @@ bool Ui::visible (const juce::Component& c) const
     for (auto* x = &c; x != nullptr && x != &root; x = x->getParentComponent()) if (! x->isVisible()) return false;
     return true;
 }
-void Ui::tick() { for (size_t i = 0; i < live.size(); ++i) live[i]->tick(); }
+void Ui::tick()
+{
+    std::vector<std::function<void()>> now;
+    { const std::lock_guard l (finished.lock); now.swap (finished.list); }
+    for (auto& f : now) if (f) f();
+    std::erase_if (jobs, [] (auto& j) { if (! j->done) return false; j->thread.join(); return true; });
+    for (size_t i = 0; i < live.size(); ++i) live[i]->tick();
+}
+Ui::~Ui()
+{
+    stopping = true;
+    for (auto& j : jobs) j->thread.join();
+}
+void Ui::inBackground (std::function<std::function<void()>()> work, std::function<void()> failed)
+{
+    jobs.push_back (std::make_unique<Job>());
+    auto& job = *jobs.back();
+    const auto run = [this, &job, work = std::move (work), failed]
+    {
+        stopFlag = &stopping;
+        std::function<void()> f;
+        try { f = work(); } catch (...) { f = failed; }
+        { const std::lock_guard l (finished.lock); finished.list.push_back (std::move (f)); }
+        job.done = true;
+    };
+    try { job.thread = std::thread (run); } catch (...) { jobs.pop_back(); failed(); }
+}
 
 void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
 {
