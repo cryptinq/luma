@@ -248,7 +248,7 @@ struct Reader
             for (auto p : split (points, ","))
             {
                 const auto [x, yc] = head (p); const auto [y, c] = head (yc);
-                Shape::Point q {};
+                ShapePoint q {};
                 if (! number (x, q.x) || ! number (y, q.y) || ! number (c, q.curve)) { wrong ("cannot read the point " + std::string (p)); return; }
                 if (! to.points.empty() && q.x < to.points.back().x) wrong ("points out of order");
                 to.points.push_back (q);
@@ -303,11 +303,12 @@ std::shared_ptr<const Wavetable> table (std::string_view name)
         if (t.info.name == name) { if (! t.made) t.made = Wavetable::create (t.info.name, compute (t, nullptr)); return t.made; }
     return {};
 }
+// By content: undoing brings back another object.
 bool isFactory (const std::shared_ptr<const Wavetable>& w)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
-    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made == w; });
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made && (t.made == w || (t.made->name() == w->name() && t.made->source() == w->source())); });
 }
 
 const std::vector<PresetInfo>& presets() { return presetList().infos; }
@@ -316,6 +317,7 @@ static Sound make (const Preset& p, std::vector<std::string>* errors)
     Reader r (errors);
     for (auto& l : p.text) r.read (l);
     r.s.patch.name = p.info.name;
+    r.s.patch.about = { p.info.category, HOULE_NAME, p.info.note, p.info.tags };
     const auto& levels = presetList().levels;
     if (const auto it = levels.find (p.info.name); it != levels.end()) r.s.values[P::MasterVolume] = registry()[P::MasterVolume].toNorm (std::pow (10.0f, it->second / 20));
     else if (errors) errors->push_back (p.info.name + ": its level has not been measured (houle-factory)");

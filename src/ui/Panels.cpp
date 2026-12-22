@@ -1,4 +1,5 @@
 #include "ui/Panels.h"
+#include "state/Factory.h"
 
 namespace houle
 {
@@ -192,6 +193,14 @@ void OscPanel::showTables()
 {
     juce::PopupMenu m;
     m.addItem ("Basic Shapes", true, tableName == "Basic Shapes", [this] { useBasicShapes(); });
+    std::vector<std::pair<std::string, juce::PopupMenu>> ours;
+    for (size_t i = 0; i < factory::tables().size(); ++i)
+    {
+        const auto& t = factory::tables()[i];
+        if (ours.empty() || ours.back().first != t.folder) ours.push_back ({ t.folder, {} });
+        ours.back().second.addItem (t.name, true, tableName == juce::String (t.name), [this, i] { loadOurs (int (i)); });
+    }
+    for (auto& [name, sub] : ours) m.addSubMenu (name, sub);
     // The folders of the disk are those of the menu.
     const std::function<void (const juce::File&, juce::PopupMenu&)> add = [&] (const juce::File& folder, juce::PopupMenu& to)
     {
@@ -215,27 +224,39 @@ void OscPanel::showTables()
 void OscPanel::useBasicShapes()
 {
     ++loading;
-    asked = juce::File(); askedIn = Wavetable::basicShapes();
+    asked = juce::File(); askedOurs = -1; askedIn = Wavetable::basicShapes();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
 }
 void OscPanel::stepTable (int by)
 {
     const auto files = tablesOnDisk();
-    int at = 0; // 0: the basic shapes, then the files
+    const auto& ours = factory::tables();
+    const int first = int (ours.size()) + 1, count = first + files.size();
+    int at = 0; // 0: the basic shapes, then ours, then the files
     // From the last one asked for, even when it is still on its way or cannot be read; by its name when
     // the table has come from elsewhere since.
-    if (askedIn && askedIn == ui.p.patch().tables[size_t (osc)]) at = files.indexOf (asked) + 1;
-    else { const auto now = tableName.replace (" (edited)", ""); for (int i = files.size(); i-- > 0;) if (files[i].getFileNameWithoutExtension() == now) at = i + 1; }
-    at = (at + by + files.size() + 1) % (files.size() + 1);
-    if (at > 0) loadTable ({ files[at - 1] }); else useBasicShapes();
+    if (askedIn && askedIn == ui.p.patch().tables[size_t (osc)]) at = asked != juce::File() ? (files.contains (asked) ? first + files.indexOf (asked) : 0) : askedOurs + 1;
+    else { const auto now = tableName.replace (" (edited)", ""); for (int i = files.size(); i-- > 0;) if (files[i].getFileNameWithoutExtension() == now) at = first + i; for (int i = first - 1; i-- > 0;) if (now == juce::String (ours[size_t (i)].name)) at = i + 1; }
+    at = (at + by + count) % count;
+    if (at >= first) loadTable ({ files[at - first] }); else if (at > 0) loadOurs (at - 1); else useBasicShapes();
+}
+void OscPanel::loadOurs (int i)
+{
+    asked = juce::File(); askedOurs = i;
+    fetch ([i] { state::LoadedTable r; r.table = factory::table (factory::tables()[size_t (i)].name); if (! r.table) r.error = "This wavetable could not be computed"; return r; });
 }
 void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import how)
 {
+    asked = files[0]; askedOurs = -1;
+    fetch ([files, how] { return files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how); });
+}
+void OscPanel::fetch (std::function<state::LoadedTable()> work)
+{
     table.setButtonText ("Loading...");
-    asked = files[0]; askedIn = ui.p.patch().tables[size_t (osc)];
-    ui.inBackground ([files, how, id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
+    askedIn = ui.p.patch().tables[size_t (osc)];
+    ui.inBackground ([work = std::move (work), id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
-        auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how);
+        auto r = work();
         return [r, id, self]
         {
             if (self == nullptr || id != self->loading) return;

@@ -53,26 +53,26 @@ int Preview::add (MidiEvent* e, int count, int room, int n, double rate, double 
     }
     if (clip < 0 || clip >= int (clips().size()) || ! (rate > 0 && bpm > 0)) return count;
     const auto& c = clips()[size_t (clip)];
-    const double each = bpm / (60 * rate), length = n * each; // in quarter notes
-    for (auto& h : held) if (h.key >= 0) { if (h.left < length) end (h, std::min (n - 1, int (h.left / each))); else h.left -= length; }
+    const double each = bpm / (60 * rate), length = n * each, hair = each * 1e-3; // in quarter notes; what falls on the edge is for the next block
+    for (auto& h : held) if (h.key >= 0) { if (h.left < length) end (h, std::min (n - 1, int (h.left / each + 1e-3))); else h.left -= length; }
     for (double from = 0; from < length;)
     {
-        if (next < c.notes.size() && c.notes[next].at < beat + length - from)
+        if (next < c.notes.size() && c.notes[next].at < beat + length - from - hair)
         {
             const auto& x = c.notes[next++];
             const double at = from + std::max (0.0, x.at - beat);
-            const int where = std::min (n - 1, int (at / each));
+            const int where = std::min (n - 1, int (at / each + 1e-3));
             for (auto& h : held)
                 if (h.key < 0)
                 {
                     put (e, count, room, { where, 0x90, uint8_t (x.key), uint8_t (x.velocity) });
                     h = { x.key, at + x.length - length };
-                    if (h.left < 0) end (h, std::min (n - 1, std::max (where, int ((at + x.length) / each)))); // shorter than the block
+                    if (h.left < 0) end (h, std::min (n - 1, std::max (where, int ((at + x.length) / each + 1e-3)))); // shorter than the block
                     break;
                 }
             continue;
         }
-        if (beat + length - from < c.beats) { beat += length - from; break; }
+        if (beat + length - from < c.beats + hair) { beat += length - from; break; }
         from += c.beats - beat; beat = 0; next = 0;
     }
     return count;

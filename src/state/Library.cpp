@@ -57,7 +57,7 @@ bool matches (const Entry& e, const juce::String& search)
 {
     for (auto& w : juce::StringArray::fromTokens (search, " ", "\""))
     {
-        const auto word = w.unquoted().trim();
+        const auto word = w.removeCharacters ("\"").trim();
         if (word.isEmpty()) continue;
         const auto asks = [&] (const char* what) { return word.startsWith (what) && word.length() > int (std::strlen (what)); };
         const auto rest = word.fromFirstOccurrenceOf (":", false, false);

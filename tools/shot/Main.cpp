@@ -1,5 +1,6 @@
-// houle-shot --page osc|fx|matrix|global --fx distortion,delay --mod lfo1 --demo --preset P --scale 1.0 --out a.png
+// houle-shot --page osc|fx|matrix|global|browser --search bass --save --fx distortion,delay --mod lfo1 --demo --preset P --scale 1.0 --out a.png
 #include "Args.h"
+#include "FindPreset.h"
 #include "Sounds.h"
 #include "plugin/Processor.h"
 #include "ui/Editor.h"
@@ -11,11 +12,7 @@ int main (int argc, char** argv)
     ScopedJuceInitialiser_GUI init;
     const Args args (argc, argv);
     houle::Processor p;
-    if (args.has ("--preset"))
-    {
-        MemoryBlock d; args.file ("--preset").loadFileAsData (d);
-        p.setStateInformation (d.getData(), int (d.getSize()));
-    }
+    if (args.has ("--preset") && ! findPreset (args.get ("--preset"), args.file ("--preset"), p)) { std::cerr << "no such preset: " << args.get ("--preset") << "\n"; return 2; }
     if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
     if (args.has ("--fx") && ! addEffects (p, args.get ("--fx"))) { std::cerr << "unknown effect\n"; return 2; }
     for (const auto& [name, setting] : args.list)
@@ -30,7 +27,15 @@ int main (int argc, char** argv)
     std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
     e->setSize (roundToInt (houle::Content::width * scale), roundToInt (houle::Content::height * scale));
     auto& editor = dynamic_cast<houle::Editor&> (*e);
-    if (args.has ("--page") && ! editor.content.showPage (args.get ("--page"))) { std::cerr << "unknown page\n"; return 2; }
+    if (args.get ("--page") == "browser")
+    {
+        editor.content.browse (true);
+        auto& b = editor.content.presets();
+        for (int i = 0; i < 500 && b.busy(); ++i) { Thread::sleep (10); editor.frame(); }
+        if (args.has ("--search")) b.search (args.get ("--search"));
+        if (args.has ("--save")) b.saveForm();
+    }
+    else if (args.has ("--page") && ! editor.content.showPage (args.get ("--page"))) { std::cerr << "unknown page\n"; return 2; }
     if (args.has ("--table")) editor.content.editTable (args.get ("--table").getIntValue());
     if (args.has ("--mod")) editor.content.showModulator (houle::findSource (args.get ("--mod").toStdString()));
     if (args.has ("--demo")) // a few modulations and a note, to see the displays at work

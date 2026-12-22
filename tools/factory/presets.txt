@@ -151,7 +151,7 @@ e3 1ms 350ms 0% 90ms
 noise_level 0%
 vel 45%
 macro Tone : f1.cutoff 30%
-macro Finger : noise.level 16%
+macro Finger : noise.level 20% ; e3.decay 14%
 macro Reed : a.position 45%
 macro Hold : e1.sustain 60%
 
@@ -247,7 +247,7 @@ fx reverb ; mix 14% ; decay 1.8s
 vel 25%
 macro Bright : f1.cutoff 25%
 macro Wide : a.detune 40%
-macro Octave : b.level 35%
+macro Octave : b.level 22%
 macro Echo : fx1.mix 30%
 
 = Gull Cry ; Lead ; sync, screaming, sharp ; Turn the first macro as you hold.
@@ -427,7 +427,7 @@ vel 30%
 macro Drift : b.fine 20% ; a.position 25%
 macro Tape : fx1.drive 45%
 macro Dark : f1.cutoff -30%
-macro Room : fx2.mix 40%
+macro Room : fx2.mix 18%
 
 = Razor Clam ; Lead ; hard, distorted, rave ; Loud without being loud.
 a Exclusive ; position 20% ; level 60% ; unison 3 ; detune 20%
@@ -554,7 +554,7 @@ fx delay ; mix 16% ; feedback 60% ; mode Ping-pong
 fx reverb ; kind Abyss ; decay 8s ; mix 34%
 vel 20%
 macro Crack : a.position -60%
-macro Horn : b.level 30%
+macro Horn : b.level 18%
 macro Open : f1.cutoff 32%
 macro Abyss : fx2.mix 40%
 
@@ -710,7 +710,7 @@ fx reverb ; mix 16% ; decay 1.5s
 vel 50%
 macro Damp : f1.var -35%
 macro Ring : f1.resonance 14%
-macro Body : a.level 30%
+macro Body : a.level 20%
 macro Room : fx1.mix 40%
 
 = Marimba Deck ; Pluck ; wood, mallet, round ; Wood under soft mallets.
@@ -780,7 +780,7 @@ l1 5 Hz ; sync off
 fx reverb ; mix 16% ; decay 1.5s
 vel 50%
 macro Pick : e3.decay 12% ; f1.cutoff 15%
-macro Comb : b.level 35%
+macro Comb : b.level 22%
 macro Length : e1.decay 14%
 macro Room : fx1.mix 40%
 
@@ -908,11 +908,11 @@ e1 2ms 1s 100% 40ms
 e2 0.5ms 30ms 0% 20ms
 noise White ; level 0%
 > env2 noise.level 20%
-> mod_wheel fx2.rate 45%
-> velocity fx1.drive 12%
 fx distortion ; shape Tube ; drive 24%
 fx chorus ; mix 45% ; rate 0.8 Hz ; depth 50%
 fx reverb ; mix 12% ; decay 1.4s
+> mod_wheel fx2.rate 45%
+> velocity fx1.drive 12%
 vel 15%
 macro Bars : a.position 40%
 macro Fifth : b.level 30%
@@ -966,7 +966,7 @@ e3 1ms 40ms 0% 40ms
 fx reverb ; kind Plate ; mix 18% ; decay 1.7s
 vel 55%
 macro Felt : f1.cutoff -18%
-macro Hammer : noise.level 14%
+macro Hammer : noise.level 18% ; e2.decay 14%
 macro Bright : f1.cutoff 26% ; a.position 25%
 macro Room : fx1.mix 40%
 
@@ -977,6 +977,7 @@ l1 5.2 Hz ; sync off
 e1 1ms 2.8s 0% 700ms
 e2 0.5ms 120ms 0% 100ms
 > lfo1 amp ~22% * mod_wheel
+> lfo1 amp ~12%
 > env2 a.position 20%
 > velocity b.level 16%
 fx chorus ; mix 14%
@@ -998,7 +999,7 @@ fx eq ; high_kind Shelf ; high_frequency 6 kHz ; high_gain 3 dB
 fx reverb ; mix 16% ; decay 1.6s ; kind Hall
 vel 15%
 macro Quill : a.position -45%
-macro Four Feet : b.level 35%
+macro Four Feet : b.level 20%
 macro Thin : f1.cutoff 28%
 macro Room : fx2.mix 40%
 
@@ -1045,14 +1046,14 @@ e2 0.5ms 45ms 0% 30ms
 e3 0.5ms 8ms 0% 8ms
 noise White ; level 0% ; route No Filter
 > env2 a.coarse 32%
-> env3 noise.level 30%
+> env3 noise.level 48%
 > velocity e1.decay 4%
 > mod_wheel e1.decay 12%
 fx distortion ; shape Soft ; drive 20%
 vel 40%
 macro Length : e1.decay 14%
 macro Punch : e2.decay 9%
-macro Click : noise.level 20%
+macro Click : e3.decay 30%
 macro Dirt : fx1.drive 50%
 
 = Rope Snare ; Percussion ; snare, drum, noise ; Skin below, rope above.
@@ -1083,7 +1084,7 @@ e1 0.5ms 70ms 0% 40ms
 > random1 f1.cutoff ~3%
 vel 50%
 macro Open : e1.decay 20%
-macro Metal : a.level 35%
+macro Metal : a.level 18%
 macro Tone : f1.cutoff -14%
 macro Ring : f1.resonance 40%
 
@@ -1222,7 +1223,7 @@ fx delay ; mix 18% ; feedback 55%
 fx reverb ; kind Abyss ; mix 38% ; decay 9s
 vel 25%
 macro Song : a.position 40%
-macro Call : b.level 40%
+macro Call : b.level 24%
 macro Surface : f1.cutoff 32%
 macro Slow : porta_time 20%
 
@@ -1244,7 +1245,7 @@ fx reverb ; kind Vintage ; mix 20%
 vel 25%
 macro Tuning : f1.cutoff 30%
 macro Static : noise.level 35%
-macro Speech : b.level 35%
+macro Speech : b.level 16%
 macro Crush : fx1.drive 45%
 
 = Kelp Forest ; Texture ; organic, slow, green ; Many slow leaves.
@@ -1349,7 +1350,7 @@ e1 1ms 1s 100% 60ms
 fx delay ; mix 20% ; division_left 1/8d ; division_right 1/8
 macro Open : f1.cutoff 28%
 macro Bite : f1.resonance 35%
-macro Shape : a.position 40%
+macro Shape : a.position -60%
 macro Echo : fx1.mix 35%
 
 = Morse Coast ; Sequence ; pattern, melodic, chip ; Three dots, three lines, three dots.

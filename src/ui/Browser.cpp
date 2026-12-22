@@ -92,6 +92,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
     field.onReturnKey = [this] { if (count() > 0) load (entry (0).id); };
     prepare (name, "Name", "Name"); prepare (kind, "Category", "Category: Bass, Lead, Pad..."); prepare (tags, "Tags", "Tags, separated by commas");
     prepare (author, "Author", "Author"); prepare (folder, "Folder", "Folder"); prepare (notes, "Notes", "Notes");
+    for (auto* t : { &field, &name, &kind, &tags, &author, &folder }) t->setJustification (Justification::centredLeft);
     notes.setMultiLine (true); notes.setReturnKeyStartsNewLine (true); notes.setSelectAllWhenFocused (false);
     for (auto* t : { &name, &folder }) t->onTextChange = [this] { saveIt.setButtonText ("SAVE"); };
 
@@ -142,6 +143,8 @@ void Browser::rescan()
             --self->working;
             self->all = std::move (*found);
             self->scanned = true;
+            self->version = -1;
+            self->tick();
             self->filter();
         };
     }, done);
@@ -444,7 +447,7 @@ void Browser::arrange()
         for (auto& t : ui.p.patch().about.tags)
         {
             const auto n = text (t);
-            addAndMakeVisible (tagButtons.add (new Push (n, [this, n] { search ("tag:" + (n.containsChar (' ') ? n.upToFirstOccurrenceOf (" ", false, false) : n)); }, "Shows the presets with this tag")));
+            addAndMakeVisible (tagButtons.add (new Push (n, [this, n] { search ("tag:" + (n.containsChar (' ') ? n.quoted() : n)); }, "Shows the presets with this tag")));
         }
     resized();
     repaint();
@@ -490,6 +493,7 @@ void Browser::resized()
     if (saving)
     {
         for (auto* t : { &name, &kind, &tags, &author, &folder }) { t->setBounds (right.removeFromTop (25)); right.removeFromTop (5); }
+        right.removeFromBottom (6);
         auto last = right.removeFromBottom (26);
         embed.setBounds (last.removeFromLeft (150)); last.removeFromLeft (4);
         saveIt.setBounds (last.removeFromLeft (80)); last.removeFromLeft (4); cancel.setBounds (last);

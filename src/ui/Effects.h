@@ -50,7 +50,8 @@ private:
     void addMenu();
     std::array<std::pair<int, int>, kFxSlots> built {}; // slot and type of each panel
     int count = -1;
-    Push add;
+    void rackMenu();
+    Push add, rack;
     std::unique_ptr<List> list;
     juce::Component stack;
     juce::Viewport listView, view;

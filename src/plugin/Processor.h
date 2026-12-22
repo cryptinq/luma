@@ -74,6 +74,7 @@ public:
     void load (const Sound&);                              // comes from the user: one step of undo
     void loadPreset (Sound);                               // the same, but locked modules and the quality settings stay
     std::array<std::atomic<bool>, module::NumLocks> locks {};
+    void setLock (int which, bool on) { locks[size_t (which)] = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } // the project has changed
     module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
     // Changes made between the two are one step of undo. Calls may be nested. A step holds only what

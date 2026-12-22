@@ -63,6 +63,9 @@ Content::Content (Processor& p) : ui (p, *this)
     ui.importTyped = [this] (int osc, const juce::Array<juce::File>& f) { editTable (osc); tableEditor->importTyped (f); };
     tableEditor = std::make_unique<TableEditor> (ui, [this] { editTable (-1); });
     addChildComponent (*tableEditor);
+    browser = std::make_unique<Browser> (ui, [this] { browse (false); });
+    bar = std::make_unique<PresetBar> (ui, *browser, [this] { browse (! browser->isVisible()); });
+    addChildComponent (*browser); addAndMakeVisible (*bar);
     showPage ("OSC");
     setSize (width, height);
 }
@@ -74,16 +77,31 @@ bool Content::showPage (const juce::String& name)
     for (int i = 0; i < pages.size(); ++i) if (name.equalsIgnoreCase (pageNames[i])) which = i;
     if (which < 0) return false;
     if (tableEditor->isVisible()) editTable (-1);
-    for (int i = 0; i < pages.size(); ++i) { pages[i]->setVisible (i == which); tabs[i]->selected = i == which; tabs[i]->repaint(); }
+    browser->setVisible (false);
+    page = which;
+    showTabs();
     return true;
+}
+void Content::showTabs()
+{
+    const bool over = tableEditor->isVisible() || browser->isVisible();
+    for (int i = 0; i < pages.size(); ++i) { pages[i]->setVisible (i == page && ! over); tabs[i]->selected = i == page && ! browser->isVisible(); tabs[i]->repaint(); }
 }
 void Content::editTable (int osc)
 {
+    browser->setVisible (false);
     // What is under it neither shows nor costs anything.
     tableEditor->setVisible (osc >= 0);
     for (juce::Component* c : { (juce::Component*) macros.get(), (juce::Component*) mods.get() }) c->setVisible (osc < 0);
-    for (int i = 0; i < pages.size(); ++i) pages[i]->setVisible (osc < 0 && tabs[i]->selected);
+    showTabs();
     if (osc >= 0) { tableEditor->open (osc); if (tableEditor->isShowing()) tableEditor->grabKeyboardFocus(); }
+}
+void Content::browse (bool on)
+{
+    if (tableEditor->isVisible()) editTable (-1);
+    browser->setVisible (on);
+    showTabs();
+    if (on) { browser->open(); if (browser->isShowing()) browser->grabKeyboardFocus(); }
 }
 bool Content::keyPressed (const juce::KeyPress& k)
 {
@@ -110,6 +128,8 @@ void Content::resized()
     volume->setBounds (1128, 0, 64, 48);
     for (auto* p : pages) p->setBounds (8, 56, width - 16, 416);
     tableEditor->setBounds (8, 56, width - 16, 636);
+    browser->setBounds (8, 56, width - 16, 416);
+    bar->setBounds (432, 11, 348, 26);
     macros->setBounds (8, 480, 248, 212);
     mods->setBounds (264, 480, width - 272, 212);
     voices->setBounds (8, 698, width - 16, 58);

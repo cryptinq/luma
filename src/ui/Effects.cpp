@@ -1,4 +1,5 @@
 #include "ui/Effects.h"
+#include "state/ModuleFile.h"
 #include "core/Fft.h"
 #include "ui/Curves.h"
 
@@ -466,13 +467,26 @@ bool FxPage::Row::keyPressed (const juce::KeyPress& k)
 }
 
 // --- The page
-FxPage::FxPage (Ui& u) : Live (u), add ("+ ADD", [this] { addMenu(); }, "Adds an effect at the end of the rack"), list (std::make_unique<List>())
+FxPage::FxPage (Ui& u) : Live (u), add ("+ ADD", [this] { addMenu(); }, "Adds an effect at the end of the rack"), rack ("...", [this] { rackMenu(); }, "Presets of the whole rack, lock"), list (std::make_unique<List>())
 {
+    rack.setTitle ("Rack menu"); addAndMakeVisible (rack);
     addAndMakeVisible (add); addAndMakeVisible (listView); addAndMakeVisible (view);
     listView.setViewedComponent (list.get(), false); listView.setScrollBarsShown (true, false); listView.setScrollBarThickness (8);
     view.setViewedComponent (&stack, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (10);
 }
 FxPage::~FxPage() { panels.clear(); list->rows.clear(); }
+void FxPage::rackMenu()
+{
+    juce::PopupMenu m;
+    addPresets (ui, m, state::rackFolder(), rack, [this] (juce::File f)
+    {
+        juce::StringArray missing;
+        if (const auto r = state::loadRack (f, ui.p, 0, missing); r.failed()) tell (ui, r.getErrorMessage(), rack);
+    }, [this] (juce::File f) { return state::saveRack (f, ui.p.sound(), 0); });
+    m.addSeparator();
+    addLock (ui, m, module::Effects);
+    ui.showMenu (m, rack);
+}
 void FxPage::addMenu()
 {
     juce::PopupMenu m;
@@ -533,7 +547,7 @@ void FxPage::resized()
 {
     auto r = getLocalBounds();
     auto left = r.removeFromLeft (210).reduced (6);
-    add.setBounds (left.getRight() - 60, left.getY(), 60, 22);
+    add.setBounds (left.getRight() - 60, left.getY(), 60, 22); rack.setBounds (add.getX() - 30, left.getY(), 26, 22);
     left.removeFromTop (28);
     listView.setBounds (left);
     const int rows = std::max (0, count);

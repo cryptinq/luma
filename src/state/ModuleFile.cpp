@@ -80,7 +80,8 @@ juce::Result loadRack (const juce::File& f, Processor& p, int rack, juce::String
     p.beginEdit();
     {
         const EffectsHeld held (p);
-        for (int slot : p.patch().fx.racks[size_t (rack)]) module::removeEffect (p, slot);
+        const auto old = p.patch().fx.racks[size_t (rack)];
+        for (int slot : old) module::removeEffect (p, slot);
         for (int slot : s.patch.fx.racks[0])
         {
             auto c = module::copy (s, module::Fx1 + slot);

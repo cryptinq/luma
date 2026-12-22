@@ -14,7 +14,8 @@ use nova_plugins::instance::Gesture;
 use nova_plugins::rack::{Change, Rack};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 type Res<T> = Result<T, String>;
@@ -45,7 +46,7 @@ fn song(e: &Entry, bpm: f64, notes: &[(f64, f64, u8, u8)]) -> Song {
     p.tempo.bpm = bpm;
     let track = edit::add_track(&mut p, TrackKind::Midi, None);
     let device = edit::insert_device(&mut p, track, 0, DeviceKind::Plugin(Box::new(Plugin::new(e.id.clone(), e.instrument)))).unwrap();
-    let c = edit::add_midi_clip(&mut p, track, TickRange { start: Ticks::ZERO, len: q(64.0) }).unwrap();
+    let c = edit::add_midi_clip(&mut p, track, TickRange { start: Ticks::ZERO, len: q(notes.iter().map(|n| n.0 + n.1).fold(64.0, f64::max)) }).unwrap();
     edit::edit_midi(&mut p, c, |m| m.put(notes.iter().map(|&(s, l, k, v)| Note::new(k, q(s), q(l), v))));
     Song { project: p, track, device }
 }
@@ -440,6 +441,76 @@ fn n9(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"alone":{alone},"together":{together}}}"#))
 }
 
+/// The name of the sound, as it is written in the state that Nova saves.
+fn sound_name(r: &Rack, s: &Song) -> Option<String> {
+    let mut p = r.stamp(&s.project);
+    let state = edit::device_mut(&mut p, s.device)?.plugin_mut()?.now.state.clone()?;
+    let text = String::from_utf8_lossy(&state.0[..state.0.len().min(4000)]).into_owned();
+    let rest = &text[text.find("\"name\"")? + 6..];
+    rest.split('"').nth(1).map(str::to_string)
+}
+
+/// Ten minutes of playback on the clock, while the mouse clicks on the arrow that brings the next preset.
+fn n10(folder: &Path, work: &Path) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    const RATE: usize = 48_000;
+    const SECONDS: usize = 600;
+    let mut notes = vec![];
+    for i in 0..SECONDS {
+        let t = i as f64 * 2.0;
+        let root = [45, 41, 48, 43][i / 4 % 4];
+        notes.push((t, 0.9, root, 100));
+        notes.push((t + 1.0, 0.9, root + 12, 80));
+        if i % 4 == 0 {
+            notes.extend([15, 19, 22].map(|k| (t, 7.5, root + k, 70)));
+        }
+    }
+    let s = song(&e, 120.0, &notes);
+    let mut r = load(&s, &cat, RATE as u32, false)?;
+    r.get_mut(s.device).ok_or("no instance")?.open_editor(1.0, None)?;
+    poll_for(&mut r, Duration::from_millis(500));
+    let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+    let lib = Library { rate: RATE as u32, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
+    let mut player = Renderer::new(PlanUpdate::fresh(RenderPlan::compile_with(&s.project, RATE as u32, &lib, RenderOptions::default())));
+    player.play(Ticks::ZERO);
+    let played = Arc::new(AtomicUsize::new(0));
+    let count = played.clone();
+    let audio = std::thread::spawn(move || {
+        let mut pcm: Vec<f32> = Vec::with_capacity(2 * RATE * SECONDS + 4096);
+        let (mut late, start) = (0, Instant::now());
+        while pcm.len() < 2 * RATE * SECONDS {
+            let mut buf = [0.0f32; 1024];
+            player.process(&mut buf, 2);
+            pcm.extend_from_slice(&buf);
+            count.store(pcm.len() / 2, Ordering::Relaxed);
+            let due = Duration::from_secs_f64(pcm.len() as f64 / 2.0 / RATE as f64);
+            match due.checked_sub(start.elapsed()) {
+                Some(d) => std::thread::sleep(d),
+                None => late += 1,
+            }
+        }
+        (pcm, late)
+    });
+    let (mut clicks, mut names, mut kb) = (vec![], std::collections::BTreeSet::new(), vec![]);
+    while !audio.is_finished() {
+        // Off the beat, each time at another place.
+        poll_for(&mut r, Duration::from_millis(1500 + clicks.len() as u64 * 37 % 400));
+        if audio.is_finished() {
+            break;
+        }
+        clicks.push(played.load(Ordering::Relaxed));
+        beside(&mut r, "xdotool", &["mousemove", "--window", &w, "721", "24", "click", "1"])?;
+        poll_for(&mut r, Duration::from_millis(250));
+        names.insert(sound_name(&r, &s).unwrap_or_default());
+        kb.push(memory() - played.load(Ordering::Relaxed) as f64 * 8.0 / 1024.0); // without the recording itself
+    }
+    let (pcm, late) = audio.join().map_err(|_| "the audio thread stopped")?;
+    let faulty = r.get(s.device).unwrap().faulty();
+    r.close_editors();
+    write(work.join("n10.f32"), &pcm)?;
+    Ok(format!(r#"{{"late":{late},"faulty":{faulty},"clicks":{clicks:?},"sounds":{},"kb":{kb:?}}}"#, names.len()))
+}
+
 fn main() -> std::process::ExitCode {
     if let Some(c) = nova_plugins::catalog::run_probe() {
         return c; // the scan starts this program again to examine a plug-in
@@ -457,6 +528,7 @@ fn main() -> std::process::ExitCode {
         "N7" => n7(folder, work),
         "N8" => n8(folder, work),
         "N9" => n9(folder, work),
+        "N10" => n10(folder, work),
         _ => Err("unknown scenario".into()),
     };
     match out {

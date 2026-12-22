@@ -1,4 +1,5 @@
 #include "ui/Ui.h"
+#include "state/ModuleFile.h"
 #include "core/Stop.h"
 
 namespace houle
@@ -90,6 +91,7 @@ void Ui::tick()
     for (auto& f : now) if (f) f();
     std::erase_if (jobs, [] (auto& j) { if (! j->done) return false; j->thread.join(); return true; });
     for (size_t i = 0; i < live.size(); ++i) live[i]->tick();
+    if (const auto l = p.locked(); l != locks) { locks = l; root.repaint(); }
 }
 Ui::~Ui()
 {
@@ -173,6 +175,41 @@ juce::Colour sourceColour (int s)
     return juce::Colour (0xffdcd3a2);
 }
 
+void addLock (Ui& ui, juce::PopupMenu& m, int lock)
+{
+    const bool on = ui.p.locks[size_t (lock)];
+    m.addItem ("Lock " + juce::String (lock == module::Effects ? "all the effects" : module::lockName (lock)) + " when presets change", true, on, [&ui, lock, on] { ui.p.setLock (lock, ! on); });
+}
+void tell (Ui& ui, const juce::String& message, juce::Component& at)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader (message);
+    ui.showMenu (m, at);
+}
+void addPresets (Ui& ui, juce::PopupMenu& m, const juce::File& folder, juce::Component& at, std::function<void (juce::File)> load, std::function<juce::Result (juce::File)> save)
+{
+    juce::PopupMenu list;
+    for (auto& f : state::filesOf (folder)) list.addItem (f.getFileNameWithoutExtension(), [load, f] { load (f); });
+    m.addSubMenu ("Load preset", list, list.getNumItems() > 0);
+    m.addItem ("Save preset...", [&ui, folder, save, c = juce::Component::SafePointer<juce::Component> (&at)]
+    {
+        ui.question = std::make_unique<juce::AlertWindow> ("Save this part of the sound", "It will be in the menu of every part of the same kind.", juce::MessageBoxIconType::NoIcon, &ui.root);
+        auto& w = *ui.question;
+        w.addTextEditor ("name", "", "Name");
+        w.addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w.addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w.enterModalState (true, juce::ModalCallbackFunction::create ([&ui, folder, save, c, alive = std::weak_ptr<int> (ui.alive)] (int answer)
+        {
+            if (alive.expired()) return;
+            const auto n = juce::File::createLegalFileName (ui.question->getTextEditorContents ("name").trim()).trimCharactersAtEnd (". ");
+            ui.question->setVisible (false);
+            if (answer == 0 || n.isEmpty() || c == nullptr) return;
+            const auto f = folder.getChildFile (n + "." HOULE_PRESET_EXTENSION);
+            if (f.exists()) { tell (ui, "\"" + n + "\" is already there: choose another name", *c); return; }
+            if (const auto r = save (f); r.failed()) tell (ui, r.getErrorMessage(), *c);
+        }), false);
+    });
+}
 void parameterMenu (Ui& ui, int param, juce::Component& at)
 {
     juce::PopupMenu m;
@@ -207,6 +244,7 @@ void parameterMenu (Ui& ui, int param, juce::Component& at)
         m.addSubMenu ("Modulate with", add);
     }
     m.addSeparator();
+    if (const int l = module::lockOf (param); l >= 0) addLock (ui, m, l);
     const int cc = ui.p.controllerOf (param);
     if (ui.p.learning() == param) m.addItem ("Cancel MIDI learn", [&ui] { ui.p.learn (-1); });
     else m.addItem (cc >= 0 ? "MIDI learn (now CC " + juce::String (cc) + ")" : juce::String ("MIDI learn"), [&ui, param] { ui.p.learn (param); });

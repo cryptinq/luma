@@ -193,6 +193,25 @@ class Nova:
         gap, ratio = db(np.abs(a - b).max()), r["together"] / max(r["alone"], 1e-3)
         return gap <= -80 and .5 <= ratio <= 1.25, f"{gap:.1f} dB from the sum of the eight alone, {ratio:.2f} times their CPU", "<= -80 dB, 0.5 to 1.25"
 
+    def N10(self):
+        r = self.play("N10", 1200)
+        x = stereo(self.work / "n10.f32")
+        (self.work / "n10.f32").unlink()
+        # A click stands out in the fourth difference: around each change, against what was heard before and after it.
+        d = np.abs(np.diff(x, 4, axis=0)).max(1)
+        worst = -300
+        for at in r["clicks"]:
+            if at + 3 * 48000 > len(d) or at < 48000:
+                continue
+            here = d[at:at + 14400].max()
+            around = max(d[max(0, at - 86400):at].max(), d[at + 14400:at + 96000].max())
+            worst = max(worst, 20 * np.log10(max(here, 1e-9) / max(around, 1e-3)))
+        kb = np.array(r["kb"])
+        third = len(kb) // 3
+        grown = (np.median(kb[-third // 2:]) - np.median(kb[third:third + third // 2])) / 1024
+        ok = worst <= 6 and grown <= 8 and not r["faulty"] and r["sounds"] >= 80 and len(r["clicks"]) >= 250
+        return ok, f"{len(r['clicks'])} changes, {r['sounds']} sounds, clicks {worst:.1f} dB above what is around, {grown:+.1f} MB, {r['late']} late blocks", "<= 6 dB, <= +8 MB, >= 80 sounds"
+
 
 def write_midi(path, notes, ppq=960):
     ev = sorted([(round(s * ppq), 1, bytes([0x90, k, v])) for s, l, k, v in notes] + [(round((s + l) * ppq), 0, bytes([0x80, k, 64])) for s, l, k, v in notes])

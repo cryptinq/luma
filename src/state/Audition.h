@@ -2,6 +2,8 @@
 #include "plugin/Processor.h"
 #include "core/Stop.h"
 #include <cmath>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 // A sound played to nobody: two single notes, a chord, then what remains of them. It tells the level of
@@ -41,7 +43,7 @@ inline Heard play (const Sound& sound, const Way& way = {}, double wait = 0)
         MidiEvent ev[8]; int n = 0;
         if (b == 0 && way.wheel > 0) ev[n++] = { 0, 0xB0, 1, uint8_t (way.wheel * 127) };
         for (auto& x : notes) if (std::fabs (t - x.off) < 1e-6) ev[n++] = { 0, 0x80, uint8_t (x.key), 64 };
-        for (auto& x : notes) if (std::fabs (t - x.on) < 1e-6) { ev[n++] = { 0, 0x90, uint8_t (x.key), uint8_t (std::max (1.0f, float (x.velocity) * way.velocity)) }; if (t > 0) { h.quietest = std::min (h.quietest, part); } part = 0; }
+        for (auto& x : notes) if (std::fabs (t - x.on) < 1e-6) { ev[n++] = { 0, 0x90, uint8_t (x.key), uint8_t (std::max (1.0f, float (x.velocity) * way.velocity)) }; if (t > 0 && part >= 0) h.quietest = std::min (h.quietest, part); part = -1; }
         Transport at; at.playing = true; at.bpm = 120; at.ppq = t * 2; at.seconds = t;
         e.process (l.data(), r.data(), block, ev, n, at);
         double loud = 0;
@@ -81,5 +83,37 @@ inline bool setLevel (Sound& s)
     const auto& info = registry()[P::MasterVolume];
     v = info.toNorm (float (std::pow (10, std::clamp (std::round ((dB (info.toReal (v)) - 6 - dB (h.peak)) * 10) / 10, -24.0, 2.9) / 20)));
     return true;
+}
+// What is wrong with a preset of the factory (SPEC 9), in words; nothing when all is well. `detail` tells the measures.
+inline std::vector<std::string> faults (const Sound& s, std::string& detail)
+{
+    char text[200];
+    std::vector<std::string> bad;
+    const auto say = [&] (std::string& to, const char* format, auto... x) { std::snprintf (text, sizeof (text), format, x...); to += text; };
+    const auto add = [&] (const char* format, auto... x) { std::snprintf (text, sizeof (text), format, x...); bad.push_back (text); };
+    const auto h = play (s, {}, 30);
+    if (! h.finite) { add ("not finite"); return bad; }
+    if (const double p = dB (h.peak); p < -12 || p > -3) add ("peak %.1f", p);
+    if (dB (h.quietest) < -45) add ("a note is silent %.1f", dB (h.quietest));
+    if (dB (h.offset) > -54) add ("offset %.1f", dB (h.offset));
+    if (dB (h.tail) > -70) add ("tail %.1f", dB (h.tail));
+    const auto wheel = play (s, { -1, 1, 1 }), soft = play (s, { -1, 0, 0.4f });
+    say (detail, "rms %.1f, wheel %.1f, velocity %.1f", dB (h.rms), distance (h, wheel), distance (h, soft));
+    if (distance (h, wheel) < -30 && distance (h, soft) < -30) add ("neither wheel nor velocity");
+    if (dB (wheel.peak) > 0) add ("wheel: peak %.1f", dB (wheel.peak));
+    int macros = 0;
+    for (int m = 0; m < kNumMacros; ++m)
+    {
+        const auto& name = s.patch.macroNames[size_t (m)];
+        if (name.empty()) continue;
+        const auto x = play (s, { m, 0, 1 });
+        const double d = distance (h, x);
+        say (detail, "  %s %.1f/%.1f", name.c_str(), d, dB (x.peak));
+        if (d < -30) add ("%s does nothing", name.c_str()); else ++macros;
+        if (! x.finite || dB (x.peak) > 0) add ("%s: peak %.1f", name.c_str(), dB (x.peak));
+        if (dB (x.rms) < -60) add ("%s: silent", name.c_str());
+    }
+    if (macros < 4) add ("%d useful macros", macros);
+    return bad;
 }
 }
