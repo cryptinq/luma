@@ -82,8 +82,9 @@ TEST_CASE ("Mixer: sends, direct, and buses that feed each other", "[quick]")
     // Inside out: what is sent to an inverted bus takes away as much as it was sent.
     // Amounts: 40 % to the main mix, 70 % past the effects.
     CHECK (apart (with ([&] (Engine& e, Patch& p) { invert (e, p, 0, 0); put (e, P::strip (0, P::StripAmount), 0.4f); put (e, P::strip (0, P::StripDirect), 0.7f); }), sum (nothing, dry, 0.49f - 0.16f)) < -100);
-    // The first filter silenced in series: nothing goes on to the second one.
-    CHECK (apart (with ([] (Engine& e, Patch&) { put (e, P::filter (0, P::FltOn), 1); put (e, P::filter (1, P::FltOn), 1); put (e, P::FilterSeries, 1); put (e, P::strip (P::numSources, P::StripMute), 1); }), nothing) < -200);
+    // The first filter silenced in series: nothing goes on to the second one, which gives what it gives without any source.
+    const auto series = [] (float level) { return [level] (Engine& e, Patch&) { put (e, P::osc (0, P::OscLevel), level); put (e, P::filter (0, P::FltOn), 1); put (e, P::filter (1, P::FltOn), 1); put (e, P::FilterSeries, 1); put (e, P::strip (P::numSources, P::StripMute), 1); }; };
+    CHECK (apart (with (series (0.5f)), with (series (0))) < -200);
     const auto sent = with ([&] (Engine& e, Patch& p) { invert (e, p, 1, 0); put (e, P::strip (0, P::StripBus1), 1); });
     CHECK (apart (sent, nothing) < -100);
     // One bus into the other, both ways; and both at once does not go round.

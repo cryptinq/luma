@@ -567,3 +567,30 @@ TEST_CASE ("Effects on the audio thread", "[quick]")
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");
 }
+
+TEST_CASE ("Modulated effects that feed themselves die out", "[quick]")
+{
+    // Found by the fuzz test: at most, the two delays of the chorus added up to more than was sent back.
+    std::mt19937 dice (1); std::uniform_real_distribution<float> any (-0.5f, 0.5f);
+    std::vector<float> x (48000 * 20); for (size_t i = 0; i < 9600; ++i) x[i] = any (dice);
+    for (int type : { int (FxKind::Flanger), int (FxKind::Phaser), int (FxKind::Chorus) })
+        for (float feedback : { -1.0f, 1.0f })
+            for (float depth : { 0.0f, 1.0f })
+            {
+                CAPTURE (type, feedback, depth);
+                const auto& info = fxTypes()[size_t (type)].params;
+                Values v;
+                for (size_t i = 0; i < info.size(); ++i)
+                {
+                    if (info[i].id == "feedback") v.push_back ({ int (i), feedback });
+                    if (info[i].id == "depth") v.push_back ({ int (i), depth });
+                    if (info[i].id == "delay1" || info[i].id == "delay2") v.push_back ({ int (i), 0.0005f });
+                    if (info[i].id == "filter") v.push_back ({ int (i), 20000 });
+                }
+                REQUIRE (v.size() >= 2);
+                const auto y = through (type, v, x, x);
+                float top = 0, end = 0;
+                for (size_t i = 0; i < y.l.size(); ++i) { const float a = std::max (std::fabs (y.l[i]), std::fabs (y.r[i])); top = std::max (top, a); if (i > 48000 * 19) end = std::max (end, a); }
+                CHECK (top < 20); CHECK (end < 1e-4f);
+            }
+}

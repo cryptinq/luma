@@ -89,7 +89,7 @@ class ChorusFx final : public Effect
     {
         lfo.design (p[ChorusSync] > 0.5f, p[ChorusRate], int (p[ChorusDivision]), n, fs, c);
         first.to (p[ChorusDelay1] * float (fs), n, fresh); second.to (p[ChorusDelay2] * float (fs), n, fresh);
-        depth.to (p[ChorusDepth] * float (fs) * 0.012f, n, fresh); feedback.to (p[ChorusFeedback] * 0.95f, n, fresh);
+        depth.to (p[ChorusDepth] * float (fs) * 0.012f, n, fresh); feedback.to (p[ChorusFeedback] * 0.95f * 0.7071f, n, fresh); // the two delays of a side may agree
         cut.to (OnePole::coef (p[ChorusFilter], fs), n, fresh);
     }
     void render (float* l, float* r, int n) noexcept override

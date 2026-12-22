@@ -12,9 +12,10 @@ TEST_CASE ("fuzz")
     const char* given = std::getenv ("HOULE_SEED");
     double played = 0, loudest = 0;
     int wrong = 0, left = 0;
-    for (unsigned round = 0; round < 30; ++round) // 20 seconds each
+    const unsigned only = given ? unsigned (std::atoi (given)) - 1000 : 0; // the same round, alone
+    for (unsigned round = only; round < 30 + only; ++round) // 20 seconds each
     {
-        const unsigned seed = given ? unsigned (std::atoi (given)) : 1000 + round;
+        const unsigned seed = 1000 + round;
         CAPTURE (seed);
         std::mt19937 g (seed);
         const auto pick = [&] (int n) { return int (g() % unsigned (n)); };
@@ -101,7 +102,7 @@ TEST_CASE ("fuzz")
         double top = 1;
         double waited = 0;
         for (; waited < 60 && (waited < 8 || top > 1e-6); waited += most / rate) { juce::MidiBuffer m; if (waited > 0) off.clear(); top = block (off, most); }
-        if (top > 1e-6) { ++left; WARN ("still " << top << " after " << waited << " s, seed " << seed); }
+        if (top > 1e-6) { ++left; WARN ("still " << top << " after " << waited << " s, " << p.engine.activeVoices() << " voices, seed " << seed); if (std::getenv ("HOULE_DUMP")) { juce::MemoryBlock b; p.getStateInformation (b); juce::File::getCurrentWorkingDirectory().getChildFile ("out/fuzz.state").replaceWithData (b.getData(), b.getSize()); } }
         if (given) break;
     }
     CAPTURE (loudest);

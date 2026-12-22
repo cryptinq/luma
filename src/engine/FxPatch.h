@@ -22,7 +22,7 @@ struct FxPatch
         bool operator== (const Slot&) const = default;
         static Shape line() { Shape s; s.points = { { 0, 0, 0 }, { 1, 1, 0 } }; return s; }
     };
-    std::array<Slot, kFxSlots> slots;
+    std::vector<Slot> slots { size_t (kFxSlots) }; // always that many, but in a step of undo that waits
     std::array<std::vector<int>, kRacks> racks;  // slots, in the order of the sound
     bool operator== (const FxPatch&) const = default;
 };
