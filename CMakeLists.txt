@@ -51,6 +51,14 @@ if(NOT MSVC)
     target_compile_options(houle_core PRIVATE -O3 -fno-math-errno -fno-trapping-math)
 endif()
 
+if(MSVC)
+    set_source_files_properties(src/core/KernelsAvx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+elseif(APPLE)
+    set_source_files_properties(src/core/KernelsAvx2.cpp PROPERTIES COMPILE_OPTIONS "SHELL:-Xarch_x86_64 -mavx2;SHELL:-Xarch_x86_64 -mfma")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    set_source_files_properties(src/core/KernelsAvx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+endif()
+
 # --- Plug-in
 juce_add_plugin(Houle
     PRODUCT_NAME "${HOULE_NAME}"

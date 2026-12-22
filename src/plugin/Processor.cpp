@@ -47,6 +47,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             t.looping = p->getIsLooping();
             if (const auto b = p->getBpm(); b && *b > 0) t.bpm = *b;
             if (const auto q = p->getPpqPosition()) t.ppq = *q;
+            if (const auto s = p->getTimeInSeconds()) t.seconds = *s;
             if (const auto s = p->getTimeSignature()) { t.numerator = s->numerator; t.denominator = s->denominator; }
             if (const auto l = p->getLoopPoints()) { t.loopStart = l->ppqStart; t.loopEnd = l->ppqEnd; }
         }

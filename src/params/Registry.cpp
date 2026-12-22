@@ -57,9 +57,11 @@ std::string ParamInfo::text (float norm) const
     }
     switch (unit)
     {
-        case Unit::Percent:   return format (max > 2 ? "%.0f %%" : "%.1f %%", v * 100);
+        case Unit::Percent:   return format (min < 0 ? "%+.1f %%" : "%.1f %%", v * 100);
         case Unit::Hertz:     return v >= 1000 ? format ("%.2f kHz", v / 1000) : v >= 100 ? format ("%.0f Hz", v) : v >= 10 ? format ("%.1f Hz", v) : format ("%.2f Hz", v);
         case Unit::Seconds:   return v >= 1 ? format ("%.2f s", v) : v >= 0.1f ? format ("%.0f ms", v * 1000) : format ("%.1f ms", v * 1000);
+        case Unit::Gain:      return v <= 1.6e-5f ? "-inf dB" : format ("%.1f dB", 20 * std::log10 (v));
+        case Unit::Bipolar:   return format ("%+.0f %%", v * 100);
         case Unit::Decibels:  return v <= -96 ? "-inf dB" : format ("%.1f dB", v);
         case Unit::Semitones: return format (curve == Curve::Integer ? "%+.0f st" : "%+.2f st", v);
         case Unit::Cents:     return format ("%+.1f ct", v);
@@ -90,7 +92,7 @@ bool ParamInfo::parse (std::string_view in, float& norm) const
             if (c == s) { norm = toNorm (float (i)); return true; }
         }
     if (unit == Unit::Pan && s == "c") { norm = toNorm (0); return true; }
-    if (unit == Unit::Decibels && s.rfind ("-inf", 0) == 0) { norm = 0; return true; }
+    if ((unit == Unit::Decibels || unit == Unit::Gain) && s.rfind ("-inf", 0) == 0) { norm = 0; return true; }
 
     char* end = nullptr;
     double v = std::strtod (s.c_str(), &end);
@@ -99,7 +101,9 @@ bool ParamInfo::parse (std::string_view in, float& norm) const
     u.erase (0, u.find_first_not_of (' ') == std::string::npos ? u.size() : u.find_first_not_of (' '));
     switch (unit)
     {
-        case Unit::Percent: v /= 100; break;
+        case Unit::Percent:
+        case Unit::Bipolar: v /= 100; break;
+        case Unit::Gain:    v = std::pow (10, v / 20); break;
         case Unit::Hertz:   if (! u.empty() && u[0] == 'k') v *= 1000; break;
         case Unit::Seconds: if (u.empty() || u[0] == 'm') v /= 1000; break;
         case Unit::Pan:     v /= 100; if (! u.empty() && u[0] == 'l') v = -v; break;
@@ -126,13 +130,56 @@ struct Builder
     {
         return add (std::move (id), std::move (name), 0, 1, def, Unit::Percent);
     }
+    // Switches and lists are not modulated, unless said otherwise.
+    ParamInfo& toggle (std::string id, std::string name, bool def)
+    {
+        auto& p = add (std::move (id), std::move (name), 0, 1, def ? 1.f : 0.f, Unit::None, Curve::Toggle);
+        p.modulatable = false;
+        return p;
+    }
+    ParamInfo& integer (std::string id, std::string name, float mn, float mx, float def, Unit u = Unit::None)
+    {
+        auto& p = add (std::move (id), std::move (name), mn, mx, def, u, Curve::Integer);
+        p.modulatable = false;
+        return p;
+    }
+    ParamInfo& choice (std::string id, std::string name, std::vector<std::string> c, int def)
+    {
+        auto& p = add (std::move (id), std::move (name), 0, float (c.size() - 1), float (def), Unit::None, Curve::Choice);
+        p.choices = std::move (c);
+        p.modulatable = false;
+        return p;
+    }
 };
 
 std::vector<ParamInfo> build()
 {
     Builder b;
-    b.add ("master_volume", "Main Volume", -60, 6, -6, Unit::Decibels).skew = 1;
+    const auto voice = [&] (size_t from) { for (size_t i = from; i < b.list.size(); ++i) b.list[i].scope = Scope::Voice; };
+
+    b.add ("master_volume", "Main Volume", 0, 1.4125375f, 0.7071068f, Unit::Gain, Curve::Power, 2);
+    b.add ("main_tuning", "Main Tuning", -64, 64, 0, Unit::Semitones).scope = Scope::Voice;
+    b.level ("amp", "Amp", 1).scope = Scope::Voice;
+    b.choice ("quality", "Oversampling", { "1x", "2x", "4x" }, 1);
+    b.choice ("offline_quality", "Offline Oversampling", { "Same", "1x", "2x", "4x" }, 0);
+    b.integer ("polyphony", "Polyphony", 1, 32, 8);
+    b.toggle ("mono", "Mono", false);
+    b.toggle ("legato", "Legato", false);
+    b.toggle ("same_note", "One Voice per Note", false);
+    b.choice ("steal_priority", "Steal Priority", { "Quietest", "Newest", "Oldest", "Highest", "Lowest", "Velocity" }, 0);
+    b.add ("porta_time", "Portamento", 0, 10, 0, Unit::Seconds, Curve::Power, 4);
+    b.add ("porta_curve", "Portamento Curve", -1, 1, 0.3f, Unit::Bipolar);
+    b.toggle ("porta_always", "Portamento Always", false);
+    b.toggle ("porta_scaled", "Portamento Scaled", false);
+    b.integer ("bend_up", "Bend Up", 0, 48, 2, Unit::Semitones);
+    b.integer ("bend_down", "Bend Down", 0, 48, 2, Unit::Semitones);
     assert (int (b.list.size()) == P::GlobalCount);
+
+    size_t from = b.list.size();
+    for (int i = 0; i < P::numMacros; ++i) b.level ("macro" + std::to_string (i + 1), "Macro " + std::to_string (i + 1), 0);
+    for (int i = 0; i < P::numRoutes; ++i)
+        b.add ("matrix" + std::to_string (i + 1) + "_amount", "Matrix " + std::to_string (i + 1) + " Amount", -1, 1, 0, Unit::Percent);
+    assert (int (b.list.size()) == P::envBase);
 
     for (int e = 0; e < P::numEnvs; ++e)
     {
@@ -142,8 +189,61 @@ std::vector<ParamInfo> build()
         b.add (i + "decay", n + "Decay", 0, 32, 1, Unit::Seconds, Curve::Power, 5);
         b.level (i + "sustain", n + "Sustain", 1);
         b.add (i + "release", n + "Release", 0, 32, 0.015f, Unit::Seconds, Curve::Power, 5);
+        b.add (i + "curve_attack", n + "Attack Curve", -1, 1, 0, Unit::Bipolar);
+        b.add (i + "curve_decay", n + "Decay Curve", -1, 1, 0.5f, Unit::Bipolar);
+        b.add (i + "curve_release", n + "Release Curve", -1, 1, 0.5f, Unit::Bipolar);
+        b.toggle (i + "sync", n + "Tempo Sync", false);
+        b.toggle (i + "legato_inverted", n + "Legato Inverted", false);
+    }
+    assert (int (b.list.size()) == P::lfoBase);
+
+    for (int l = 0; l < P::numLfos; ++l)
+    {
+        const std::string i = "lfo" + std::to_string (l + 1) + "_", n = "LFO " + std::to_string (l + 1) + " ";
+        b.choice (i + "mode", n + "Trigger", { "Free", "Retrigger", "Envelope" }, 0);
+        b.toggle (i + "sync", n + "Tempo Sync", true);
+        b.add (i + "rate", n + "Rate", 0.01f, 100, 1, Unit::Hertz, Curve::Exponential);
+        b.choice (i + "division", n + "Division", { "32 bar", "16 bar", "8 bar", "4 bar", "2 bar", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64", "1/128", "1/256" }, 7).modulatable = true;
+        b.toggle (i + "triplet", n + "Triplet", false);
+        b.toggle (i + "dotted", n + "Dotted", false);
+        b.toggle (i + "times_ten", n + "Rate x10", false);
+        b.toggle (i + "host", n + "Host Anchor", true);
+        b.add (i + "phase", n + "Phase", 0, 360, 0, Unit::Degrees);
+        b.add (i + "rise", n + "Rise", 0, 20, 0, Unit::Seconds, Curve::Power, 4);
+        b.add (i + "delay", n + "Delay", 0, 20, 0, Unit::Seconds, Curve::Power, 4);
+        b.add (i + "smooth", n + "Smooth", 0, 2, 0, Unit::Seconds, Curve::Power, 4);
+        b.choice (i + "direction", n + "Direction", { "Forward", "Reverse", "Ping-pong" }, 0);
+        b.toggle (i + "mono", n + "Mono", false);
+    }
+    assert (int (b.list.size()) == P::oscBase);
+
+    for (int o = 0; o < P::numOscs; ++o)
+    {
+        const std::string i = std::string ("osc_") + char ('a' + o) + "_", n = std::string ("Osc ") + char ('A' + o) + " ";
+        b.toggle (i + "on", n + "On", o == 0);
+        b.integer (i + "octave", n + "Octave", -4, 4, 0, Unit::Octaves).modulatable = true;
+        b.integer (i + "semi", n + "Semitone", -12, 12, 0, Unit::Semitones).modulatable = true;
+        b.add (i + "fine", n + "Fine", -100, 100, 0, Unit::Cents);
+        b.add (i + "coarse", n + "Coarse", -64, 64, 0, Unit::Semitones);
+        b.add (i + "phase", n + "Phase", 0, 360, 180, Unit::Degrees);
+        b.level (i + "phase_random", n + "Phase Random", 1);
+        b.choice (i + "phase_memory", n + "Phase Memory", { "Off", "Continue", "Per Voice" }, 0);
+        b.level (i + "level", n + "Level", 0.75f);
+        b.add (i + "pan", n + "Pan", -1, 1, 0, Unit::Pan);
+        b.toggle (i + "key_track", n + "Key Tracking", true);
+        b.integer (i + "unison", n + "Unison", 1, 16, 1).modulatable = true;
+        b.level (i + "detune", n + "Unison Detune", 0.25f);
+        b.add (i + "detune_range", n + "Unison Range", 0.1f, 48, 2, Unit::Semitones, Curve::Exponential);
+        b.level (i + "blend", n + "Unison Blend", 0.75f);
+        b.level (i + "width", n + "Unison Width", 1);
+        b.choice (i + "detune_law", n + "Unison Mode", { "Linear", "Super", "Exp", "Inv", "Random" }, 0);
+        b.choice (i + "stack", n + "Unison Stack", { "Off", "12 (1x)", "12 (2x)", "12+7 (1x)", "12+7 (2x)", "Center -12", "Center -24" }, 0);
+        b.level (i + "position_spread", n + "Unison Position Spread", 0);
+        b.level (i + "position", n + "Table Position", 0);
+        b.toggle (i + "smooth", n + "Smooth Position", false);
     }
     assert (int (b.list.size()) == P::Count);
+    voice (from);
     return std::move (b.list);
 }
 }

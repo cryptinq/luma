@@ -1,5 +1,6 @@
 #pragma once
 #include "Analysis.h"
+#include "AudioThread.h"
 #include "engine/Engine.h"
 #include "params/Registry.h"
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +22,23 @@ inline void measure (const std::string& name, double value, const char* op, doub
         }
     INFO (name << ": " << value << " " << unit << ", threshold " << op << " " << limit);
     CHECK (ok);
+}
+
+#include <ctime>
+#if defined(_WIN32)
+ #include <windows.h>
+#endif
+// CPU time of this thread: other programs do not disturb it as much as the clock on the wall.
+inline double threadSeconds()
+{
+#if defined(_WIN32)
+    FILETIME c, x, k, u; GetThreadTimes (GetCurrentThread(), &c, &x, &k, &u);
+    const auto s = [] (FILETIME f) { return double ((uint64_t (f.dwHighDateTime) << 32) | f.dwLowDateTime) * 1e-7; };
+    return s (k) + s (u);
+#else
+    timespec t; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t);
+    return double (t.tv_sec) + double (t.tv_nsec) * 1e-9;
+#endif
 }
 
 struct Rendered { std::vector<float> l, r; };
@@ -52,8 +70,9 @@ inline Rendered render (houle::Engine& e, double rate, double seconds, int block
         const int n = std::min (block, total - pos);
         now.clear();
         for (; next < ev.size() && ev[next].offset < pos + n; ++next) { auto m = ev[next]; m.offset -= pos; now.push_back (m); }
+        const AudioThreadScope watched;
         e.process (out.l.data() + pos, out.r.data() + pos, n, now.data(), int (now.size()), t);
-        if (t.playing) t.ppq += n / rate * t.bpm / 60;
+        if (t.playing) { t.ppq += n / rate * t.bpm / 60; t.seconds += n / rate; }
     }
     return out;
 }

@@ -3,46 +3,48 @@
 
 namespace houle
 {
-// AHDSR. Each timed segment follows a curve that reaches its target exactly, so that a stage
-// lasts the time that is displayed.
+// AHDSR computed in closed form: any number of samples in one call, stages exact to the sample.
 class Envelope
 {
 public:
-    struct Settings { float attack = 0.0005f, hold = 0, decay = 1, sustain = 1, release = 0.015f; float curveA = 0, curveD = 0.5f, curveR = 0.5f; };
+    struct Settings { float attack = 0.0005f, hold = 0, decay = 1, sustain = 1, release = 0.015f, curveA = 0, curveD = 0.5f, curveR = 0.5f; };
     enum Stage { Idle, Attack, Hold, Decay, Sustain, Release };
 
-    void setRate (double r) noexcept { rate = r; }
-    void start (bool fromZero) noexcept { if (fromZero || stage == Idle) level = 0; from = level; pos = 0; stage = Attack; }
-    void release() noexcept { if (stage != Idle && stage != Release) { from = level; pos = 0; stage = Release; } }
+    void start (bool fromZero) noexcept { if (fromZero || stage == Idle) level = 0; go (Attack); }
+    void release() noexcept { if (stage != Idle && stage != Release) go (Release); }
     void kill() noexcept { stage = Idle; level = 0; }
     bool active() const noexcept { return stage != Idle; }
     Stage current() const noexcept { return stage; }
     float value() const noexcept { return level; }
+    float progress() const noexcept { return float (pos); }
 
-    float next (const Settings& s) noexcept
+    float advance (const Settings& s, double samples, double rate) noexcept
     {
-        switch (stage)
+        for (int guard = 0; samples > 0 && guard < 8; ++guard)
         {
-            case Idle: return 0;
-            case Attack:
-                if (step (s.attack)) { level = 1; go (Hold); if (s.hold <= 0) go (Decay); }
-                else level = from + (1 - from) * shape (float (pos), s.curveA);
-                break;
-            case Hold:
-                level = 1;
-                if (step (s.hold)) go (Decay);
-                break;
-            case Decay:
-                if (step (s.decay)) { level = s.sustain; go (Sustain); }
-                else level = 1 + (s.sustain - 1) * shape (float (pos), s.curveD);
-                break;
-            case Sustain: // follows a sustain level that moves, without steps
-                level += (s.sustain - level) * 0.002f;
-                break;
-            case Release:
-                if (step (s.release)) kill();
-                else level = from * (1 - shape (float (pos), s.curveR));
-                break;
+            switch (stage)
+            {
+                case Idle: return 0;
+                case Attack:
+                    if (! run (std::max (s.attack, 0.0005f), samples, rate)) return level = from + (1 - from) * shape (float (pos), s.curveA);
+                    level = 1; go (Hold);
+                    break;
+                case Hold:
+                    level = 1;
+                    if (! run (s.hold, samples, rate)) return 1;
+                    go (Decay);
+                    break;
+                case Decay:
+                    if (! run (s.decay, samples, rate)) return level = 1 + (s.sustain - 1) * shape (float (pos), s.curveD);
+                    level = s.sustain; go (Sustain);
+                    break;
+                case Sustain: // follows a level that moves, without a step
+                    return level += (s.sustain - level) * float (1 - std::exp (-samples / (rate * 0.005)));
+                case Release:
+                    if (! run (std::max (s.release, 0.0005f), samples, rate)) return level = from * (1 - shape (float (pos), s.curveR));
+                    kill();
+                    return 0;
+            }
         }
         return level;
     }
@@ -50,21 +52,23 @@ public:
     // c in [-1, 1]: 0 straight, > 0 fast then slow, < 0 slow then fast.
     static float shape (float x, float c) noexcept
     {
-        if (std::fabs (c) < 0.01f) return x;
+        if (std::fabs (c) < 0.005f) return x;
         const float k = c * 10;
         return (1 - std::exp (-k * x)) / (1 - std::exp (-k));
     }
 
 private:
-    bool step (float seconds) noexcept
+    // Moves within the stage. True when it is over; samples is then what is left for the next one.
+    bool run (float seconds, double& samples, double rate) noexcept
     {
-        // Never shorter than half a millisecond: a true zero would click.
-        pos += 1.0 / (rate * std::max (seconds, 0.0005f));
-        return pos >= 1;
+        const double total = double (seconds) * rate, left = (1 - pos) * total;
+        if (samples < left) { pos += samples / total; samples = 0; return false; }
+        samples -= left;
+        return true;
     }
     void go (Stage s) noexcept { stage = s; pos = 0; from = level; }
 
-    double rate = 48000, pos = 0;
+    double pos = 0;
     float level = 0, from = 0;
     Stage stage = Idle;
 };
