@@ -196,6 +196,7 @@ void Engine::pickUpChanges (bool snap) noexcept
 {
     const auto& r = registry();
     const bool newPlan = planSlot.changed() || snap, still = idle > 0 && racks.silent(); // still: nobody can hear a jump
+    racks.look();
     if (newPlan) plan = planSlot.adopt();
     for (size_t w = 0; w < words; ++w)
         for (uint64_t bits = dirty[w].load (std::memory_order_relaxed) ? dirty[w].exchange (0, std::memory_order_acquire) : 0; bits != 0; bits &= bits - 1)
@@ -208,7 +209,7 @@ void Engine::pickUpChanges (bool snap) noexcept
             const size_t i = w * 64 + size_t (b);
             if (i >= P::Count) break;
             goal[i] = target[i].load (std::memory_order_relaxed);
-            if (snap || info (int (i)).discrete() || still)
+            if (snap || info (int (i)).discrete() || still || (P::isFx (int (i)) && ! racks.heard (fxSlotOf (int (i)))))
             {
                 norm[i] = mid[i] = goal[i];
                 setBase (i, r[i].toReal (norm[i]));
@@ -757,6 +758,7 @@ void Engine::beginStep() noexcept
     bool sounding = false;
     for (auto& v : voices) { count += v.active && ! v.dying; sounding |= v.active; }
     // Nothing to hear any more, filters included: only the shared LFOs move on.
+    const bool wasQuiet = quiet;
     quiet = ! sounding && idle >= int64_t (rate * 0.05) && racks.silent();
     const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
 
@@ -799,7 +801,7 @@ void Engine::beginStep() noexcept
     for (int l = 0; l < numLfos; ++l)
         if ((plan->lfosUsed >> l & 1) && sharedLfo (l)) globalSources[size_t (Source::Lfo1 + l)] = shared[1].lfo[l].out; // even without a voice
     applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
-    if (quiet) racks.rest();
+    if (quiet) { if (! wasQuiet) racks.sleep(); racks.rest(); }
     else racks.step (real.data() + fxBase, n, { transport.bpm, transport.ppq + n * transport.bpm / (60 * rate), transport.playing, uint32_t (notes) });
     if (quiet) volume = real[MasterVolume];
     volumeStep = (real[MasterVolume] - volume) / float (n);

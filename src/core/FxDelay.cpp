@@ -10,7 +10,7 @@ class DelayFx final : public Effect
 public:
     DelayFx() { mixing = Mixing::Send; }
 private:
-    static constexpr double longest = 6; // seconds
+    static constexpr double longest = longestDelay;
     void prepare (double rate) override { fs = rate; line.allocate (int (rate * longest) + 16); tap.allocate (int (rate * longest) + 16); reset(); }
     void clear() noexcept override { line.clear(); tap.clear(); svf.clear(); mode = -1; swing = 1; }
     int64_t memory() const noexcept override { return int64_t (std::max (left.v, right.v)) + (mode == 2 ? int64_t (left.v) : 0) + int64_t (fs * 0.1); }
@@ -19,8 +19,7 @@ private:
         const auto time = [&] (int free, int division, int offset)
         {
             double s = (p[DelaySync] > 0.5f ? fxDivisionBeats (int (p[division]) + delayDivisions) * 60 / c.bpm : double (p[free])) * double (p[offset]);
-            while (s > longest) s /= 2; // a very slow tempo: it stays in time
-            return clamp (float (s * fs), 4.0f, float (fs * longest));
+            return clamp (float (fxDelayTime (s) * fs), 4.0f, float (fs * longest));
         };
         const bool link = p[DelayLink] > 0.5f;
         const float l = time (DelayLeft, DelayDivLeft, DelayOffLeft), r = link ? l : time (DelayRight, DelayDivRight, DelayOffRight);
@@ -83,7 +82,7 @@ private:
                 line.write (first * 0.7071f + repeats * f);
                 out = first + repeats;
             }
-            heard (peak (out) * (f > 0 || mode != 0 ? 1.0f : 0.0f));
+            heard (peak (out));
             l[i] = out.l * swing; r[i] = out.r * swing;
         }
     }

@@ -92,4 +92,8 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Mix de la distorsion et du filtre** : fait à la fréquence haute, pour que l'original et l'effet restent en phase.
 - **Caractères de reverb** : Plate, Hall, Vintage, Abyss (remonte d'octave en octave) et Fog (sans attaque). La diffusion raccourcit avec la durée demandée, sinon elle sonnerait plus longtemps que la pièce.
 - **Divisions du delay** : une mesure au plus. À un tempo très lent, le temps est divisé par deux jusqu'à tenir dans les 6 secondes de mémoire.
+- **Réglages non modulables des effets** : les choix (forme, mode, type de filtre, caractère) et les interrupteurs, comme dans le reste du synthé. Tout ce qui est continu se module.
+- **Un module arrive avec ses réglages** : le nouvel agencement attend qu'ils soient écrits (`EffectsHeld`), et les valeurs d'un emplacement que personne n'entend sautent au lieu de glisser.
+- **Retour au silence** : quand tout s'est tu, les effets repartent de zéro. Le premier son suivant est donc toujours le même.
+- **Filtre d'effet à résonance maximale** : il chante tant qu'un son entre. Deux secondes après le dernier son, sa résonance baisse, sinon le synthé ne se tairait jamais.
 - **CI à la demande** : `gh workflow run ci.yml --ref BRANCHE -f only=windows` vérifie un seul système, pour ne pas dépenser les minutes de macOS.

@@ -285,6 +285,87 @@ TEST_CASE ("Delay: echoes on their sample, in time, in the three modes", "[quick
     CHECK (at (y.l, 4800) > 0.3); CHECK (at (y.l, 4800 + 7200) > 0.1); CHECK (at (y.l, 4800 + 14400) > 0.03); CHECK (at (y.l, 9600) < 0.02);
 }
 
+TEST_CASE ("Effects fall silent whatever their settings, without being cut short", "[quick]")
+{
+    // A burst, then nothing: when the effect says it is silent, so must it be, and that must come.
+    const auto check = [] (int type, const Values& set, float mix, double hz, double most)
+    {
+        auto fx = makeEffect (type); fx->prepare (48000);
+        std::array<float, kFxParams> v {};
+        const auto& info = fxTypes()[size_t (type)].params;
+        for (size_t i = 0; i < info.size(); ++i) v[i] = info[i].def;
+        for (auto& [k, x] : set) v[size_t (k)] = x;
+        float x[2][kTick], last = 0, top = 0;
+        const auto go = [&] (int64_t at, bool sound)
+        {
+            for (int i = 0; i < kTick; ++i) x[0][i] = x[1][i] = sound ? 0.5f * float (std::sin (2 * kPi * hz * double (at + i) / 48000)) : 0;
+            fx->step (v.data(), mix, kTick, {}, nullptr); fx->process (x[0], x[1], kTick);
+            last = 0; for (int i = 0; i < kTick; ++i) last = std::max (last, std::fabs (x[0][i]));
+            top = std::max (top, last);
+        };
+        for (int64_t at = 0; at < 48000; at += kTick) go (at, true);
+        double seconds = 0;
+        while (! fx->silent() && seconds < most) { go (0, false); seconds += kTick / 48000.0; }
+        float after = 0; for (int i = 0; i < 3000; ++i) { go (0, false); after = std::max (after, last); }
+        CAPTURE (fxName (type), set, mix, top, seconds);
+        CHECK (seconds < most);
+        CHECK (after < 1e-5f);
+    };
+    for (int shape = 0; shape < 15; ++shape) for (float offset : { 0.0f, 0.5f }) for (float mix : { 0.5f, 1.0f }) check (FxKind::Drive, { { DriveShape, float (shape) }, { DriveOffset, offset }, { DriveAmount, 0.3f } }, mix, 200, 5);
+    for (auto [hz, q, db] : { std::tuple { 50.0f, 10.0f, 12.0f }, { 60.0f, 8.0f, 18.0f }, { 40.0f, 10.0f, 24.0f } }) check (FxKind::Eq, { { EqLowKind, 1 }, { EqLowFreq, hz }, { EqLowQ, q }, { EqLowGain, db } }, 1, double (hz), 40);
+    for (float mode : { 0.0f, 1.0f, 2.0f }) check (FxKind::Delay, { { DelayFeedback, 0 }, { DelayFreq, 100 }, { DelayQ, 10 }, { DelayMode, mode } }, 0.5f, 100, 20);
+    check (FxKind::Phaser, { { PhaserFeedback, 0 }, { PhaserStages, 16 }, { PhaserFreq, 40 }, { PhaserDepth, 1 } }, 1, 60, 5);
+    for (int f = 0; f < int (filterTypes().size()); ++f) for (float drive : { 0.0f, 0.6f }) for (float cut : { 100.0f, 2000.0f })
+        check (FxKind::Filter, { { FxFltType, float (f) }, { FxFltRes, 1 }, { FxFltDrive, drive }, { FxFltCutoff, cut } }, 1, double (cut), 30);
+}
+
+TEST_CASE ("Distortion: the offset of the sound itself is kept, whatever the mix", "[quick]")
+{
+    auto x = sine (200, 2, 0.3f); for (auto& v : x) v += 0.1f;
+    const auto y = through (FxKind::Drive, { { DriveShape, 9 }, { DriveAmount, 0.3f } }, x, x, 48000, 0.0f);
+    double m = 0; for (size_t i = x.size() - 24000; i < x.size(); ++i) m += double (y.l[i]) / 24000;
+    CHECK (m == Catch::Approx (0.1).margin (1e-3));
+}
+
+TEST_CASE ("A new effect starts on its own settings", "[quick]")
+{
+    // The slot still holds those of the module that was there: a wide open equaliser becomes a compressor.
+    Engine e; Patch p;
+    set (e, "osc_a_phase_random", 0); set (e, "osc_a_level", 0.4f);
+    e.prepare (48000);
+    std::vector<float> l (512), r (512);
+    const MidiEvent on { 0, 0x90, 45, 100 };
+    const auto play = [&] (int blocks, const MidiEvent* ev = nullptr) { float top = 0; for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, i == 0 ? ev : nullptr, i == 0 && ev, {}); for (int k = 0; k < 128; ++k) top = std::max (top, std::fabs (l[size_t (k)])); } return top; };
+    const float usual = (play (100, &on), play (100));
+    load (e, p, { FxKind::Eq }); for (int k = 0; k < kFxParams; ++k) e.setParam (P::fx (0, P::FxFirst + k), 1);
+    put (e, 0, EqLowGain, 0); play (200);
+    load (e, p, {}); play (200);
+    load (e, p, { FxKind::Compressor }); CHECK (play (100) < usual * 1.1f);
+    load (e, p, { FxKind::Eq }); for (int k = 0; k < kFxParams; ++k) e.setParam (P::fx (0, P::FxFirst + k), 1); // without a pause between the two
+    play (3); load (e, p, { FxKind::Compressor }); play (4); CHECK (play (100) < usual * 1.1f);
+
+    // While it is being prepared, nothing changes.
+    e.holdEffects (true); load (e, p, { FxKind::Reverb }); put (e, 0, ReverbSize, 0.9f); const auto before = e.info (P::fx (0, P::FxFirst)).id;
+    CHECK (play (100) < usual * 1.1f); CHECK (before == "kind"); e.holdEffects (false); play (100);
+}
+
+TEST_CASE ("Drawn curves replaced while another shape is heard", "[quick]")
+{
+    // The old curve is released 20 ms later: nothing may still point at it (ASan sees it).
+    Engine e; Patch p; load (e, p, { FxKind::Drive }); put (e, 0, DriveShape, 13);
+    p.fx.slots[0].curves[0].points = { { 0, 0.2f, 0 }, { 1, 1, 0 } }; e.setPatch (p);
+    e.prepare (48000);
+    std::vector<float> l (128), r (128); const MidiEvent on { 0, 0x90, 45, 100 };
+    const auto play = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, nullptr, 0, {}); e.collect(); CHECK (std::isfinite (l[5])); } };
+    e.process (l.data(), r.data(), 128, &on, 1, {});
+    for (int i = 0; i < 6; ++i)
+    {
+        play (50); p.fx.slots[0].curves[0].points[0].y = 0.05f * float (i); e.setPatch (p); put (e, 0, DriveShape, 0);
+        play (60); put (e, 0, DriveShape, 13);
+    }
+    play (20);
+}
+
 TEST_CASE ("Reverb: lasts as long as it says, starts after the pre-delay, wide or not", "[quick]")
 {
     std::mt19937 dice (5);
@@ -303,6 +384,19 @@ TEST_CASE ("Reverb: lasts as long as it says, starts after the pre-delay, wide o
             else CHECK (seconds > double (decay) * 0.75);
             CHECK (analysis::differenceDb (y.l, y.r) > analysis::db (analysis::level (y.l.data(), y.l.size()).peak) - 3); // both sides differ
         }
+    {
+        // The same low down, at any rate.
+        double times[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            const double rate = k ? 192000 : 48000;
+            auto x = sine (70, 3, 0.5f, rate); for (size_t i = size_t (rate); i < x.size(); ++i) x[i] = 0;
+            const auto y = through (FxKind::Reverb, { { ReverbDecay, 2.5f }, { ReverbDamp, 0 }, { ReverbLowCut, 20 }, { ReverbDepth, 0.1f } }, x, x, rate);
+            const int a = int (rate * 1.2), w = int (rate * 0.3);
+            times[k] = 60 / (analysis::db (analysis::level (y.l.data() + a, w).rms) - analysis::db (analysis::level (y.l.data() + a + int (rate), w).rms));
+        }
+        CHECK (times[1] == Catch::Approx (times[0]).epsilon (0.12));
+    }
     const auto late = through (FxKind::Reverb, { { ReverbPre, 0.2f } }, impulse (0.5), impulse (0.5));
     CHECK (analysis::level (late.l.data(), 9500).peak < 1e-5); CHECK (analysis::level (late.l.data() + 9600, 9600).peak > 1e-3);
     const auto narrow = through (FxKind::Reverb, { { ReverbWidth, 0 } }, burst, burst);

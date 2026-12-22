@@ -28,6 +28,7 @@ public:
 
     // --- Message thread (or any thread but the audio one, one at a time)
     void setPatch (const Patch&);          // publishes the modulations, curves and tables
+    void holdEffects (bool on) noexcept { racks.hold (on); } // see EffectsHeld
     void collect();                        // releases what the audio thread no longer uses
     // --- With the audio stopped
     void prepare (double sampleRate);

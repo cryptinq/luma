@@ -23,7 +23,7 @@ void Racks::setPatch (const FxPatch& p)
                 if (made[i]) old.push_back ({ serial, made[i] });
                 made[i] = makeEffect (slot.type);
                 made[i]->prepare (rate);
-                types[i] = slot.type;
+                types[i] = slot.type; ++ids[i];
             }
             if (! curves[i] || ! (shown.slots[i].curves == slot.curves))
             {
@@ -31,11 +31,11 @@ void Racks::setPatch (const FxPatch& p)
                 curves[i] = std::make_shared<FxCurves> (FxCurves { ShapeTable (slot.curves[0]), ShapeTable (slot.curves[1]) });
             }
             auto& n = next->nodes[size_t (next->count++)];
-            n.slot = s; n.type = slot.type; n.rack = r; n.effect = made[i].get(); n.curves = curves[i].get();
+            n.slot = s; n.type = slot.type; n.rack = r; n.id = ids[i]; n.effect = made[i].get(); n.curves = curves[i].get();
         }
     // A module that comes back later is a new one: it does not bring its old tail along.
     for (size_t i = 0; i < used.size(); ++i)
-        if (! used[i] && made[i]) { old.push_back ({ serial, made[i] }); made[i] = nullptr; types[i] = -1; }
+        if (! used[i] && made[i]) { old.push_back ({ serial, made[i] }); made[i] = nullptr; types[i] = -1; ++ids[i]; }
     shown = p;
     plans.publish (std::move (next));
     collect();
@@ -105,19 +105,30 @@ void Racks::compare() noexcept
             if (run[size_t (i)].effect == plan->nodes[size_t (j)].effect) run[size_t (i)].curves = plan->nodes[size_t (j)].curves;
 }
 
+void Racks::sleep() noexcept
+{
+    for (int k = 0; k < count; ++k) { run[size_t (k)].effect->reset(); run[size_t (k)].presence = -1; run[size_t (k)].slope = 0; run[size_t (k)].feed = 1; } // -1: as it should be from the start
+}
+
+bool Racks::heard (int slot) const noexcept
+{
+    for (int k = 0; k < count; ++k) if (const auto& m = run[size_t (k)]; m.slot == slot && m.stays && owns (m)) return m.presence > 0 || m.slope > 0;
+    return false;
+}
+
 void Racks::rest() noexcept
 {
-    if (plans.changed()) { plan = plans.adopt(); changing = plan != nullptr; }
+    if (ready && plans.changed()) { plan = plans.adopt(); changing = plan != nullptr; }
     if (! changing) return;
     count = std::min (count, kFxSlots);
     take();
-    for (int k = 0; k < count; ++k) { run[size_t (k)].effect->reset(); run[size_t (k)].presence = -1; run[size_t (k)].feed = 1; } // -1: as it should be from the start
+    sleep();
     settled.store (plan->serial, std::memory_order_release);
 }
 
 void Racks::step (const float* params, int n, const FxClock& clock) noexcept
 {
-    if (plans.changed())
+    if (ready && plans.changed())
         if (const auto* p = plans.adopt()) { plan = p; changing = true; compare(); }
     if (changing)
     {
@@ -131,9 +142,12 @@ void Racks::step (const float* params, int n, const FxClock& clock) noexcept
     {
         auto& m = run[size_t (k)];
         const float* p = params + m.slot * P::FxSlotParams;
-        float goal = p[P::FxOn] > 0.5f && m.stays ? 1.0f : 0.0f;
+        // One that leaves keeps its settings: those of its slot may already be those of the next one.
+        const bool mine = m.norms[0] < 0 || (m.stays && owns (m));
+        if (mine) { m.on = p[P::FxOn] > 0.5f; m.mix = p[P::FxMix]; }
+        float goal = m.on && m.stays ? 1.0f : 0.0f;
         if (m.presence > 0 && m.presence < 1 && std::fabs (m.slope) > 1e-8f) goal = m.slope > 0 ? 1.0f : 0.0f; // a fade goes to its end: turning back would be a corner
-        if (m.presence < 0) m.presence = goal;
+        if (m.presence < 0) { m.presence = goal; if (goal == 0) m.feed = 0; }
         if (m.presence == 0 && goal == 0)
         {
             if (m.slope != 0) { m.slope = 0; m.effect->reset(); m.feed = 0; } // switched off: its tail is forgotten
@@ -141,10 +155,9 @@ void Racks::step (const float* params, int n, const FxClock& clock) noexcept
         }
         m.slope = goal > m.presence ? slope : goal < m.presence ? -slope : m.slope == 0 ? 1e-9f : m.slope;
         const auto& info = fxTypes()[size_t (m.type)].params;
-        // One that leaves keeps its settings: those of its slot may already be those of the next one.
-        if (m.stays || m.norms[0] < 0) for (size_t i = 0; i < info.size(); ++i)
+        if (mine) for (size_t i = 0; i < info.size(); ++i)
             if (const float v = p[P::FxFirst + int (i)]; v != m.norms[i]) { m.norms[i] = v; m.reals[i] = info[i].toReal (v); }
-        m.effect->step (m.reals.data(), p[P::FxMix], n, clock, m.curves);
+        m.effect->step (m.reals.data(), m.mix, n, clock, m.curves);
     }
 }
 

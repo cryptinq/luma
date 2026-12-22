@@ -24,7 +24,7 @@ class FlangerFx final : public Effect
             const auto back = [&] (float s) { const float u = 0.5f + 0.5f * s; return least + span * u * u; }; // slower where it is short: that is where it is heard
             line.write (V (l[i], r[i]) + vtanh (last * f));
             last = { line.left (back (FxLfo::sine (t))), line.right (back (FxLfo::sine (t + double (p)))) };
-            heard (peak (last) * std::fabs (f));
+            heard (peak (last));
             l[i] = last.l; r[i] = last.r;
         }
     }
@@ -39,7 +39,7 @@ class PhaserFx final : public Effect
     static constexpr int most = 16;
     void prepare (double rate) override { fs = rate; reset(); }
     void clear() noexcept override { for (auto& x : s) x = {}; for (auto& w : weight) w = 0; lfo = {}; last = {}; }
-    int64_t memory() const noexcept override { return int64_t (fs * 0.2); }
+    int64_t memory() const noexcept override { return int64_t (fs * 0.6); } // sixteen stages at 16 Hz hold the sound back by a third of a second
     void design (const float* p, float, int n, const FxClock& c, const FxCurves*) noexcept override
     {
         lfo.design (p[PhaserSync] > 0.5f, p[PhaserRate], int (p[PhaserDivision]), n, fs, c);
@@ -69,7 +69,7 @@ class PhaserFx final : public Effect
                 y += x * smooth (weight[k]);
             }
             last = y;
-            heard (peak (y) * std::fabs (f));
+            heard (peak (y));
             l[i] = y.l; r[i] = y.r;
         }
     }
@@ -103,7 +103,7 @@ class ChorusFx final : public Effect
             // Four voices: two delays on each side, a quarter of a turn apart.
             const V y = V (line.left (back (a, 0)) + line.left (back (b, 0.25)), line.right (back (a, 0.5)) + line.right (back (b, 0.75))) * 0.7071f;
             last = low.tick (y, cut.next());
-            heard (peak (last) * std::fabs (f));
+            heard (peak (last));
             l[i] = last.l; r[i] = last.r;
         }
     }

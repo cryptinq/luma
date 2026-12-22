@@ -81,6 +81,8 @@ std::unique_ptr<Effect> makeEffect (int type);
 // Seconds of one turn, for the divisions of the effects.
 const std::vector<std::string>& fxDivisions();
 double fxDivisionBeats (int index) noexcept;
+constexpr double longestDelay = 6;               // seconds
+inline double fxDelayTime (double seconds) noexcept { while (seconds > longestDelay) seconds /= 2; return seconds; } // a very slow tempo: it stays in time
 constexpr int delayDivisions = 3;                // those of the delay start here: one bar is the longest
 
 // Magnitudes in dB, for the interface.

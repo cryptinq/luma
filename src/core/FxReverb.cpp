@@ -49,6 +49,7 @@ private:
     void design (const float* p, float, int n, const FxClock&, const FxCurves*) noexcept override
     {
         const int want = int (p[ReverbKind]);
+        slow = float (2 * kPi * 4.6 / fs);
         if (kind < 0) kind = want;
         // Another character: the old one closes, everything is forgotten, the new one opens.
         const bool other = want != kind;
@@ -134,7 +135,7 @@ private:
                 const float back = std::max (4.0f, length[k].next() + d * FxLfo::sine (phase[k]));
                 const float v = net[k].left (back) * loop[k].next();
                 damp[k] += (v - damp[k]) * a;
-                dc[k] += (damp[k] - dc[k]) * 0.0006f;
+                dc[k] += (damp[k] - dc[k]) * slow;
                 y[k] = damp[k] - dc[k];
                 sum += y[k];
             }
@@ -163,6 +164,7 @@ private:
     OnePole low, high, high2;
     V crush, held;
     Ramp length[lines], loop[lines], pre, smear, soft, cutLow, cutHigh, width, depth;
+    float slow = 0;                              // removes the offset inside the loop
     int kind = -1, turn = 0;
     float open = 1, dopen = 0;
     bool settle = false;

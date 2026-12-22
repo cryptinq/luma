@@ -195,6 +195,7 @@ Sound Processor::sound() const
 
 void Processor::setSound (const Sound& s)
 {
+    const EffectsHeld held (*this);
     FxPatch old;
     {
         const juce::ScopedLock l (lock);
@@ -211,6 +212,7 @@ void Processor::setSound (const Sound& s)
 
 void Processor::load (const Sound& s)
 {
+    const EffectsHeld held (*this);
     beginEdit();
     edit ([&] (Patch& p) { p = s.patch; });
     for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
@@ -275,6 +277,7 @@ void Processor::setParam (int index, float norm)
 
 void Processor::go (const Step& s, bool back)
 {
+    const EffectsHeld held (*this);
     if (s.from)
     {
         const juce::ScopedLock l (lock);

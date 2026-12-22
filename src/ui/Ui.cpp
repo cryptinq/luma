@@ -16,9 +16,10 @@ Gesture::~Gesture()
     p.endEdit();
 }
 
-void Ui::showPopup (std::unique_ptr<juce::Component> c, juce::Rectangle<int> around)
+void Ui::showPopup (std::unique_ptr<juce::Component> c, juce::Rectangle<int> around, const juce::Component* owner)
 {
     closePopup();
+    popupOwner = owner;
     popupContent = std::move (c);
     popup = std::make_unique<juce::CallOutBox> (*popupContent, around, &root);
     popup->setVisible (true);
@@ -86,7 +87,7 @@ void Ui::tick() { for (size_t i = 0; i < live.size(); ++i) live[i]->tick(); }
 void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
 {
     m.setLookAndFeel (&at.getLookAndFeel());
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withParentComponent (&root));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withDeletionCheck (at).withParentComponent (&root));
 }
 
 // --- Dragging a modulator

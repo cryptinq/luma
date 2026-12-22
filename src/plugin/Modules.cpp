@@ -60,6 +60,7 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
 {
     if (! alike (c.from, m)) return;
     p.beginEdit();
+    const EffectsHeld held (p);
     // Another effect takes the place: the modulations of the old one would move something else.
     if (withModulations || (m >= Fx1 && p.patch().fx.slots[size_t (m - Fx1)].type != c.effect.type))
     {
@@ -166,6 +167,8 @@ int addEffect (Processor& p, int rack, int type, int at)
     for (int i = 0; i < kFxSlots && slot < 0; ++i) if (now.fx.slots[size_t (i)].type < 0) slot = i;
     if (slot < 0 || type < 0 || type >= FxKind::Count) return -1;
     p.beginEdit();
+    const EffectsHeld held (p);
+    for (int i = 0; i < P::numRoutes; ++i) if (now.routes[size_t (i)].used() && within (Fx1 + slot, now.routes[size_t (i)].dest)) p.removeRoute (i);
     p.edit ([&] (Patch& q)
     {
         q.fx.slots[size_t (slot)] = {}; q.fx.slots[size_t (slot)].type = type;

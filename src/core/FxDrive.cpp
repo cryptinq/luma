@@ -62,6 +62,7 @@ private:
         // A shape is changed while it cannot be heard.
         const bool other = want != shape || place != where;
         if (other && gate <= 0) { shape = want; where = place; }
+        if (shape < Drawn) { before = curves; swap = 1; } // nobody hears the old curve any more
         dgate = (want != shape || place != where ? -1.0f : 1.0f) / float (0.003 * fs * over);
         const float a = p[DriveAmount], g = driveGain (shape, a), o = p[DriveOffset];
         auto up = shape == Downsample ? MakeUp {} : makeUp (shape, g, o, p[DriveBlend], c);
@@ -74,8 +75,8 @@ private:
         gain.to (g, k, fresh); offset.to (o, k, fresh); after.to (up.gain * dbToGain (p[DriveLevel]), k, fresh); mean.to (shape == Downsample ? 0 : up.offset, k, fresh);
         blend.to (p[DriveBlend], k, fresh); mix.to (m, k, fresh);
         warp.to (Svf::warp (p[DriveFreq], fs * over), k, fresh); damp.to (1 / p[DriveQ], k, fresh); mode.to (p[DriveMode], k, fresh);
-        hold = float (over) * std::exp2 (7 * a); // from the host's rate down to a few hundred hertz
-        leak = float (2 * kPi * 5 / fs);
+        hold = float (over) * std::exp2 (a * float (7 + std::log2 (std::max (1.0, fs / 48000)))); // from the host's rate down to a few hundred hertz
+        leak = 2 * kPi * 5 / (fs * over);
     }
     V filter (V x) noexcept
     {
@@ -108,11 +109,14 @@ private:
             }
             y = y * up;
             if (where == 2) y = filter (y);
+            // An uneven shape leaves an offset: it goes away, and that of the original stays its own.
+            block[0] += (double (y.l) - block[0]) * leak; block[1] += (double (y.r) - block[1]) * leak;
+            y = V (float (double (y.l) - block[0]), float (double (y.r) - block[1]));
             const float w = m * smooth (gate);
             x[0][i] = in.l * (1 - w) + y.l * w; x[1][i] = in.r * (1 - w) + y.r * w;
         }
         resampler.down (x, io, n);
-        for (int i = 0; i < n; ++i) { const float m = mix.v; for (int c = 0; c < 2; ++c) { block[c] += (double (io[c][i]) - block[c]) * leak; io[c][i] = float (double (io[c][i]) - block[c] * double (m)); } heard (std::max (std::fabs (l[i]), std::fabs (r[i]))); } // an offset takes a while to go away
+        for (int i = 0; i < n; ++i) heard (std::max (std::fabs (l[i]), std::fabs (r[i]))); // the offset takes a while to go away
     }
     Upsampler resampler;
     int over = 4, shape = -1, where = 0;
@@ -121,7 +125,8 @@ private:
     V held;
     double block[2] {};                          // in single precision it would stop short of the offset
     Ramp gain, offset, after, mean, blend, mix, warp, damp, mode;
-    float swap = 1, dswap = 0, gate = 1, dgate = 0, count = 0, hold = 1, leak = 0;
+    float swap = 1, dswap = 0, gate = 1, dgate = 0, count = 0, hold = 1;
+    double leak = 0;
 };
 
 class FilterFx final : public Effect
@@ -135,19 +140,23 @@ public:
         reset();
     }
 private:
-    void clear() noexcept override { resampler.clear(); filter.prepare (fs * over, lines.data(), lines.size()); }
+    void clear() noexcept override { resampler.clear(); filter.prepare (fs * over, lines.data(), lines.size()); alone = 0; most = 1; }
     int64_t memory() const noexcept override { return int64_t (fs); }
     void design (const float* p, float m, int n, const FxClock&, const FxCurves*) noexcept override
     {
         FilterSettings s;
-        s.type = int (p[FxFltType]); s.cutoff = p[FxFltCutoff]; s.resonance = p[FxFltRes]; s.drive = p[FxFltDrive]; s.clean = p[FxFltClean] > 0.5f; s.var = p[FxFltVar];
+        s.type = int (p[FxFltType]); s.cutoff = p[FxFltCutoff]; s.resonance = std::min (p[FxFltRes], most); s.drive = p[FxFltDrive]; s.clean = p[FxFltClean] > 0.5f; s.var = p[FxFltVar];
         s.spread = p[FxFltSpread] * 0.5f; s.level = p[FxFltLevel]; s.mix = m;
         filter.step (s, n * over);
+        // At full resonance it sings by itself: two seconds after the last sound it is made to stop.
+        most = alone > int64_t (fs * 2) ? std::max (0.7f, most - float (n) / float (fs)) : std::min (1.0f, most + float (n) / float (fs * 0.01));
     }
     void render (float* l, float* r, int n) noexcept override
     {
         float x[2][Upsampler::most];
         float* const io[2] { l, r };
+        float in = 0; for (int i = 0; i < n; ++i) in = std::max (in, std::fabs (l[i]) + std::fabs (r[i]));
+        alone = in > 1e-5f ? 0 : alone + n;
         resampler.up (io, x, n);
         filter.render (x[0], x[1], n * over);
         float top = 0; for (int i = 0; i < n * over; ++i) top = std::max (top, std::fabs (x[0][i]) + std::fabs (x[1][i]));
@@ -158,6 +167,8 @@ private:
     int over = 4;
     std::vector<float> lines;
     Filter filter;
+    int64_t alone = 0;                           // samples since something came in
+    float most = 1;                              // resonance allowed
 };
 }
 std::unique_ptr<Effect> makeDrive() { return std::make_unique<DriveFx>(); }

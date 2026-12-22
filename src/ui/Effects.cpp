@@ -217,7 +217,7 @@ struct EchoView final : View
         }
         const bool sync = values[DelaySync] > 0.5f, link = values[DelayLink] > 0.5f;
         const int mode = int (values[DelayMode] + 0.5f);
-        const auto seconds = [&] (int free, int division, int offset) { return (sync ? float (fxDivisionBeats (int (values[size_t (division)] + 0.5f) + delayDivisions) * 60 / std::max (20.0, double (ui.p.engine.bpm()))) : values[size_t (free)]) * values[size_t (offset)]; };
+        const auto seconds = [&] (int free, int division, int offset) { return float (fxDelayTime ((sync ? fxDivisionBeats (int (values[size_t (division)] + 0.5f) + delayDivisions) * 60 / std::max (1.0, double (ui.p.engine.bpm())) : double (values[size_t (free)])) * double (values[size_t (offset)]))); };
         const float a = seconds (DelayLeft, DelayDivLeft, DelayOffLeft), b = link ? a : seconds (DelayRight, DelayDivRight, DelayOffRight), f = values[DelayFeedback];
         const float span = 4 * std::max (a, b);
         const auto bar = [&] (float t, float level, bool right) { if (t < span && level > 0.02f) g.fillRect (t / span * (r.getWidth() - 3), right ? mid + 1 : mid - level * (mid - 3), 2.5f, level * (mid - 3)); };
@@ -309,7 +309,7 @@ EffectPanel::EffectPanel (Ui& u, int s, int t)
     if (type == FxKind::Drive) for (int i = 0; i < 2; ++i) addAndMakeVisible (curves.add (new Push (i ? "CURVE 2" : "CURVE", [this, i] { editCurve (i); }, "Draw the curve")));
     tick();
 }
-EffectPanel::~EffectPanel() = default;
+EffectPanel::~EffectPanel() { ui.closePopupOf (this); } // the curve being drawn is its own
 int EffectPanel::real (int k) const { auto& q = ui.p.parameter (P::fx (slot, P::FxFirst + k)); return int (std::lround (fxTypes()[size_t (type)].params[size_t (k)].toReal (q.getValue()))); }
 bool EffectPanel::useful (int k) const
 {
@@ -337,7 +337,7 @@ void EffectPanel::editCurve (int i)
     auto e = std::make_unique<ShapeEditor> (ui, [this, i] { return ui.patch().fx.slots[size_t (slot)].curves[size_t (i)]; },
                                             [this, i] (const Shape& s) { ui.p.edit ([&] (Patch& p) { p.fx.slots[size_t (slot)].curves[size_t (i)] = s; }); });
     e->setSize (220, 180);
-    ui.showPopup (std::move (e), ui.root.getLocalArea (this, curves[i]->getBounds()));
+    ui.showPopup (std::move (e), ui.root.getLocalArea (this, curves[i]->getBounds()), this);
 }
 void EffectPanel::tick()
 {

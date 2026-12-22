@@ -140,4 +140,12 @@ private:
     bool mirroring = false;
     std::unique_ptr<Housekeeper> housekeeper;
 };
+
+// While it lives, a new arrangement of the effects waits for its settings.
+struct EffectsHeld
+{
+    explicit EffectsHeld (Processor& x) : p (x) { p.engine.holdEffects (true); }
+    ~EffectsHeld() { p.engine.holdEffects (false); }
+    Processor& p;
+};
 }

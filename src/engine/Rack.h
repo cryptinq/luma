@@ -16,6 +16,8 @@ public:
     // --- Message thread
     void setPatch (const FxPatch&);
     void collect();
+    // Between the two, a new arrangement waits: its settings are not all written yet. May be nested.
+    void hold (bool on) noexcept { held.fetch_add (on ? 1 : -1, std::memory_order_acq_rel); }
     int typeOf (int slot) const noexcept { return types[size_t (slot)].load (std::memory_order_relaxed); } // any thread. -1: empty
     std::shared_ptr<const Effect> effect (int slot) const { return made[size_t (slot)]; } // for its meters
     // --- With the audio stopped
@@ -23,6 +25,9 @@ public:
     void reset() noexcept;
     // --- Audio thread
     void step (const float* params, int n, const FxClock&) noexcept; // params: positions of the slots' parameters, modulated
+    void look() noexcept { ready = held.load (std::memory_order_acquire) <= 0; } // before the changes of parameters are read
+    bool heard (int slot) const noexcept;        // false: nobody can hear its settings jump
+    void sleep() noexcept;                       // everything has died away: the next sound starts afresh
     void rest() noexcept;                        // nothing sounds: changes are taken at once
     void render (int rack, float* l, float* r, int n) noexcept;
     bool silent() const noexcept;                // no tail left
@@ -31,12 +36,14 @@ private:
     struct Node
     {
         int slot = 0, type = 0, rack = 0;
+        uint32_t id = 0;
         Effect* effect = nullptr;
         const FxCurves* curves = nullptr;
         // Of the audio thread's own copy.
         float presence = 0, slope = 0;           // 0: goes around it
         float feed = 0;                          // what enters after a reset comes in gently: a delay would repeat the step
-        bool stays = true;
+        bool stays = true, on = false;
+        float mix = 1;
         std::array<float, kFxParams> norms {}, reals {};
     };
     struct Plan { std::array<Node, kFxSlots> nodes; int count = 0; uint32_t serial = 0; };
@@ -46,6 +53,10 @@ private:
     std::array<std::shared_ptr<Effect>, kFxSlots> made;
     std::array<std::shared_ptr<const FxCurves>, kFxSlots> curves;
     std::array<std::atomic<int>, kFxSlots> types;
+    std::array<std::atomic<uint32_t>, kFxSlots> ids {}; // moves whenever a slot gets or loses its module
+    bool owns (const Node& m) const noexcept { return ids[size_t (m.slot)].load (std::memory_order_acquire) == m.id; } // the values of the slot are still for it
+    std::atomic<int> held { 0 };
+    bool ready = true;
     FxPatch shown;
     double rate = 48000;
     Slot<Plan> plans;

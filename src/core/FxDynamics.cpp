@@ -138,6 +138,7 @@ private:
                 const auto o = state[b].tick (x, g, k);
                 x = x * m0 + o.band * m1 + o.low * m2;
             }
+            heard (peak (x)); // a narrow band rings for long
             l[i] = x.l; r[i] = x.r;
             seen[at++ % seen.size()].store ((x.l + x.r) * 0.5f, std::memory_order_relaxed);
         }

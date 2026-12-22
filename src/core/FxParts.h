@@ -61,16 +61,19 @@ struct OnePole // low-pass
 struct FxLfo
 {
     double phase = 0, delta = 0;
+    bool placed = false;
     void design (bool sync, float hz, int division, int n, double rate, const FxClock& c) noexcept
     {
         const double beats = fxDivisionBeats (division), seconds = beats * 60 / c.bpm;
         delta = sync ? 1 / (seconds * rate) : double (hz) / rate;
         if (sync && c.playing)
         {
+            if (! placed) phase = c.ppq / beats - delta * n;
             double off = c.ppq / beats - (phase + delta * n);
             off -= std::floor (off + 0.5);
             delta += off * 0.05 / n; // after a jump of the song it comes back within a few milliseconds
         }
+        placed = true;
     }
     double next() noexcept { phase += delta; phase -= std::floor (phase); return phase; }
     static float sine (double p) noexcept { return std::sin (float (2 * kPi * p)); }

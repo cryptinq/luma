@@ -244,6 +244,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         {
             const int line = int (v.getProperty ("line", -1)), dest = findParam (v["dest"].toString().toStdString()), source = findSource (v["source"].toString().toStdString());
             if (line < 0 || line >= P::numRoutes || dest < 0 || source == 0) continue;
+            if (P::isFx (dest) && p.fx.slots[size_t (fxSlotOf (dest))].type < 0) continue; // for a module this version does not know
             auto& m = p.routes[size_t (line)];
             m.source = source; m.dest = dest; m.aux = findSource (v["aux"].toString().toStdString());
             m.on = bool (v.getProperty ("on", true)); m.bipolar = bool (v.getProperty ("bipolar", false)); m.invert = bool (v.getProperty ("invert", false));

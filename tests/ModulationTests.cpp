@@ -148,10 +148,16 @@ static void scramble (Processor& p, uint32_t seed)
     p.edit ([&] (Patch& s)
     {
         s.name = "Été \"quoted\"";
+        for (int i = 0; i < 6; ++i)
+        {
+            auto& m = s.fx.slots[size_t (i * 5 + 1)];
+            m.type = int (g() % FxKind::Count); s.fx.racks[0].insert (s.fx.racks[0].begin() + i / 2, i * 5 + 1);
+            m.curves[0].points = { { 0, uni(), 0.3f }, { 1, uni(), 0 } };
+        }
         for (int i = 0; i < P::numRoutes; i += 5)
         {
             auto& r = s.routes[size_t (i)];
-            do r.dest = int (g() % P::Count); while (! registry()[size_t (r.dest)].modulatable);
+            do r.dest = int (g() % P::Count); while (! registry()[size_t (r.dest)].modulatable || (P::isFx (r.dest) && ! fxMeaning (r.dest, s.fx.slots[size_t (fxSlotOf (r.dest))].type)));
             r.source = 1 + int (g() % (Source::Constant));
             r.aux = i % 2 ? int (g() % Source::Constant) : 0;
             r.on = i % 3 != 0; r.bipolar = i % 2 == 0; r.invert = i % 4 == 0;
@@ -198,7 +204,7 @@ TEST_CASE ("state_roundtrip", "[quick]")
         a.getStateInformation (first);
         b.setStateInformation (first.getData(), int (first.getSize()));
         b.getStateInformation (second);
-        CHECK (first == second);
+        CHECK ((first == second));
         const auto x = listen (a), y = listen (b);
         for (float v : x) loudest = std::max (loudest, double (std::fabs (v)));
         worst = std::max (worst, analysis::differenceDb (x, y));

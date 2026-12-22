@@ -321,3 +321,23 @@ TEST_CASE ("Effects page: added, set, moved, copied, removed, and each step undo
     CHECK (rack().size() == size_t (kFxSlots));
     editor.frame(); e->createComponentSnapshot (e->getLocalBounds());
 }
+
+TEST_CASE ("A drawn curve being edited closes with its effect", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("fx");
+    REQUIRE (module::addEffect (p, 0, FxKind::Drive) == 0);
+    editor.frame();
+    p.setParam (P::fx (0, P::FxFirst + int (FxP::DriveShape)), 1);
+    editor.frame();
+    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "CURVE 2"; });
+    REQUIRE (b != nullptr);
+    b->onClick(); editor.frame();
+    const auto open = [&] { return findPart<juce::CallOutBox> (editor.content, [] (juce::CallOutBox&) { return true; }) != nullptr; };
+    CHECK (open());
+    while (p.canUndo()) p.undo();
+    editor.frame(); editor.frame();
+    CHECK_FALSE (open());
+}
