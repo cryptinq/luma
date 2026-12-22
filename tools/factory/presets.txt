@@ -1580,7 +1580,7 @@ macro Upper : b.level 35%
 = Rust Drinker ; Bass ; distorted, industrial, loud ; It has been in the water for a long time.
 a Iron Hull ; position 25% ; octave -1 ; level 70% ; phase_random 0% ; warp1_mode Hard ; warp1_amount 30%
 noise Machine Room ; level 14%
-f1 dirty_lp24 ; cutoff 1.2 kHz ; resonance 18% ; drive 45%
+f1 dirty ; cutoff 1.2 kHz ; resonance 18% ; drive 45%
 e1 1ms 1s 85% 60ms
 > mod_wheel a.warp1_amount 50%
 > velocity f1.cutoff 16%
@@ -1927,7 +1927,7 @@ macro Echo : fx1.mix 35%
 a Worn Saw ; position 40% ; level 54%
 b Worn Saw ; position 60% ; level 46% ; fine 8
 c Rounded Square ; position 60% ; octave -1 ; level 40% ; fine -6
-f1 transistor_lp24 ; cutoff 1.4 kHz ; resonance 22% ; key_track 50% ; drive 20%
+f1 transistor ; cutoff 1.4 kHz ; resonance 22% ; key_track 50% ; drive 20%
 mono on
 porta_time 35ms
 e1 3ms 1s 85% 100ms
@@ -3107,7 +3107,7 @@ macro Echo : fx1.mix 35%
 = Diesel ; Sequence ; industrial, rhythmic, hard ; Starts at the first turn of the key.
 a Iron Hull ; position 30% ; octave -1 ; level 62% ; phase_random 0%
 noise Machine Room ; level 26%
-f1 dirty_lp12 ; cutoff 900 Hz ; resonance 30% ; drive 40%
+f1 dirty ; cutoff 900 Hz ; resonance 30% ; drive 40%
 arp Machine Funk ; division 1/16 ; gate 60%
 e1 0.5ms 170ms 30% 50ms
 e2 0.5ms 100ms 0% 50ms
@@ -3456,3 +3456,21 @@ macro Depth : f1.cutoff -26%
 macro Blips : b.level 24%
 macro Size : noise.coarse -10%
 macro Space : fx2.mix 40%
+
+= Morning Shift ; Pluck ; muted, guitar, funk ; Palm on the strings.
+a Saw Meets Pulse ; position 20% ; level 62% ; phase_random 0%
+noise Bow ; level 0%
+f1 lp12 ; cutoff 900 Hz ; resonance 14% ; key_track 50%
+e1 0.5ms 200ms 0% 60ms
+e2 0.5ms 70ms 0% 50ms
+> env2 f1.cutoff 26%
+> env2 noise.level 20%
+> velocity f1.cutoff 16%
+> mod_wheel e1.decay 14%
+fx compressor ; ratio 3 ; gain 3 dB
+fx chorus ; mix 22%
+vel 45%
+macro Palm : e1.decay 16%
+macro Tone : f1.cutoff 26%
+macro Nail : noise.level 24%
+macro Chorus : fx2.mix 40%
