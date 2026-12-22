@@ -286,16 +286,19 @@ fn n6(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"values":{out:?},"begun":{begun},"ended":{ended},"points":{},"last":{last}}}"#, points.len()))
 }
 
-/// The gate of the test sound opens on every eighth note of the song: gives where it should.
+/// The gate of the test sound opens on every eighth note of the song, and its arpeggiator and its clip play
+/// one for the first half of it: gives where they should.
 fn n7(folder: &Path, work: &Path) -> Res<String> {
     let (cat, e) = scan(folder)?;
     let mut s = song(&e, 120.0, &[(0.0, 64.0, 105, 127)]);
-    give(&mut s, &work.join("gate.houle"))?;
     s.project.tempo.points = vec![TempoPoint { at: Ticks::ZERO, bpm: 90.0 }, TempoPoint { at: q(8.0), bpm: 170.0 }, TempoPoint { at: q(12.0), bpm: 170.0 }];
     // Off the beat on purpose, and jumps fall while the gate is closed.
     s.project.loop_brace = TickRange { start: q(2.4), len: q(3.5) };
     let mut out = vec![];
-    for (name, looped, jump) in [("tempo", false, false), ("loop", true, false), ("jump", false, true)] {
+    let cases = [("tempo", false, false), ("loop", true, false), ("jump", false, true)];
+    for (sound, (case, looped, jump)) in ["gate", "arp", "clip"].iter().filter(|x| work.join(format!("{x}.houle")).exists()).flat_map(|x| cases.map(|c| (*x, c))) {
+        let name = format!("{sound}-{case}");
+        give(&mut s, &work.join(format!("{sound}.houle")))?;
         s.project.loop_on = looped;
         let r = load(&s, &cat, 48_000, true)?;
         let lib = Library { rate: 48_000, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
@@ -332,6 +335,24 @@ fn n7(folder: &Path, work: &Path) -> Res<String> {
         out.push(format!(r#"{{"name":"{name}","edges":[{}],"jumps":{jumps:?}}}"#, edges.join(",")));
     }
     Ok(format!(r#"{{"cases":[{}]}}"#, out.join(",")))
+}
+
+/// The arpeggiator of a silent track plays the instrument of another one, which listens to it.
+fn n11(folder: &Path, work: &Path) -> Res<String> {
+    use nova_core::mixer::{MidiSource, Monitor};
+    let (cat, e) = scan(folder)?;
+    let mut s = song(&e, 120.0, &[(0.0, 64.0, 105, 127)]);
+    give(&mut s, &work.join("arp-out.houle"))?;
+    let other = edit::add_track(&mut s.project, TrackKind::Midi, None);
+    let device = edit::insert_device(&mut s.project, other, 0, DeviceKind::Plugin(Box::new(Plugin::new(e.id.clone(), e.instrument)))).unwrap();
+    let bytes = std::fs::read(work.join("short.houle")).map_err(|e| e.to_string())?;
+    edit::device_mut(&mut s.project, device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
+    let t = s.project.tracks.iter_mut().find(|t| t.id == other).ok_or("no second track")?;
+    t.midi.input = MidiSource::Track(s.track);
+    t.routing.monitor = Monitor::In;
+    let r = load(&s, &cat, 48_000, true)?;
+    write(work.join("n11.f32"), &render(&s, &r, 48_000, 512, 6.0))?;
+    Ok("{}".into())
 }
 
 /// Real time: a thread of its own, on the clock, with blocks of uneven sizes, while the main thread
@@ -527,6 +548,7 @@ fn main() -> std::process::ExitCode {
         "N5-reopened" => n5(folder, work, true),
         "N6" => n6(folder, work),
         "N7" => n7(folder, work),
+        "N11" => n11(folder, work),
         "N8" => n8(folder, work),
         "N9" => n9(folder, work),
         "N10" => n10(folder, work),
