@@ -190,8 +190,8 @@ def tests(b, phase, quick):
     with tempfile.TemporaryDirectory() as tmp:
         measures, junit = Path(tmp) / "m.jsonl", Path(tmp) / "r.xml"
         spec = ["[quick]"] if quick else []
-        code, out = run(heavy(screen([binary(b, "houle-tests"), *spec, "--reporter", f"junit::out={junit}", "--reporter", "console"])),
-                        timeout=7200, env={"HOULE_MEASURES": str(measures)})
+        code, out = run(heavy(screen([binary(b, "houle-tests"), *spec, "-d", "yes", "--reporter", f"junit::out={junit}", "--reporter", "console"])),
+                        timeout=3000, env={"HOULE_MEASURES": str(measures)})
         cases, bad = 0, []
         if junit.exists():
             for c in ET.parse(junit).getroot().iter("testcase"):
@@ -201,7 +201,8 @@ def tests(b, phase, quick):
         ok = code == 0 and cases > 0 and not bad
         row("unit tests", f"{cases - len(set(bad))}/{cases}", "all, none skipped", ok)
         if not ok:
-            tail(out, 60)
+            # The durations say which test was running when the time ran out: the one after the last that is named.
+            tail("\n".join(x for x in out.splitlines() if not re.match(r"\s*\d+\.\d+ s: ", x)) if code != 124 else out, 60)
         got = {}
         if measures.exists():
             for line in measures.read_text().splitlines():
