@@ -105,7 +105,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 - **Place** : l'éditeur couvre la page et les modulateurs, pas l'en-tête ni le clavier. Choisir une image déplace la position de l'oscillateur : on entend ce que l'on voit.
 - **Dessin entendu en direct** : la table est republiée au plus six fois par seconde, car chaque remplacement est un court silence. Un geste reste un seul pas d'annulation.
-- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer.
+- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer. Les courbes et les lignes de matrice restées comme Houle les donne ne sont pas gardées non plus, et deux pas voisins partagent le même patch : N10 a montré que chaque preset parcouru coûtait 38 Ko, il en coûte 9.
 - **WAV sans bloc `clm `** : lu tel quel si sa longueur est un multiple de 2048 échantillons et tient en 256 images. Sinon, l'import propose ses modes.
 - **Capture** : à la note où un tour dure 2048 échantillons. L'oscillateur seul est pris sans modulation ni accord, une image par position ; ses warps passent alors à Off, puisqu'ils sont dans la table.
 - **Nom** : une table modifiée porte « (edited) » jusqu'à son export.

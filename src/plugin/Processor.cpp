@@ -261,13 +261,13 @@ void Processor::endEdit()
     Step s;
     for (auto& t : touched) if (const float now = parameter (t.param).getValue(); now != t.from) s.values.push_back ({ t.param, t.from, now });
     const auto now = patch();
-    if (! (before == now)) { const auto last = undoList.empty() ? nullptr : undoList.back().to; s.from = last && *last == before ? last : std::make_shared<const Patch> (std::move (before)); // most steps start where the one before ended
+    if (! (before == now)) { const auto last = undoList.empty() ? nullptr : undoList.back().to; s.follows = last && *last == before; s.from = s.follows ? last : std::make_shared<const Patch> (std::move (before)); // most steps start where the one before ended
         s.to = std::make_shared<Patch> (now); }
     if (s.values.empty() && ! s.from) return;
     s.whole = whole;
     undoList.push_back (std::move (s));
     // No limit to the steps. The older ones keep their tables without what is needed to play them.
-    if (undoList.size() > 4) pack (undoList[undoList.size() - 5]);
+    if (const size_t n = undoList.size(); n > 4) pack (undoList[n - 5], n > 5 ? &undoList[n - 6] : nullptr);
     redoList.clear();
 }
 
@@ -295,13 +295,38 @@ void Processor::setParam (int index, float norm)
     endEdit();
 }
 
-void Processor::pack (Step& s)
+// The curves that are as Houle gives them, and the lines of the matrix that do nothing, are most of a patch.
+// A step that waits keeps them empty.
+template <class F> static void usualCurves (Patch& p, F&& each)
 {
+    static const Patch usual;
+    for (auto& r : p.routes) { each (r.curve, Route::straight()); each (r.auxCurve, Route::straight()); }
+    for (size_t i = 0; i < p.lfos.size(); ++i) each (p.lfos[i], usual.lfos[i]);
+    for (auto& r : p.remaps) each (r, Route::straight());
+    for (auto& x : p.fx.slots) for (auto& c : x.curves) each (c, FxPatch::Slot::line());
+}
+static void lighten (Patch& p)
+{
+    while (! p.routes.empty() && p.routes.back() == Route()) p.routes.pop_back();
+    p.routes.shrink_to_fit();
+    usualCurves (p, [] (Shape& c, const Shape& usual) { if (c == usual) std::vector<ShapePoint>().swap (c.points); });
+}
+static void complete (Patch& p)
+{
+    p.routes.resize (size_t (P::numRoutes));
+    usualCurves (p, [] (Shape& c, const Shape& usual) { if (c.points.empty()) c = usual; });
+}
+
+void Processor::pack (Step& s, const Step* previous)
+{
+    s.values.shrink_to_fit();
     for (auto* side : { &s.from, &s.to })
         if (*side)
         {
+            if (side == &s.from && s.follows && previous && previous->to) { s.from = previous->to; continue; } // the same patch, packed already
             auto p = std::make_shared<Patch> (**side);
             for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes()) t = t->packed();
+            lighten (*p);
             *side = std::move (p);
         }
 }
@@ -316,6 +341,7 @@ void Processor::go (const Step& s, bool back)
         const juce::ScopedLock l (lock);
         const auto before = current.tables;
         current = back ? *s.from : *s.to;
+        complete (current);
         for (size_t i = 0; i < current.tables.size(); ++i) 
         {
             auto& t = current.tables[i];

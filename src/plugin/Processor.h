@@ -128,10 +128,11 @@ private:
         struct Value { int param; float from, to; };
         std::vector<Value> values;
         std::shared_ptr<const Patch> from, to;             // empty when the patch did not change
+        bool follows = false;                              // it starts where the step before ended
         bool whole = false;                                // another sound: it goes out before this one is heard
     };
     void go (const Step&, bool back);
-    static void pack (Step&);
+    static void pack (Step&, const Step* previous);
     void tellHost (const FxPatch& old, const FxPatch& now);
     void forgetIfAsked();
     std::vector<Step::Value> touched;

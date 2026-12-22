@@ -661,3 +661,39 @@ TEST_CASE ("The browser", "[quick]")
     b.rescan(); // and the window may close while the disk is read
     window.reset();
 }
+
+#if defined(__GLIBC__)
+#include <malloc.h>
+TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]")
+{
+    const Home home;
+    Processor p;
+    p.prepareToPlay (48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& b = e.content.presets();
+    juce::AudioBuffer<float> audio (2, 512);
+    std::vector<double> live;
+    for (int turn = 0; turn < 5; ++turn)
+    {
+        for (int i = 0; i < int (factory::presets().size()); ++i)
+        {
+            b.step (1);
+            REQUIRE (wait (e, [&] { return ! b.busy(); }));
+            for (int k = 0; k < 40; ++k) { juce::MidiBuffer m; if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0); if (k == 20) m.addEvent (juce::MidiMessage::noteOff (1, 48), 0); p.processBlock (audio, m); }
+            for (int k = 0; k < 4; ++k) e.frame();
+        }
+        const auto m = mallinfo2();
+        live.push_back (double (m.uordblks + m.hblkhd) / 1048576);
+        std::printf ("turn %d: live %.2f MB, free in the heap %.2f MB\n", turn, live.back(), double (m.fordblks) / 1048576);
+    }
+    // The steps of undo are all there, and exact.
+    const auto last = p.sound();
+    int back = 0; while (p.undo()) ++back;
+    CHECK (back == 5 * int (factory::presets().size()));
+    CHECK (p.patch().routes.size() == size_t (P::numRoutes)); CHECK (p.patch() == Sound (plain ("Init")).patch);
+    while (p.redo()) {}
+    CHECK (p.sound().values == last.values); CHECK (p.patch().fx == last.patch.fx); CHECK (p.patch().routes == last.patch.routes); CHECK (p.patch().lfos == last.patch.lfos);
+    measure ("memory_presets", live[4] - live[2], "<=", 2, "MB");
+}
+#endif
