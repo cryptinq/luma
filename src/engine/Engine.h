@@ -39,6 +39,7 @@ public:
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
+    float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
 
     // --- Audio thread
@@ -47,21 +48,32 @@ public:
 private:
     struct Voice;
     struct Motion;
+    struct Shared;
+    struct Key { uint8_t channel, key; bool operator== (const Key&) const = default; };
     void midi (const MidiEvent&) noexcept;
     void noteOn (int channel, int key, int velocity) noexcept;
     void noteOff (int channel, int key, int velocity) noexcept;
-    void startVoice (Voice&, int channel, int key, float velocity, bool steal) noexcept;
+    void play (int channel, int key, float velocity, bool tied) noexcept; // tied: another key is held
+    void prime (Voice&) noexcept;                  // sources and routes as they are now, before the first step
+    void setFixedSources (Voice&) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
-    void beginStep (int samples) noexcept;
+    void beginStep() noexcept;
+    void endStep() noexcept;
+    void cutStep() noexcept;                       // an event: everything goes back to where it is now
+    bool sharedLfo (int l) const noexcept;
+    bool needsFastSteps() const noexcept;
+    void moveOn (Voice&, Motion&, int samples, int ahead) noexcept;
+    void moveOn (Shared&, int samples, int ahead) noexcept;
     void stepVoice (Voice&, int samples) noexcept;
     void smoothParams (int samples) noexcept;
+    void setBase (size_t param, float value) noexcept;
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
     void render (float* l, float* r, int n) noexcept;
     void applyQuality() noexcept;
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
     Envelope::Settings envSettings (int index, const float* values) const noexcept;
-    void advanceLfo (Lfo&, int index, const float* values, int samples) noexcept;
+    void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
     void show() noexcept;
     float notePitch (int key) const noexcept { return float (key); }
 
@@ -74,14 +86,17 @@ private:
     std::array<int, P::Count> moving {};
     std::array<bool, P::Count> isMoving {};
     int numMoving = 0;
+    std::array<float, P::Count> normAt {}, midAt {}; // where the values moved by this step were
+    std::array<int, P::Count> moved {};
+    int numMoved = 0;
 
     Slot<ModPlan> planSlot;
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
     const ModPlan* plan = nullptr;
-    float tableFade[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
+    float tableFade[P::numOscs] {}, tableFadeAt[P::numOscs] {}, tableFadeSlope[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
 
     std::vector<Voice> voices;
-    std::unique_ptr<Motion> freeMotion;            // LFOs shared by all the voices
+    std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step
     Voice* last = nullptr;                         // the last voice played drives the global destinations
     std::array<float, Source::Count> globalSources {};
     std::array<uint32_t, kMaxUnison> lastPhases[P::numOscs] {};
@@ -90,14 +105,13 @@ private:
     double rate = 48000;
     int oversampling = 2;
     std::atomic<bool> offline { false };
-    uint64_t time = 0, order = 0;
+    uint64_t time = 0, order = 0, notes = 0;
     int stepLength = kTick, stepLeft = 0;
     int64_t idle = 0;
     float volume = 0, volumeStep = 0;
-    bool pedal = false;
+    bool pedal = false, quiet = false;
     float bend = 0;
-    uint8_t held[128] {};
-    std::array<uint8_t, 128> stack {}; int stackSize = 0; // keys held, for mono playing
+    std::array<Key, 256> stack {}; int stackSize = 0; // keys held, for mono playing
     bool alternate = false;
     Transport transport;
 
@@ -107,6 +121,7 @@ private:
     Halfband<6> down4[2];
     float mix[2][kMaxSegment] {};
     std::atomic<int> shownVoices { 0 };
+    std::atomic<float> shownBpm { 120 };
     std::array<std::atomic<float>, P::Count> shownValues {};
     std::array<std::atomic<float>, Source::Count> shownSources {};
     std::array<std::atomic<float>, kNumLfos> shownLfo {};

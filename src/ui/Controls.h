@@ -37,8 +37,8 @@ private:
     juce::String caption;
     float shown = -1, live = -1, dragValue = 0;
     int version = -1, lastY = 0, line = -1;
-    bool dragging = false, toggled = false, overRim = false;
-    std::unique_ptr<juce::TextEditor> editor;
+    bool toggled = false, overRim = false;
+    std::unique_ptr<Gesture> gesture;
 };
 
 // A switch bound to a parameter.
@@ -63,6 +63,7 @@ public:
     void clicked() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
     int dropParam() const override { return param.index; }
 private:
     void tick() override;

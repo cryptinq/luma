@@ -8,10 +8,12 @@
 
 namespace houle
 {
+class Processor;
 class Parameter final : public juce::AudioProcessorParameterWithID
 {
 public:
-    Parameter (Engine&, int index);
+    Parameter (Processor&, Engine&, int index);
+    void change (float norm); // by the user: what undo goes back on. Between beginEdit() and endEdit().
     const ParamInfo& info;
     const int index;
     float getValue() const override { return engine.getParam (index); }
@@ -21,16 +23,17 @@ public:
     bool isDiscrete() const override { return info.discrete(); }
     bool isBoolean() const override { return info.curve == Curve::Toggle; }
     juce::String getText (float v, int) const override { return juce::String::fromUTF8 (info.text (v).c_str()); }
-    float getValueForText (const juce::String& t) const override { float n = 0; info.parse (t.toStdString(), n); return n; }
+    float getValueForText (const juce::String& t) const override { float n = 0; info.parse (t.toStdString(), n, double (engine.bpm())); return n; }
 
 private:
+    Processor& owner;
     Engine& engine;
 };
 
-// A complete sound: what a preset holds, and what one step of undo restores.
+// A complete sound: what a preset holds.
 struct Sound { std::vector<float> values; Patch patch; };
 
-class Processor final : public juce::AudioProcessor
+class Processor final : public juce::AudioProcessor, private juce::MidiKeyboardState::Listener
 {
 public:
     Processor();
@@ -62,17 +65,20 @@ public:
     // --- The sound being edited. Any thread but the audio thread.
     Patch patch() const;
     Sound sound() const;
-    void setSound (const Sound&);
+    void setSound (const Sound&);                          // comes from the host: forgets the steps of undo
+    void load (const Sound&);                              // comes from the user: one step of undo
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
-    // Changes made between the two are one step of undo. Calls may be nested.
+    // Changes made between the two are one step of undo. Calls may be nested. A step holds only what
+    // the user has changed: automation and MIDI controllers are left alone.
     void beginEdit();
     void endEdit();
     void edit (const std::function<void (Patch&)>&);       // one step on its own, or a part of the current one
     void setParam (int index, float norm);                 // one step on its own, or a part of the current one
     bool undo();
     bool redo();
-    bool canUndo() const { return ! undoList.empty(); }
-    bool canRedo() const { return ! redoList.empty(); }
+    bool canUndo() { forgetIfAsked(); return ! undoList.empty(); }
+    bool canRedo() { forgetIfAsked(); return ! redoList.empty(); }
+    void touch (int param);
 
     // Modulations. The amount is the parameter of the line.
     int addRoute (int source, int dest, float amount = 0.25f); // the line, or -1 when all 64 are taken
@@ -90,7 +96,7 @@ public:
     int controllerOf (int param) const;
     std::array<std::atomic<int>, 128> controllers;         // parameter, or -1
 
-    juce::MidiKeyboardState keyboard;                      // the keyboard on screen
+    juce::MidiKeyboardState keyboard;                      // the keyboard on screen. Message thread only: it locks.
     Engine engine;
     std::atomic<int> editorWidth { 0 };
 
@@ -105,8 +111,28 @@ private:
     Patch current;
     std::atomic<int> changes { 0 };
     int depth = 0;
-    Sound before;
-    std::vector<Sound> undoList, redoList;
+    struct Step
+    {
+        struct Value { int param; float from, to; };
+        std::vector<Value> values;
+        std::shared_ptr<const Patch> from, to;             // empty when the patch did not change
+    };
+    void go (const Step&, bool back);
+    void forgetIfAsked();
+    std::vector<Step::Value> touched;
+    Patch before;
+    std::vector<Step> undoList, redoList;
+    std::atomic<bool> forget { false };
+
+    // Keys played on screen go to the audio thread, and the other way round, without a lock.
+    void handleNoteOn (juce::MidiKeyboardState*, int channel, int key, float velocity) override;
+    void handleNoteOff (juce::MidiKeyboardState*, int channel, int key, float velocity) override;
+    void pushKey (MidiEvent);
+    juce::AbstractFifo keyFifo { 256 };
+    std::array<MidiEvent, 256> keyEvents {};
+    std::array<std::atomic<bool>, 128> keyDown {};
+    std::array<bool, 128> keyShown {};
+    bool mirroring = false;
     std::unique_ptr<Housekeeper> housekeeper;
 };
 }

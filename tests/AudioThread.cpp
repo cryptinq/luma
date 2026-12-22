@@ -35,6 +35,8 @@ int pthread_mutex_lock (pthread_mutex_t* m)
 #else
 void* operator new (size_t n) { note(); if (void* p = std::malloc (n ? n : 1)) return p; throw std::bad_alloc(); }
 void* operator new[] (size_t n) { return operator new (n); }
+void* operator new (size_t n, const std::nothrow_t&) noexcept { note(); return std::malloc (n ? n : 1); }
+void* operator new[] (size_t n, const std::nothrow_t&) noexcept { note(); return std::malloc (n ? n : 1); }
 void operator delete (void* p) noexcept { if (p) note(); std::free (p); }
 void operator delete[] (void* p) noexcept { operator delete (p); }
 void operator delete (void* p, size_t) noexcept { operator delete (p); }

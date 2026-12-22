@@ -105,7 +105,7 @@ void Floater::paint (juce::Graphics& g)
     g.drawText (caption, captionRow, juce::Justification::centred, false);
     g.setColour (theme::text.withMultipliedAlpha (strength));
     g.setFont (theme::value (10));
-    g.drawText (line >= 0 && dragging ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
+    g.drawText (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
                 valueRow.expanded (6, 0), juce::Justification::centred, false);
 }
 
@@ -121,7 +121,7 @@ int Floater::lineAt (juce::Point<float> p)
     return lines[size_t (std::min (k, int (lines.size()) - 1))];
 }
 
-void Floater::set (float n) { param.setValueNotifyingHost (param.info.snap (juce::jlimit (0.0f, 1.0f, n))); }
+void Floater::set (float n) { param.change (param.info.snap (juce::jlimit (0.0f, 1.0f, n))); }
 
 void Floater::mouseMove (const juce::MouseEvent& e)
 {
@@ -131,20 +131,20 @@ void Floater::mouseMove (const juce::MouseEvent& e)
 void Floater::mouseDown (const juce::MouseEvent& e)
 {
     if (! isEnabled()) return;
+    gesture.reset();
     if (e.mods.isPopupMenu()) { parameterMenu (ui, param.index, *this); return; }
     if (e.mods.isCommandDown()) { ui.p.setParam (param.index, param.getDefaultValue()); return; }
-    ui.p.beginEdit();
-    dragging = true; toggled = false;
+    toggled = false;
     lastY = e.y;
     line = lineAt (e.position);
     auto& q = line >= 0 ? ui.p.parameter (P::matrix (line)) : param;
     dragValue = q.getValue();
-    q.beginChangeGesture();
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> { q.index });
     if (line < 0) e.source.enableUnboundedMouseMovement (true, true);
 }
 void Floater::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! dragging) return;
+    if (! gesture) return;
     if (line >= 0 && e.mods.isAltDown())
     {
         // Alt: unipolar or bipolar, once per gesture.
@@ -153,16 +153,14 @@ void Floater::mouseDrag (const juce::MouseEvent& e)
     }
     dragValue = juce::jlimit (0.0f, 1.0f, dragValue + float (lastY - e.y) * (e.mods.isShiftDown() ? 0.0005f : 0.005f));
     lastY = e.y;
-    if (line >= 0) { ui.p.parameter (P::matrix (line)).setValueNotifyingHost (dragValue); repaint(); }
+    if (line >= 0) { ui.p.parameter (P::matrix (line)).change (dragValue); repaint(); }
     else set (dragValue);
 }
 void Floater::mouseUp (const juce::MouseEvent&)
 {
-    if (! dragging) return;
-    dragging = false;
-    (line >= 0 ? ui.p.parameter (P::matrix (line)) : param).endChangeGesture();
+    if (! gesture) return;
+    gesture.reset();
     line = -1;
-    ui.p.endEdit();
     repaint();
 }
 void Floater::mouseDoubleClick (const juce::MouseEvent& e) { if (isEnabled() && ! e.mods.isPopupMenu() && ! e.mods.isCommandDown()) editText(); }
@@ -182,25 +180,7 @@ bool Floater::keyPressed (const juce::KeyPress& k)
     return true;
 }
 
-void Floater::editText()
-{
-    editor = std::make_unique<juce::TextEditor>();
-    addAndMakeVisible (*editor);
-    editor->setBounds (getLocalBounds().removeFromBottom (18));
-    editor->setFont (theme::value (11));
-    editor->setText (param.getText (param.getValue(), 0), false);
-    editor->selectAll();
-    editor->grabKeyboardFocus();
-    const auto close = [this] { juce::MessageManager::callAsync ([s = SafePointer<Floater> (this)] { if (s) s->editor.reset(); }); };
-    editor->onReturnKey = [this, close]
-    {
-        float n;
-        if (param.info.parse (editor->getText().toStdString(), n)) ui.p.setParam (param.index, n);
-        close();
-    };
-    editor->onEscapeKey = close;
-    editor->onFocusLost = close;
-}
+void Floater::editText() { ui.typeValue (param.index, *this, getLocalBounds().removeFromBottom (18)); }
 
 namespace
 {
@@ -211,7 +191,7 @@ struct ParamValue final : juce::AccessibilityValueInterface
     double getCurrentValue() const override { return param.getValue(); }
     juce::String getCurrentValueAsString() const override { return param.getText (param.getValue(), 0); }
     void setValue (double v) override { ui.p.setParam (param.index, float (v)); }
-    void setValueAsString (const juce::String& s) override { float n; if (param.info.parse (s.toStdString(), n)) ui.p.setParam (param.index, n); }
+    void setValueAsString (const juce::String& s) override { float n; if (param.info.parse (s.toStdString(), n, double (ui.p.engine.bpm()))) ui.p.setParam (param.index, n); }
     AccessibleValueRange getRange() const override { return { { 0, 1 }, 0.01 }; }
     Ui& ui;
     Parameter& param;
@@ -235,7 +215,12 @@ Switch::Switch (Ui& u, int i, juce::String c, juce::String help) : Button (c), L
 }
 void Switch::tick() { if (const bool on = param.getValue() > 0.5f; on != getToggleState()) setToggleState (on, juce::dontSendNotification); }
 void Switch::clicked() { ui.p.setParam (param.index, param.getValue() > 0.5f ? 0.0f : 1.0f); tick(); }
-void Switch::mouseDown (const juce::MouseEvent& e) { if (e.mods.isPopupMenu()) parameterMenu (ui, param.index, *this); else Button::mouseDown (e); }
+void Switch::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu()) parameterMenu (ui, param.index, *this);
+    else if (e.mods.isCommandDown()) ui.p.setParam (param.index, param.getDefaultValue());
+    else Button::mouseDown (e);
+}
 void Switch::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -256,10 +241,25 @@ Choice::Choice (Ui& u, int i, juce::String c, juce::String help) : Button (u.p.p
     setTooltip (help.isEmpty() ? param.getName (64) : param.getName (64) + ": " + help);
 }
 void Choice::tick() { if (param.getValue() != shown) { shown = param.getValue(); repaint(); } }
-void Choice::mouseDown (const juce::MouseEvent& e) { if (e.mods.isPopupMenu()) parameterMenu (ui, param.index, *this); else Button::mouseDown (e); }
+void Choice::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu()) parameterMenu (ui, param.index, *this);
+    else if (e.mods.isCommandDown()) ui.p.setParam (param.index, param.getDefaultValue());
+    else Button::mouseDown (e);
+}
 void Choice::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
 {
     if (w.deltaY != 0) ui.p.setParam (param.index, param.getValue() + (w.deltaY > 0 ? -1.0f : 1.0f) / float (param.getNumSteps() - 1));
+}
+bool Choice::keyPressed (const juce::KeyPress& k)
+{
+    // Typing goes straight to the item: "1/8" and return.
+    if (! k.getModifiers().isCommandDown() && juce::CharacterFunctions::isLetterOrDigit (k.getTextCharacter()))
+    {
+        ui.typeValue (param.index, *this, getLocalBounds().removeFromBottom (20));
+        return true;
+    }
+    return Button::keyPressed (k);
 }
 void Choice::clicked()
 {

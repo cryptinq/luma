@@ -4,10 +4,11 @@
 
 namespace houle
 {
-Parameter::Parameter (Engine& e, int i)
+Parameter::Parameter (Processor& p, Engine& e, int i)
     : AudioProcessorParameterWithID ({ registry()[size_t (i)].id, 1 }, registry()[size_t (i)].name,
                                      juce::AudioProcessorParameterWithIDAttributes().withAutomatable (registry()[size_t (i)].automatable)),
-      info (registry()[size_t (i)]), index (i), engine (e) {}
+      info (registry()[size_t (i)]), index (i), owner (p), engine (e) {}
+void Parameter::change (float v) { owner.touch (index); setValueNotifyingHost (v); }
 
 // Releases what the audio thread has finished with, and tells the host about the parameters moved
 // by MIDI controllers.
@@ -22,6 +23,14 @@ struct Processor::Housekeeper final : juce::Timer
         for (size_t c = 0; c < 128; ++c)
             if (owner.turned[c].exchange (false))
                 if (const int i = owner.controllers[c]; i >= 0) owner.parameter (i).sendValueChangedMessageToListeners (owner.parameter (i).getValue());
+        owner.mirroring = true;
+        for (size_t k = 0; k < 128; ++k)
+            if (const bool down = owner.keyDown[k].load (std::memory_order_relaxed); down != owner.keyShown[k])
+            {
+                owner.keyShown[k] = down;
+                down ? owner.keyboard.noteOn (1, int (k), 0.8f) : owner.keyboard.noteOff (1, int (k), 0);
+            }
+        owner.mirroring = false;
     }
     Processor& owner;
     int count = 0;
@@ -31,15 +40,25 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
 {
     for (int i = 0; i < P::Count; ++i)
     {
-        auto p = std::make_unique<Parameter> (engine, i);
+        auto p = std::make_unique<Parameter> (*this, engine, i);
         params.push_back (p.get());
         addParameter (p.release());
     }
     for (auto& c : controllers) c = -1;
     events.resize (8192);
+    keyboard.addListener (this);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
-Processor::~Processor() = default;
+Processor::~Processor() { keyboard.removeListener (this); }
+
+void Processor::handleNoteOn (juce::MidiKeyboardState*, int c, int k, float v) { pushKey ({ 0, uint8_t (0x90 | (c - 1)), uint8_t (k), uint8_t (juce::jlimit (1, 127, juce::roundToInt (v * 127))) }); }
+void Processor::handleNoteOff (juce::MidiKeyboardState*, int c, int k, float) { pushKey ({ 0, uint8_t (0x80 | (c - 1)), uint8_t (k), 64 }); }
+void Processor::pushKey (MidiEvent e)
+{
+    if (mirroring) return; // it is only being shown
+    const auto w = keyFifo.write (1);
+    if (w.blockSize1 > 0) keyEvents[size_t (w.startIndex1)] = e;
+}
 
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -54,12 +73,19 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 {
     const int n = buffer.getNumSamples();
     int count = 0;
-    keyboard.processNextMidiBuffer (midi, 0, n, true);
+    {
+        const auto r = keyFifo.read (keyFifo.getNumReady());
+        for (int i = 0; i < r.blockSize1; ++i) events[size_t (count++)] = keyEvents[size_t (r.startIndex1 + i)];
+        for (int i = 0; i < r.blockSize2; ++i) events[size_t (count++)] = keyEvents[size_t (r.startIndex2 + i)];
+    }
     for (const auto m : midi)
         if (m.numBytes >= 2 && m.numBytes <= 3 && count < int (events.size()))
         {
-            if ((m.data[0] & 0xF0) == 0xB0 && m.numBytes == 3)
+            const int kind = m.data[0] & 0xF0;
+            if ((kind == 0x90 || kind == 0x80) && m.numBytes == 3) keyDown[m.data[1] & 127].store (kind == 0x90 && m.data[2] > 0, std::memory_order_relaxed);
+            if (kind == 0xB0 && m.numBytes == 3)
             {
+                if (m.data[1] == 120 || m.data[1] == 123) for (auto& k : keyDown) k.store (false, std::memory_order_relaxed);
                 const size_t cc = m.data[1] & 127;
                 if (learningParam.load (std::memory_order_relaxed) >= 0) learned = int (cc);
                 if (const int i = controllers[cc].load (std::memory_order_relaxed); i >= 0)
@@ -129,22 +155,45 @@ void Processor::setSound (const Sound& s)
     }
     for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
         if (parameter (i).getValue() != s.values[size_t (i)]) parameter (i).setValueNotifyingHost (s.values[size_t (i)]);
+    forget = true;
 }
 
-void Processor::beginEdit() { if (depth++ == 0) before = sound(); }
+void Processor::load (const Sound& s)
+{
+    beginEdit();
+    edit ([&] (Patch& p) { p = s.patch; });
+    for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
+        if (parameter (i).getValue() != s.values[size_t (i)]) parameter (i).change (s.values[size_t (i)]);
+    endEdit();
+}
+
+void Processor::forgetIfAsked() { if (forget.exchange (false)) { undoList.clear(); redoList.clear(); } }
+
+void Processor::touch (int param)
+{
+    jassert (depth > 0);
+    for (auto& t : touched) if (t.param == param) return;
+    touched.push_back ({ param, parameter (param).getValue(), 0 });
+}
+
+void Processor::beginEdit()
+{
+    if (depth++ > 0) return;
+    forgetIfAsked();
+    before = patch();
+    touched.clear();
+}
 
 void Processor::endEdit()
 {
     jassert (depth > 0);
     if (--depth > 0) return;
-    const auto now = sound();
-    const auto same = [] (const Sound& a, const Sound& b)
-    {
-        return a.values == b.values && a.patch.routes == b.patch.routes && a.patch.lfos == b.patch.lfos && a.patch.velocity == b.patch.velocity
-            && a.patch.note == b.patch.note && a.patch.macroNames == b.patch.macroNames && a.patch.tables == b.patch.tables && a.patch.name == b.patch.name;
-    };
-    if (same (before, now)) return;
-    undoList.push_back (std::move (before));
+    Step s;
+    for (auto& t : touched) if (const float now = parameter (t.param).getValue(); now != t.from) s.values.push_back ({ t.param, t.from, now });
+    const auto now = patch();
+    if (! (before == now)) { s.from = std::make_shared<Patch> (std::move (before)); s.to = std::make_shared<Patch> (now); }
+    if (s.values.empty() && ! s.from) return;
+    undoList.push_back (std::move (s));
     if (undoList.size() > 500) undoList.erase (undoList.begin());
     redoList.clear();
 }
@@ -165,26 +214,38 @@ void Processor::setParam (int index, float norm)
 {
     beginEdit();
     auto& p = parameter (index);
-    p.beginChangeGesture(); p.setValueNotifyingHost (p.info.snap (norm)); p.endChangeGesture();
+    p.beginChangeGesture(); p.change (p.info.snap (norm)); p.endChangeGesture();
     endEdit();
+}
+
+void Processor::go (const Step& s, bool back)
+{
+    if (s.from)
+    {
+        const juce::ScopedLock l (lock);
+        current = back ? *s.from : *s.to;
+        engine.setPatch (current);
+        ++changes;
+    }
+    for (auto& v : s.values) parameter (v.param).setValueNotifyingHost (back ? v.from : v.to);
 }
 
 bool Processor::undo()
 {
-    if (undoList.empty()) return false;
-    redoList.push_back (sound());
-    const auto s = std::move (undoList.back());
+    forgetIfAsked();
+    if (undoList.empty() || depth > 0) return false;
+    go (undoList.back(), true);
+    redoList.push_back (std::move (undoList.back()));
     undoList.pop_back();
-    setSound (s);
     return true;
 }
 bool Processor::redo()
 {
-    if (redoList.empty()) return false;
-    undoList.push_back (sound());
-    const auto s = std::move (redoList.back());
+    forgetIfAsked();
+    if (redoList.empty() || depth > 0) return false;
+    go (redoList.back(), false);
+    undoList.push_back (std::move (redoList.back()));
     redoList.pop_back();
-    setSound (s);
     return true;
 }
 
@@ -274,26 +335,34 @@ void Processor::bakeMacro (int m)
     const auto now = patch();
     const float value = parameter (P::macro (m)).getValue();
     beginEdit();
+    const int source = Source::Macro1 + m;
+    const auto& amounts = registry()[size_t (P::matrix (0))]; // all the lines have the same range
     for (int i = 0; i < P::numRoutes; ++i)
     {
         const auto& r = now.routes[size_t (i)];
-        if (! r.used() || r.source != Source::Macro1 + m) continue;
-        const float shaped = r.curve.at (value) - (r.bipolar ? 0.5f : 0.0f);
-        const float amount = registry()[size_t (P::matrix (i))].toReal (parameter (P::matrix (i)).getValue()) * shaped;
-        if (r.aux != Source::None && r.on)
+        if (! r.used() || (r.source != source && r.aux != source)) continue;
+        float amount = amounts.toReal (parameter (P::matrix (i)).getValue());
+        const bool alone = r.aux == Source::None || r.aux == source;
+        if (r.aux == source) { const float a = r.auxCurve.at (value); amount *= r.invert ? 1 - a : a; }
+        if (r.source == source) amount *= r.curve.at (value) - (r.bipolar ? 0.5f : 0.0f);
+        if (r.source == source && alone)
         {
-            // It still depends on its auxiliary source: that one becomes the source.
-            edit ([&] (Patch& p)
-            {
-                auto& q = p.routes[size_t (i)];
-                q.source = r.aux; q.curve = r.auxCurve; q.aux = Source::None; q.auxCurve = Route::straight(); q.bipolar = q.invert = false;
-                if (r.invert) for (auto& t : q.curve.points) t.y = 1 - t.y;
-            });
-            setParam (P::matrix (i), registry()[size_t (P::matrix (i))].toNorm (amount));
+            if (r.on) setParam (r.dest, parameter (r.dest).getValue() + amount);
+            removeRoute (i);
             continue;
         }
-        if (r.on) setParam (r.dest, parameter (r.dest).getValue() + amount);
-        removeRoute (i);
+        // It still depends on its other source, which becomes the only one.
+        edit ([&] (Patch& p)
+        {
+            auto& q = p.routes[size_t (i)];
+            if (r.source == source)
+            {
+                q.source = r.aux; q.curve = r.auxCurve; q.bipolar = false;
+                if (r.invert) for (auto& t : q.curve.points) t.y = 1 - t.y;
+            }
+            q.aux = Source::None; q.auxCurve = Route::straight(); q.invert = false;
+        });
+        setParam (P::matrix (i), amounts.toNorm (amount));
     }
     endEdit();
 }
@@ -312,11 +381,9 @@ int Processor::controllerOf (int param) const
 
 void Processor::initialise()
 {
-    beginEdit();
     Sound s;
     for (auto& p : registry()) s.values.push_back (p.defaultNorm());
-    setSound (s);
-    endEdit();
+    load (s);
 }
 }
 

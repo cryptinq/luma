@@ -93,15 +93,18 @@ void WaveView::paint (juce::Graphics& g)
 }
 void WaveView::mouseDown (const juce::MouseEvent& e)
 {
+    gesture.reset();
     if (e.mods.isPopupMenu()) { parameterMenu (ui, dropParam(), *this); return; }
+    if (e.mods.isCommandDown()) { ui.p.setParam (dropParam(), ui.p.parameter (dropParam()).getDefaultValue()); return; }
     start = ui.p.parameter (dropParam()).getValue();
-    ui.p.beginEdit();
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> { dropParam() });
 }
 void WaveView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu()) ui.p.parameter (dropParam()).setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, start - float (e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.0008f : 0.006f)));
+    if (gesture) ui.p.parameter (dropParam()).change (juce::jlimit (0.0f, 1.0f, start - float (e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.0008f : 0.006f)));
 }
-void WaveView::mouseUp (const juce::MouseEvent& e) { if (! e.mods.isPopupMenu()) ui.p.endEdit(); }
+void WaveView::mouseUp (const juce::MouseEvent&) { gesture.reset(); }
+void WaveView::mouseDoubleClick (const juce::MouseEvent&) { ui.typeValue (dropParam(), *this, getLocalBounds().withSizeKeepingCentre (70, 20)); }
 
 // --- OscPanel
 OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
@@ -487,8 +490,8 @@ static void sourceMenu (Ui& ui, juce::Component& at, int now, std::function<void
 {
     juce::PopupMenu m, audio;
     m.addItem ("None", true, now == 0, [chosen] { chosen (0); });
-    for (int s = 1; s < Source::Count; ++s) (sourceInfo (s).audio ? audio : m).addItem (sourceInfo (s).name, true, s == now, [chosen, s] { chosen (s); });
-    m.addSubMenu ("Audio", audio);
+    for (int s = 1; s < Source::Count; ++s) if (sourceInfo (s).available) (sourceInfo (s).audio ? audio : m).addItem (sourceInfo (s).name, true, s == now, [chosen, s] { chosen (s); });
+    if (audio.getNumItems() > 0) m.addSubMenu ("Audio", audio);
     ui.showMenu (m, at);
 }
 static void destinationMenu (Ui& ui, juce::Component& at, int now, std::function<void (int)> chosen)
@@ -538,7 +541,7 @@ struct MatrixPage::Row final : juce::Component, Live
                                                 [this, second] (const Shape& s) { change ([&] (Route& r) { (second ? r.auxCurve : r.curve) = s; }); });
         e->setSize (220, 180);
         e->colour = sourceColour (second ? route().aux : route().source);
-        juce::CallOutBox::launchAsynchronously (std::move (e), ui.root.getLocalArea (this, (second ? auxCurve : curve).getBounds()), &ui.root);
+        ui.showPopup (std::move (e), ui.root.getLocalArea (this, (second ? auxCurve : curve).getBounds()));
     }
     void refresh()
     {
@@ -607,44 +610,36 @@ struct MatrixPage::Row final : juce::Component, Live
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
-        dragging = false; moving = false;
+        gesture.reset(); moving = false;
         if (bar().contains (e.getPosition()))
         {
             if (e.mods.isPopupMenu()) { parameterMenu (ui, P::matrix (line), *this); return; }
             if (e.mods.isCommandDown()) { ui.p.setParam (P::matrix (line), 0.5f); return; }
-            dragging = true; from = ui.p.parameter (P::matrix (line)).getValue();
-            ui.p.beginEdit();
+            from = ui.p.parameter (P::matrix (line)).getValue();
+            gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> { P::matrix (line) });
         }
         else moving = e.x < 20;
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (dragging) ui.p.parameter (P::matrix (line)).setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, from + float (e.getDistanceFromDragStartX()) / float (bar().getWidth()) * (e.mods.isShiftDown() ? 0.1f : 1.0f)));
+        if (gesture) ui.p.parameter (P::matrix (line)).change (juce::jlimit (0.0f, 1.0f, from + float (e.getDistanceFromDragStartX()) / float (bar().getWidth()) * (e.mods.isShiftDown() ? 0.1f : 1.0f)));
     }
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (dragging) ui.p.endEdit();
+        gesture.reset();
         if (moving) if (const int to = juce::jlimit (0, P::numRoutes - 1, (getY() + e.y) / getHeight()); to != line) ui.p.moveRoute (line, to);
-        dragging = moving = false;
+        moving = false;
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         if (! bar().contains (e.getPosition())) return;
-        field = std::make_unique<juce::TextEditor>();
-        addAndMakeVisible (*field);
-        field->setBounds (bar().withTrimmedLeft (100));
-        field->setFont (theme::value (11));
-        field->setText (ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0), false);
-        field->selectAll(); field->grabKeyboardFocus();
-        const auto close = [this] { juce::MessageManager::callAsync ([s = SafePointer<Row> (this)] { if (s) s->field.reset(); }); };
-        field->onReturnKey = [this, close] { float n; if (registry()[size_t (P::matrix (line))].parse (field->getText().toStdString(), n)) ui.p.setParam (P::matrix (line), n); close(); };
-        field->onEscapeKey = close; field->onFocusLost = close;
+        ui.typeValue (P::matrix (line), *this, bar().withTrimmedLeft (100));
     }
     int line, version = -1;
     float amount = -1, level = 0, from = 0;
-    bool dragging = false, moving = false, highlighted = false;
+    bool moving = false, highlighted = false;
     Push on, source, curve, polarity, dest, aux, auxCurve, invert, remove;
-    std::unique_ptr<juce::TextEditor> field;
+    std::unique_ptr<Gesture> gesture;
 };
 
 MatrixPage::MatrixPage (Ui& u) : ui (u)

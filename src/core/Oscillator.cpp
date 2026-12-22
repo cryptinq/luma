@@ -55,26 +55,49 @@ void WavetableOsc::start (float phase, float random, Random& rnd) noexcept
         const double x = double (phase) + double (random) * double (rnd.uni());
         p = uint32_t ((x - std::floor (x)) * 4294967296.0);
     }
-    fresh = true;
+    fresh = true; count = 0;
 }
 
 void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTargets& to, int samples) noexcept
 {
     const float k = 1.0f / float (samples);
-    const int last = t.frames() - 1;
-    for (int i = 0; i < u.voices; ++i)
+    const int last = t.frames() - 1, want = to.on ? u.voices : 0;
+    const double fadeLength = rate * 0.005;
+    if (fresh) { count = wanted = want; glideAt = fadeLength; }
+    else if (glideAt >= fadeLength) count = wanted;
+    const int before = fresh ? 0 : count;
+    if (want != wanted)
+    {
+        for (int i = 0; i < kMaxUnison; ++i) { auto& v = lanes[i]; v.fromL = i < count ? v.gl : 0; v.fromR = i < count ? v.gr : 0; }
+        count = std::max (count, want); wanted = want; glideAt = 0;
+    }
+    const float x01 = glideAt >= fadeLength ? 1.0f : float (std::min (1.0, (glideAt + samples) / fadeLength)), blend = x01 * x01 * (3 - 2 * x01);
+    for (int i = 0; i < count; ++i)
     {
         auto& v = lanes[i];
-        const double f = clamp (double (to.frequency) * double (semitones (u.semis[i])) / rate, 0.0, 0.49);
+        float gl = 0, gr = 0;
+        if (i < u.voices)
+        {
+            v.semis = u.semis[i]; v.side = u.side[i];
+            // Equal power, 0 dB in the middle.
+            const float a = (u.pan[i] + 1) * float (kPi / 4), g = u.gain[i] * 1.41421356f;
+            if (i < want) { gl = g * std::cos (a); gr = g * std::sin (a); }
+        }
+        v.gl = blend >= 1 ? gl : lerp (v.fromL, gl, blend);
+        v.gr = blend >= 1 ? gr : lerp (v.fromR, gr, blend);
+        const double f = clamp (double (to.frequency) * double (semitones (v.semis)) / rate, 0.0, 0.49);
         const int32_t inc = int32_t (f * 4294967296.0);
-        // Equal power, 0 dB in the middle.
-        const float a = (u.pan[i] + 1) * float (kPi / 4), g = u.gain[i] * 1.41421356f;
-        const float l = to.left * g * std::cos (a), r = to.right * g * std::sin (a);
-        float pos = clamp (to.position + 0.5f * to.positionSpread * u.side[i], 0.0f, float (last));
+        const float l = to.left * v.gl, r = to.right * v.gr;
+        float pos = clamp (to.position + 0.5f * to.positionSpread * v.side, 0.0f, float (last));
         if (! to.smooth) pos = std::floor (pos + 0.5f);
-        if (fresh || i >= count) v = { inc, 0, l, 0, r, 0, pos, 0, 0, 0 };
+        if (fresh || i >= before)
+        {
+            v.inc = inc; v.dinc = 0; v.pos = pos; v.dpos = 0;
+            v.l = fresh ? l : 0; v.r = fresh ? r : 0; v.dl = (l - v.l) * k; v.dr = (r - v.r) * k;
+        }
         else
         {
+            v.pos = std::min (v.pos, float (last)); // the table may have become shorter
             v.dinc = int32_t ((int64_t (inc) - v.inc) / samples);
             if (v.dinc == 0) v.inc = inc;
             v.dl = (l - v.l) * k; v.dr = (r - v.r) * k; v.dpos = (pos - v.pos) * k;
@@ -86,7 +109,6 @@ void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTar
         v.level = clamp (int (std::ceil (x)), 0, Wavetable::levels - 1);
         v.fade = v.level >= Wavetable::levels - 1 ? 0 : std::max (0.0f, (x - float (v.level - 1) - 0.9f) * 10);
     }
-    count = u.voices;
     fresh = false;
 }
 
@@ -106,7 +128,7 @@ void WavetableOsc::lane (const Wavetable& t, int u, float* out, int n) noexcept
     for (int i = 0; i < n;)
     {
         // Runs that stay between two neighbouring images.
-        const int a = v.dpos < 0 ? std::max (0, int (std::ceil (v.pos)) - 1) : std::min (int (v.pos), last);
+        const int a = clamp (v.dpos < 0 ? int (std::ceil (v.pos)) - 1 : int (v.pos), 0, last);
         const int b = std::min (a + 1, last);
         int len = n - i;
         if (v.dpos != 0)
@@ -141,5 +163,6 @@ void WavetableOsc::render (const Wavetable& t, float* l, float* r, float* mono, 
         v.l += v.dl * float (n); v.r += v.dr * float (n);
         if (mono) for (int i = 0; i < n; ++i) mono[i] += x[i];
     }
+    glideAt += n;
 }
 }

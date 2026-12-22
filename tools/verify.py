@@ -34,6 +34,10 @@ MEASURES = [
     (1, "click_knobs", "<=", -60, "dB"),
     (1, "click_voice_stealing", "<=", -60, "dB"),
     (1, "click_table_change", "<=", -60, "dB"),
+    (2, "click_osc_switch", "<=", -60, "dB"),
+    (2, "click_unison", "<=", -60, "dB"),
+    (2, "click_mod_wheel", "<=", -60, "dB"),
+    (2, "destinations_without_effect", "<=", 0, ""),
     (2, "modulation_depth", "<=", 0.001, ""),
     (2, "state_roundtrip", "<=", -200, "dB"),
 ]
@@ -257,7 +261,7 @@ def closing():
     if runs:
         code, out = run(["gh", "run", "view", str(runs[0]["databaseId"]), "--json", "jobs"])
         jobs = json.loads(out)["jobs"] if code == 0 else []
-    for name in ("Windows", "macOS", "Linux"):
+    for name in ("Windows", "macOS", "Linux", "Sanitizer"):
         js = [j for j in jobs if j["name"].startswith(name)]
         ok = bool(js) and all(j["conclusion"] == "success" for j in js)
         row(f"CI {name}", ", ".join(sorted({j["conclusion"] or "running" for j in js})) or "absent", f"success, {sha[:9]}", ok)

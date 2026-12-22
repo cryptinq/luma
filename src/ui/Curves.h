@@ -45,6 +45,7 @@ private:
     juce::Point<float> from;
     juce::Rectangle<float> lasso;
     float shown = -1;
+    std::unique_ptr<Gesture> gesture;
 };
 
 const std::vector<std::pair<juce::String, Shape>>& factoryShapes();
@@ -75,5 +76,6 @@ private:
     float dot = -1;
     int grabbed = -1, hover = -1;
     float startValue = 0, startSustain = 0, frozen = 0;
+    std::unique_ptr<Gesture> gesture;
 };
 }

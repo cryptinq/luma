@@ -43,3 +43,8 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Trois oscillateurs dès la phase 1** : le moteur est une boucle, deux de plus éteints ne coûtent rien.
 - **Fondu de table** : 5 ms de descente en S, échange, remontée.
 - **Première valeur reçue après un arrêt** : prise telle quelle. Lissée, elle s'entendait au début d'un export (trouvé par N6).
+- **Début et fin de pas** : tout ce qui avance avec le temps (enveloppes, LFO, glissement, fondus, contrôleurs) existe deux fois. Un événement qui coupe un pas repart du début : un flot de contrôleurs n'accélère rien.
+- **Annuler** : une étape ne contient que ce que l'utilisateur a changé. L'automation et les contrôleurs MIDI n'y entrent pas. Ouvrir un projet efface l'historique.
+- **État, format 2** : listes par nom, entiers tels quels, valeurs continues écrites deux fois (0 à 1, exacte, et réelle, qui prend le relais si la plage du paramètre a changé). Le format 1 se lit toujours.
+- **LFO modulé** : une ligne qui vise un LFO agit sur celui de chaque voix et sur le LFO partagé (dernière voix).
+- **Sanitizers** : trois tâches de CI sous Linux (adresse, comportement indéfini, threads) sur `houle-tests`, sans les mesures de vitesse.

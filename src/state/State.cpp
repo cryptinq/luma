@@ -22,6 +22,30 @@ static float number (const var& v, float lo, float hi, float otherwise)
     return std::isfinite (d) ? float (juce::jlimit (double (lo), double (hi), d)) : otherwise;
 }
 
+static var toVar (const ParamInfo& p, float norm)
+{
+    const float real = p.toReal (norm);
+    if (p.curve == Curve::Choice) return juce::String (p.choices[size_t (real)]);
+    if (p.discrete()) return double (real);
+    return juce::Array<var> { double (norm), double (real) };
+}
+static float toNorm (const ParamInfo& p, const var& v, int version)
+{
+    if (v.isVoid()) return p.defaultNorm();
+    if (version < 2) return p.snap (number (v, 0, 1, p.defaultNorm()));
+    if (p.curve == Curve::Choice)
+    {
+        const auto name = v.toString().toStdString();
+        for (size_t i = 0; i < p.choices.size(); ++i) if (p.choices[i] == name) return p.toNorm (float (i));
+        return p.defaultNorm();
+    }
+    if (p.discrete()) return p.toNorm (number (v, p.min, p.max, p.def));
+    const auto* a = v.getArray();
+    if (! a || a->size() != 2) return p.defaultNorm();
+    const float norm = number (a->getReference (0), 0, 1, p.defaultNorm()), real = number (a->getReference (1), p.min, p.max, p.def);
+    return std::fabs (p.toReal (norm) - real) <= 1e-4f * std::max (std::fabs (real), 1e-3f * (p.max - p.min)) ? norm : p.toNorm (real);
+}
+
 static Shape toShape (const var& v, Shape otherwise)
 {
     const auto* a = v["points"].getArray();
@@ -73,7 +97,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     const auto& p = sound.patch;
     auto* root = new Object(); var rootVar (root);
     auto* values = new Object(); var valuesVar (values);
-    for (size_t i = 0; i < r.size(); ++i) values->setProperty (juce::Identifier (r[i].id), double (sound.values[i]));
+    for (size_t i = 0; i < r.size(); ++i) values->setProperty (juce::Identifier (r[i].id), toVar (r[i], sound.values[i]));
     root->setProperty ("version", formatVersion);
     root->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
     root->setProperty ("params", valuesVar);
@@ -153,7 +177,8 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
     }
     auto* values = root["params"].getDynamicObject();
     if (! values) return false;
-    for (auto& info : registry()) out.values.push_back (info.snap (number (values->getProperty (juce::Identifier (info.id)), 0, 1, info.defaultNorm())));
+    const int version = int (root.getProperty ("version", 1)); // a newer one is read as well as it can be
+    for (auto& info : registry()) out.values.push_back (toNorm (info, values->getProperty (juce::Identifier (info.id)), version));
 
     auto& p = out.patch;
     p.name = root["name"].toString().toStdString();

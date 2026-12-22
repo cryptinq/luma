@@ -10,7 +10,10 @@ namespace houle { struct Sound; }
 // Unknown chunks are skipped, so that an older version opens a newer file as well as it can.
 namespace houle::state
 {
-constexpr int formatVersion = 1;
+// 1: every value from 0 to 1.
+// 2: lists by name, whole numbers as they are, the others as [0 to 1, real value]. The first of the
+//    two is exact; the second takes over when the range of the parameter has changed since.
+constexpr int formatVersion = 2;
 struct Extras // saved with the project, not with the sound
 {
     int editorWidth = 0;

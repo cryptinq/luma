@@ -95,3 +95,54 @@ TEST_CASE ("Curve editor: a drawn point is one step of undo, order is kept", "[q
     CHECK (drawn.at (0.06f) == Catch::Approx (0.75f));
     CHECK (drawn.at (0.93f) == Catch::Approx (0.25f));
 }
+
+TEST_CASE ("Editor: closing it in the middle of a gesture, or with a curve open, leaves nothing behind", "[quick]")
+{
+    Processor p;
+    struct Listener final : juce::AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+        void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { ++open; ++count; }
+        void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { --open; }
+        int open = 0, count = 0;
+    } host;
+    p.addListener (&host);
+    const auto press = [] (juce::Component& c, juce::Point<float> at, juce::ModifierKeys m)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        c.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, m, 0, 0, 0, 0, 0, &c, &c, now, at, now, 1, false));
+    };
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& c = dynamic_cast<Editor&> (*e).content;
+        auto* knob = findControl (c, P::osc (0, P::OscCoarse));
+        press (*knob, dynamic_cast<Floater&> (*knob).disc().getCentre(), juce::ModifierKeys::leftButtonModifier);
+        CHECK (host.open == 1);
+        auto editor = std::make_unique<ShapeEditor> (c.ui, [] { return Shape(); }, [] (const Shape&) {});
+        editor->setSize (200, 160);
+        c.ui.showPopup (std::move (editor), { 300, 300, 20, 20 });
+        c.ui.typeValue (P::Amp, *knob, knob->getLocalBounds());
+    }
+    CHECK (host.open == 0);
+    p.setParam (P::macro (0), 0.3f);
+    CHECK (p.canUndo()); // the recording has not stopped
+
+    // Every way of dragging tells the host where the gesture starts and ends.
+    host.count = 0;
+    juce::Component root;
+    Ui ui (p, root);
+    WaveView w (ui, 0);
+    w.setSize (200, 100);
+    mouse (w, { 50, 50 }, { 50, 30 });
+    EnvEditor v (ui, 0);
+    v.setSize (400, 150);
+    p.setParam (P::env (0, P::EnvDecay), 0.4f);
+    const int before = host.count;
+    for (float x = 5; x < 395; x += 5) mouse (v, { x, 10 }, { x + 10, 30 });
+    CHECK (host.count > before);
+    CHECK (host.open == 0);
+    mouse (w, { 50, 50 }, { 50, 50 }, juce::ModifierKeys::commandModifier);
+    CHECK (p.parameter (P::osc (0, P::OscPosition)).getValue() == 0);
+    p.removeListener (&host);
+}

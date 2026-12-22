@@ -14,6 +14,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     int dropParam() const override { return P::osc (osc, P::OscPosition); }
     bool threeD = true;
     void refresh() { relief = {}; repaint(); }
@@ -26,6 +27,7 @@ private:
     juce::Image relief;
     float shown = -1, start = 0;
     bool on = true;
+    std::unique_ptr<Gesture> gesture;
 };
 
 class OscPanel final : public juce::Component, private Live

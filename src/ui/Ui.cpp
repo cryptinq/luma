@@ -5,6 +5,48 @@ namespace houle
 Live::Live (Ui& u) : ui (u) { u.live.push_back (this); }
 Live::~Live() { ui.live.erase (std::remove (ui.live.begin(), ui.live.end(), this), ui.live.end()); }
 
+Gesture::Gesture (Ui& ui, std::initializer_list<int> list) : p (ui.p), params (list)
+{
+    p.beginEdit();
+    for (int i : params) p.parameter (i).beginChangeGesture();
+}
+Gesture::~Gesture()
+{
+    for (int i : params) p.parameter (i).endChangeGesture();
+    p.endEdit();
+}
+
+void Ui::showPopup (std::unique_ptr<juce::Component> c, juce::Rectangle<int> around)
+{
+    closePopup();
+    popupContent = std::move (c);
+    popup = std::make_unique<juce::CallOutBox> (*popupContent, around, &root);
+    popup->setVisible (true);
+    popup->enterModalState (false);
+}
+void Ui::closePopup() { popup.reset(); popupContent.reset(); }
+
+void Ui::typeValue (int param, juce::Component& over, juce::Rectangle<int> place)
+{
+    field = std::make_unique<juce::TextEditor>();
+    root.addAndMakeVisible (*field);
+    field->setBounds (root.getLocalArea (&over, place));
+    field->setFont (theme::value (11));
+    field->setTitle (p.parameter (param).getName (64));
+    field->setText (p.parameter (param).getText (p.parameter (param).getValue(), 0), false);
+    field->selectAll();
+    field->grabKeyboardFocus();
+    const auto close = [this, f = field.get(), w = std::weak_ptr<int> (alive)] { juce::MessageManager::callAsync ([this, f, w] { if (w.lock() && field.get() == f) field.reset(); }); };
+    field->onReturnKey = [this, param, close]
+    {
+        float n;
+        if (p.parameter (param).info.parse (field->getText().toStdString(), n, double (p.engine.bpm()))) p.setParam (param, n);
+        close();
+    };
+    field->onEscapeKey = close;
+    field->onFocusLost = close;
+}
+
 const Patch& Ui::patch()
 {
     if (const int v = p.version(); v != seen) { seen = v; copy = p.patch(); }
@@ -108,6 +150,7 @@ void parameterMenu (Ui& ui, int param, juce::Component& at)
     juce::PopupMenu m;
     auto& q = ui.p.parameter (param);
     m.addSectionHeader (q.getName (64));
+    m.addItem ("Enter a value...", [&ui, param, c = juce::Component::SafePointer<juce::Component> (&at)] { if (c) ui.typeValue (param, *c, c->getLocalBounds().withSizeKeepingCentre (std::max (70, c->getWidth()), 20)); });
     m.addItem ("Reset to default", [&ui, param] { ui.p.setParam (param, ui.p.parameter (param).getDefaultValue()); });
     if (const auto lines = ui.routesTo (param); ! lines.empty())
     {
@@ -132,7 +175,7 @@ void parameterMenu (Ui& ui, int param, juce::Component& at)
     if (q.info.modulatable)
     {
         juce::PopupMenu add;
-        for (int s = 1; s < Source::Count; ++s) add.addItem (sourceInfo (s).name, [&ui, s, param] { ui.p.addRoute (s, param); });
+        for (int s = 1; s < Source::Count; ++s) if (sourceInfo (s).available) add.addItem (sourceInfo (s).name, [&ui, s, param] { ui.p.addRoute (s, param); });
         m.addSubMenu ("Modulate with", add);
     }
     m.addSeparator();

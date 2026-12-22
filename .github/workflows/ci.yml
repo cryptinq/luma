@@ -81,3 +81,36 @@ jobs:
       - run: python tools/verify.py
       - uses: actions/upload-artifact@v4
         with: { name: Houle-Windows, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+
+  # The names do not start with a system's: verify.py --final looks for "Linux", "macOS", "Windows"
+  # and for "Sanitizer".
+  sanitizers:
+    name: Sanitizer ${{ matrix.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [address, undefined, thread]
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      ASAN_OPTIONS: detect_leaks=0:strict_string_checks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build ccache xvfb libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev libxrandr-dev libxrender-dev libegl-dev libgl-dev libglu1-mesa-dev
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: san-${{ matrix.kind }}-${{ github.sha }}
+          restore-keys: san-${{ matrix.kind }}-
+      - run: cmake -S . -B build -G Ninja -DHOULE_SANITIZE=${{ matrix.kind }} -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build --target houle-tests
+      # Speed is not measured here: the sanitizers slow everything down.
+      - run: tools/headless setarch -R build/bin/houle-tests "~cpu_*"

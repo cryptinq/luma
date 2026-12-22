@@ -17,6 +17,7 @@ struct Patch
     std::array<std::shared_ptr<const Wavetable>, P::numOscs> tables;
     std::string name = "Init";
 
+    bool operator== (const Patch&) const = default;
     Patch() { for (auto& t : tables) t = Wavetable::basicShapes(); }
 };
 }

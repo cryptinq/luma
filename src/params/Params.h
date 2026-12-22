@@ -24,6 +24,7 @@ constexpr int env (int e, int p) { return envBase + e * EnvParams + p; }
 enum Lfo : int { LfoMode, LfoSync, LfoRate, LfoDivision, LfoTriplet, LfoDotted, LfoTimesTen, LfoHost, LfoPhase, LfoRise, LfoDelay, LfoSmooth, LfoDirection, LfoMono, LfoParams };
 constexpr int numLfos = 10, lfoBase = envBase + numEnvs * EnvParams;
 constexpr int lfo (int i, int p) { return lfoBase + i * LfoParams + p; }
+constexpr bool isLfo (int p) { return p >= lfoBase && p < lfoBase + numLfos * LfoParams; }
 
 enum Osc : int
 {

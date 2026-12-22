@@ -25,6 +25,18 @@ struct DropTarget
     virtual int dropParam() const = 0;
 };
 
+// A mouse gesture: one step of undo, and one gesture for the host on each parameter it moves.
+// It ends with the object, however the mouse or the control goes away.
+class Gesture
+{
+public:
+    Gesture (Ui&, std::initializer_list<int> params);
+    ~Gesture();
+private:
+    Processor& p;
+    std::vector<int> params;
+};
+
 // What the parts of the editor share.
 class Ui
 {
@@ -43,6 +55,10 @@ public:
     void tick();
     bool visible (const juce::Component&) const; // on the page being shown, window or not
     void showMenu (juce::PopupMenu&, juce::Component& at);
+    void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot);
+    void closePopup();
+    // Opens a field over a control to type its value.
+    void typeValue (int param, juce::Component& over, juce::Rectangle<int> place);
     std::function<void (int line)> showInMatrix;
     bool reducedMotion = false;
 
@@ -58,7 +74,10 @@ private:
     std::vector<Live*> live;
     Patch copy;
     int seen = -1;
-    std::unique_ptr<juce::Component> ghost;
+    std::unique_ptr<juce::Component> ghost, popupContent;
+    std::unique_ptr<juce::CallOutBox> popup;
+    std::unique_ptr<juce::TextEditor> field;
+    std::shared_ptr<int> alive = std::make_shared<int>();
 };
 
 juce::Colour sourceColour (int source);

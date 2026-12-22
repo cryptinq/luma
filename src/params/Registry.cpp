@@ -75,7 +75,7 @@ std::string ParamInfo::text (float norm) const
     return format (curve == Curve::Integer ? "%.0f" : "%.2f", v);
 }
 
-bool ParamInfo::parse (std::string_view in, float& norm) const
+bool ParamInfo::parse (std::string_view in, float& norm, double bpm) const
 {
     std::string s;
     for (char c : in) s += char (std::tolower ((unsigned char) (c == ',' ? '.' : c)));
@@ -99,9 +99,35 @@ bool ParamInfo::parse (std::string_view in, float& norm) const
     if (end == s.c_str() || ! std::isfinite (v)) return false;
     std::string u = end;
     u.erase (0, u.find_first_not_of (' ') == std::string::npos ? u.size() : u.find_first_not_of (' '));
+    if ((unit == Unit::Seconds || unit == Unit::Hertz) && ! u.empty() && (u[0] == '/' || u.rfind ("bar", 0) == 0))
+    {
+        double whole = v; // in whole notes
+        if (u[0] == '/')
+        {
+            const char* rest = u.c_str() + 1;
+            const double under = std::strtod (rest, &end);
+            if (end == rest || ! (under > 0)) return false;
+            whole /= under;
+            while (*end == ' ') ++end;
+            if (*end == 't') whole *= 2.0 / 3;
+            if (*end == 'd' || *end == '.') whole *= 1.5;
+        }
+        const double seconds = whole * 4 * 60 / bpm;
+        if (! (seconds > 0)) return false;
+        norm = toNorm (float (unit == Unit::Seconds ? seconds : 1 / seconds));
+        return true;
+    }
     switch (unit)
     {
         case Unit::Percent:
+            if (! u.empty() && u[0] == 'd')
+            {
+                if (decibels <= 0) return false;
+                v = std::pow (10, v / 20 / double (decibels));
+                break;
+            }
+            v /= 100;
+            break;
         case Unit::Bipolar: v /= 100; break;
         case Unit::Gain:    v = std::pow (10, v / 20); break;
         case Unit::Hertz:   if (! u.empty() && u[0] == 'k') v *= 1000; break;
@@ -159,7 +185,7 @@ std::vector<ParamInfo> build()
 
     b.add ("master_volume", "Main Volume", 0, 1.4125375f, 0.7071068f, Unit::Gain, Curve::Power, 2);
     b.add ("main_tuning", "Main Tuning", -64, 64, 0, Unit::Semitones).scope = Scope::Voice;
-    b.level ("amp", "Amp", 1).scope = Scope::Voice;
+    { auto& amp = b.level ("amp", "Amp", 1); amp.scope = Scope::Voice; amp.decibels = 1; }
     b.choice ("quality", "Oversampling", { "1x", "2x", "4x" }, 1);
     b.choice ("offline_quality", "Offline Oversampling", { "Same", "1x", "2x", "4x" }, 0);
     b.integer ("polyphony", "Polyphony", 1, 32, 8);
@@ -167,8 +193,8 @@ std::vector<ParamInfo> build()
     b.toggle ("legato", "Legato", false);
     b.toggle ("same_note", "One Voice per Note", false);
     b.choice ("steal_priority", "Steal Priority", { "Quietest", "Newest", "Oldest", "Highest", "Lowest", "Velocity" }, 0);
-    b.add ("porta_time", "Portamento", 0, 10, 0, Unit::Seconds, Curve::Power, 4);
-    b.add ("porta_curve", "Portamento Curve", -1, 1, 0.3f, Unit::Bipolar);
+    b.add ("porta_time", "Portamento", 0, 10, 0, Unit::Seconds, Curve::Power, 4).scope = Scope::Voice;
+    b.add ("porta_curve", "Portamento Curve", -1, 1, 0.3f, Unit::Bipolar).scope = Scope::Voice;
     b.toggle ("porta_always", "Portamento Always", false);
     b.toggle ("porta_scaled", "Portamento Scaled", false);
     b.integer ("bend_up", "Bend Up", 0, 48, 2, Unit::Semitones);
@@ -187,7 +213,7 @@ std::vector<ParamInfo> build()
         b.add (i + "attack", n + "Attack", 0, 32, 0.0005f, Unit::Seconds, Curve::Power, 5);
         b.add (i + "hold", n + "Hold", 0, 32, 0, Unit::Seconds, Curve::Power, 5);
         b.add (i + "decay", n + "Decay", 0, 32, 1, Unit::Seconds, Curve::Power, 5);
-        b.level (i + "sustain", n + "Sustain", 1);
+        b.level (i + "sustain", n + "Sustain", 1).decibels = 1;
         b.add (i + "release", n + "Release", 0, 32, 0.015f, Unit::Seconds, Curve::Power, 5);
         b.add (i + "curve_attack", n + "Attack Curve", -1, 1, 0, Unit::Bipolar);
         b.add (i + "curve_decay", n + "Decay Curve", -1, 1, 0.5f, Unit::Bipolar);
@@ -228,7 +254,7 @@ std::vector<ParamInfo> build()
         b.add (i + "phase", n + "Phase", 0, 360, 180, Unit::Degrees);
         b.level (i + "phase_random", n + "Phase Random", 1);
         b.choice (i + "phase_memory", n + "Phase Memory", { "Off", "Continue", "Per Voice" }, 0);
-        b.level (i + "level", n + "Level", 0.75f);
+        b.level (i + "level", n + "Level", 0.75f).decibels = 2;
         b.add (i + "pan", n + "Pan", -1, 1, 0, Unit::Pan);
         b.toggle (i + "key_track", n + "Key Tracking", true);
         b.integer (i + "unison", n + "Unison", 1, 16, 1).modulatable = true;

@@ -21,7 +21,7 @@ enum : int
     Count
 };
 }
-struct SourceInfo { const char* id; const char* name; bool audio; bool perVoice; };
+struct SourceInfo { const char* id; const char* name; bool audio; bool perVoice; bool available = true; }; // available: something writes it
 const SourceInfo& sourceInfo (int source);
 int findSource (std::string_view id); // 0 when unknown
 
@@ -42,6 +42,7 @@ struct ModPlan
     std::vector<Entry> voice, global; // sorted by destination, matrix amounts and macros first
     bool audioRate = false;           // an audio source is used: steps of one sample
     uint32_t lfosUsed = 0;
+    std::array<uint8_t, P::Count> toVoice {}, toGlobal {}; // destinations of the two lists
     std::array<ShapeTable, kNumLfos> lfo;
     ShapeTable velocity, note;
 };

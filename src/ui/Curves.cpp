@@ -144,9 +144,10 @@ void ShapeEditor::apply (const Shape& s) { shape = s; set (s); repaint(); }
 void ShapeEditor::mouseMove (const juce::MouseEvent& e) { if (const int h = pointAt (e.position); h != hover) { hover = h; repaint(); } }
 void ShapeEditor::mouseDown (const juce::MouseEvent& e)
 {
+    gesture.reset(); action = None;
     if (e.mods.isPopupMenu()) { grabbed = pointAt (e.position); showMenu (*this); return; }
     grabKeyboardFocus();
-    ui.p.beginEdit();
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> {});
     start = shape;
     from = e.position;
     if (tool != Select) { action = Paint; draw (e.position); return; }
@@ -205,11 +206,11 @@ void ShapeEditor::mouseDrag (const juce::MouseEvent& e)
         apply (s);
     }
 }
-void ShapeEditor::mouseUp (const juce::MouseEvent& e)
+void ShapeEditor::mouseUp (const juce::MouseEvent&)
 {
-    if (e.mods.isPopupMenu() || action == None) return;
+    if (! gesture) return;
     action = None;
-    ui.p.endEdit();
+    gesture.reset();
     repaint();
 }
 void ShapeEditor::mouseDoubleClick (const juce::MouseEvent& e)
@@ -441,8 +442,12 @@ void EnvEditor::mouseMove (const juce::MouseEvent& e)
 }
 void EnvEditor::mouseDown (const juce::MouseEvent& e)
 {
+    gesture.reset(); grabbed = -1;
     mouseMove (e);
-    if (hover < 0 || e.mods.isPopupMenu()) return;
+    if (hover < 0) return;
+    const int under = P::env (env, handles()[size_t (hover)].first);
+    if (e.mods.isPopupMenu()) { parameterMenu (ui, under, *this); return; }
+    if (e.mods.isCommandDown()) { ui.p.setParam (under, ui.p.parameter (under).getDefaultValue()); return; }
     grabbed = hover;
     // Attack and hold ends often coincide: dragging right then moves the hold with Alt, else the attack.
     const auto h = handles();
@@ -450,13 +455,15 @@ void EnvEditor::mouseDown (const juce::MouseEvent& e)
     frozen = layout().span;
     startValue = real (h[size_t (grabbed)].first);
     startSustain = real (P::EnvSustain);
-    ui.p.beginEdit();
+    const int which = h[size_t (grabbed)].first;
+    gesture = which == P::EnvDecay ? std::make_unique<Gesture> (ui, std::initializer_list<int> { P::env (env, which), P::env (env, P::EnvSustain) })
+                                   : std::make_unique<Gesture> (ui, std::initializer_list<int> { P::env (env, which) });
 }
 void EnvEditor::mouseDrag (const juce::MouseEvent& e)
 {
-    if (grabbed < 0) return;
+    if (! gesture) return;
     const int which = handles()[size_t (grabbed)].first;
-    const auto put = [&] (int p, float v) { auto& q = ui.p.parameter (P::env (env, p)); q.setValueNotifyingHost (q.info.toNorm (v)); };
+    const auto put = [&] (int p, float v) { auto& q = ui.p.parameter (P::env (env, p)); q.change (q.info.toNorm (v)); };
     const float fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
     if (which >= P::EnvCurveA && which <= P::EnvCurveR)
         put (which, juce::jlimit (-1.0f, 1.0f, startValue + float (e.getDistanceFromDragStartY()) * (which == P::EnvCurveA ? -1.0f : 1.0f) * 0.008f * fine));
@@ -466,7 +473,7 @@ void EnvEditor::mouseDrag (const juce::MouseEvent& e)
         if (which == P::EnvDecay) put (P::EnvSustain, juce::jlimit (0.0f, 1.0f, startSustain - float (e.getDistanceFromDragStartY()) / float (getHeight() - 20) * fine));
     }
 }
-void EnvEditor::mouseUp (const juce::MouseEvent&) { if (grabbed >= 0) { grabbed = -1; frozen = 0; ui.p.endEdit(); repaint(); } }
+void EnvEditor::mouseUp (const juce::MouseEvent&) { if (gesture) { grabbed = -1; frozen = 0; gesture.reset(); repaint(); } }
 void EnvEditor::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
 {
     manual = juce::jlimit (0.01f, 150.0f, layout().span * (w.deltaY > 0 ? 0.8f : 1.25f));

@@ -62,7 +62,7 @@ Content::Content (Processor& p) : ui (p, *this)
     showPage ("OSC");
     setSize (width, height);
 }
-Content::~Content() = default;
+Content::~Content() { ui.closePopup(); }
 
 bool Content::showPage (const juce::String& name)
 {

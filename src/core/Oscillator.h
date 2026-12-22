@@ -32,6 +32,7 @@ struct OscTargets
     float position = 0;          // image, 0 to frames - 1
     float positionSpread = 0;    // images, from one side to the other
     bool smooth = false;         // between images, instead of one image at a time
+    bool on = true;              // switched on and off within a few milliseconds
 };
 
 // A wavetable oscillator for one note, unison included.
@@ -41,20 +42,23 @@ public:
     void prepare (double oversampledRate) noexcept { rate = oversampledRate; }
     // phase in cycles; random in [0, 1] is a share of a cycle, drawn for each unison voice.
     void start (float phase, float random, Random&) noexcept;
-    void setPhases (const uint32_t* p) noexcept { std::copy (p, p + kMaxUnison, phases); fresh = true; }
+    void setPhases (const uint32_t* p) noexcept { std::copy (p, p + kMaxUnison, phases); fresh = true; count = 0; }
     const uint32_t* phase() const noexcept { return phases; }
+    bool sounding() const noexcept { return count > 0; }
+    void rest() noexcept { fresh = false; count = wanted = 0; } // off, and it was already silent
 
     void step (const Wavetable&, const UnisonLayout&, const OscTargets&, int samples) noexcept; // begins a step
     void render (const Wavetable&, float* left, float* right, float* mono, int n) noexcept;       // may split a step
 
 private:
-    struct Lane { int32_t inc = 0, dinc = 0; float l = 0, dl = 0, r = 0, dr = 0, pos = 0, dpos = 0, fade = 0; int level = 0; };
+    struct Lane { int32_t inc = 0, dinc = 0; float l = 0, dl = 0, r = 0, dr = 0, pos = 0, dpos = 0, fade = 0; int level = 0; float gl = 0, gr = 0, fromL = 0, fromR = 0, semis = 0, side = 0; };
     void lane (const Wavetable&, int u, float* out, int n) noexcept;
 
     double rate = 96000;
     uint32_t phases[kMaxUnison] {};
     Lane lanes[kMaxUnison];
-    int count = 1;
+    int count = 0, wanted = 0;   // voices heard, voices asked for: the others fade in or out
+    double glideAt = 0;          // since the number of voices changed, in samples
     bool fresh = true;
 };
 }
