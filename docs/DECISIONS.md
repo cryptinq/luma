@@ -1,0 +1,35 @@
+# Décisions
+
+Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l'emporte.
+
+## Ambiguïtés, risques et contradictions relevés à la première lecture
+
+1. **Dépôt GitHub.** La spec l'annonce, il n'existait pas. Choix : dépôt **privé** `houle`, sans publication. Les minutes d'Actions y sont comptées (macOS × 10) : la CI ne tourne que sur `main` et à la demande.
+2. **`git diff` de SPEC.md.** `--final` compare avec le premier commit, donc `SPEC.md` est seul (avec `.gitignore`) dans ce commit.
+3. **« Aucun NaN, même avec un état corrompu » et « rendu identique après rechargement ».** Un état illisible est refusé en bloc, sans rien changer. Un état lisible dont une valeur est hors limites est ramené dans les limites.
+4. **Suréchantillonnage 2× par défaut et « latence déclarée si elle n'est pas nulle ».** Les voix tournent à la fréquence suréchantillonnée, puis un filtre demi-bande à phase minimale (IIR) redescend. Il n'ajoute pas de latence à déclarer.
+5. **Modulation par pas de 16 échantillons et événements exacts à l'échantillon.** Les pas sont calés sur le temps absolu ; un événement coupe un pas en deux sans le décaler. Le bloc de l'hôte n'entre jamais dans le calcul.
+6. **Modulation audio vers n'importe quelle destination.** Quand une source audio ou un LFO au-dessus de 100 Hz est utilisé, la voix passe à des pas d'un échantillon : toutes les destinations en profitent, au prix du CPU, et seulement dans ce cas.
+7. **Racks d'effets dynamiques et liste de paramètres fixe.** Voir l'entrée « Emplacements d'effets », à la phase 5.
+8. **« Serum » et « Xfer »** n'apparaissent que dans SPEC.md, jamais dans le code du produit.
+9. **RealtimeSanitizer** demande Clang 20, absent ici (18). On utilise l'allocateur instrumenté prévu par la spec.
+10. **Nova.** L'utilisateur a demandé d'attendre la fin de l'autre session qui travaille sur Nova avant d'y jouer des tests. Les scénarios restent « non joués » jusque-là, jamais « bloqués par Nova ».
+
+## Outils
+
+- **pluginval 1.0.4** (dernière version stable ; la 2.0 est en bêta) et **validator** du SDK VST3 3.8.0 : téléchargés par `tools/verify.py --setup`, version et empreinte vérifiées. Outils de test, pas livrés.
+- **Xvfb** : absent de la machine et pas de `sudo`. Le paquet Ubuntu est extrait dans `.cache`.
+- **`tools/contained`** : toute commande lourde tourne dans son propre cgroup (6 Go, sans swap), pour que le terminal ne soit pas tué.
+- **LTO** réservé aux paquets (`HOULE_LTO`) : il multiplie le temps d'édition de liens.
+
+## Dépendances
+
+| Bibliothèque | Version | Licence | Raison |
+|---|---|---|---|
+| JUCE | 9.0.7 | AGPLv3 ou commerciale | imposée |
+| Catch2 | 3.9.1 | BSL-1.0 | tests |
+| pffft | 1.3.2 | type BSD | FFT temps réel |
+| Signalsmith Stretch | 1.4.0 | MIT | étirement |
+| tuning-library | 1.1.0 | MIT | Scala |
+| MTS-ESP | 2.00b1 | 0BSD | accordage partagé |
+| B612 | Google Fonts | OFL | polices |

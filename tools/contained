@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs a command in its own systemd scope, with a memory cap and a low priority:
+#   tools/contained cmake --build build
+# Without it, a build shares the terminal's scope, and systemd-oomd kills that whole scope,
+# terminal included, when memory runs out. Here only the command dies.
+# HOULE_MEMORY_MAX changes the cap. Without a systemd user session (CI) the command runs as is.
+set -eu
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+if [ -z "${HOULE_CONTAINED:-}" ] && command -v systemd-run >/dev/null 2>&1 &&
+    systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+    export HOULE_CONTAINED=1 NOVA_CONTAINED=1
+    exec systemd-run --user --scope --quiet --collect \
+        -p "MemoryMax=${HOULE_MEMORY_MAX:-6G}" -p MemorySwapMax=0 -p CPUWeight=50 -- "$@"
+fi
+exec "$@"

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs a command on a virtual screen, never on the user's desktop: tools/headless build/bin/houle-shot …
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+xvfb=$(command -v Xvfb || true)
+[ -n "$xvfb" ] || xvfb="$root/.cache/xvfb/usr/bin/Xvfb"
+[ -x "$xvfb" ] || { echo "Xvfb is missing: python tools/verify.py --setup" >&2; exit 3; }
+fifo=$(mktemp -u); mkfifo "$fifo"
+"$xvfb" -displayfd 3 -screen 0 2560x1600x24 -nolisten tcp 3>"$fifo" >/dev/null 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null; rm -f "$fifo"' EXIT INT TERM
+read -r n < "$fifo"
+unset WAYLAND_DISPLAY
+code=0; DISPLAY=":$n" "$@" || code=$?
+exit $code

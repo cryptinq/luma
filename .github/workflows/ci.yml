@@ -1,0 +1,82 @@
+name: CI
+# Private repository: minutes are counted. CI runs on main (end of phase) and on demand.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 800M
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 90
+    steps:
+      - name: Packages
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates cmake ninja-build g++ ccache python3 curl unzip xvfb file \
+            libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxi-dev libxinerama-dev libxrandr-dev libxrender-dev libegl-dev libgl-dev libglu1-mesa-dev mesa-common-dev pkg-config
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .ccache
+            .cache/pluginval
+            .cache/validator
+          key: linux-${{ github.sha }}
+          restore-keys: linux-
+      - run: python3 tools/verify.py
+      - uses: actions/upload-artifact@v4
+        with: { name: Houle-Linux, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true, fetch-depth: 0 }
+      - run: brew install ninja ccache
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .ccache
+            .cache/pluginval
+            .cache/validator
+          key: macos-${{ github.sha }}
+          restore-keys: macos-
+      - run: cmake -S . -B build -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - run: python3 tools/verify.py
+      - uses: actions/upload-artifact@v4
+        with: { name: Houle-macOS, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { CL: /MP }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/pluginval
+            .cache/validator
+          key: windows-tools-${{ hashFiles('tools/verify.py') }}
+      - run: python tools/verify.py
+      - uses: actions/upload-artifact@v4
+        with: { name: Houle-Windows, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
