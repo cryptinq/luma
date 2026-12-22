@@ -141,14 +141,14 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
     : Live (u), osc (o), select (std::move (f)), on (u, P::osc (o, P::OscOn), juce::String::charToString (juce::juce_wchar ('A' + o))),
       smooth (u, P::osc (o, P::OscSmooth), "SMOOTH", "glides between the images of the table instead of stepping"),
       track (u, P::osc (o, P::OscKeyTrack), "KEY", "the pitch follows the keyboard"),
-      table ("", [this] { expanded ? showTables() : select(); }, "Which wavetable. A sound or a picture can also be dropped here"), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
-      swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { stepTable (-1); }, "Previous wavetable"), next (">", [this] { stepTable (1); }, "Next wavetable"),
-      edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
+      table ("", [this] { if (! expanded) select(); else if (type == P::TypeWavetable) showTables(); else recording.showFiles (table); }, "Which wavetable. A sound or a picture can also be dropped here"), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
+      swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { if (type == P::TypeWavetable) stepTable (-1); else recording.step (-1); }, "The one before, in the folder"), next (">", [this] { if (type == P::TypeWavetable) stepTable (1); else recording.step (1); }, "The next one, in the folder"),
+      edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), recording (u, o), kind (u, P::osc (o, P::OscType), "", "what the oscillator plays"), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
       memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
       tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM")
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
-                                (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2 }) addAndMakeVisible (c);
+                                (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &kind, (juce::Component*) &recording }) addAndMakeVisible (c);
     setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
     for (auto* b : { &previous, &next, &edit }) addAndMakeVisible (b);
     memory.prefix = "Phase memory: ";
@@ -159,15 +159,30 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
     add (P::OscWidth, "WIDTH", "stereo spread of the voices"); add (P::OscDetuneRange, "RANGE", "detuning reached when Detune is at its maximum"); add (P::OscPosSpread, "SPREAD", "each voice reads another image of the table");
     add (P::OscPosition, "POS", "position in the wavetable"); add (P::OscPan, "PAN"); add (P::OscLevel, "LEVEL");
     add (P::OscHarmonic, "HARM", "multiple of the note"); add (P::OscRatioUp, "RATIO", "the frequency of the note times this"); add (P::OscRatioDown, "DIVIDE", "and divided by this"); add (P::OscWarpSpread, "WARP", "each voice gets another amount of warp");
+    add (P::RecRoot, "ROOT", "the key at which it plays as it was recorded"); add (P::RecRandom, "RANDOM", "how much the start of a note varies"); add (P::RecSpeed, "SPEED", "of the reading, apart from the pitch: 0 stops the tape, below 0 it goes backwards");
+    add (P::SetTimbre, "TIMBRE", "plays the recordings of other keys, at the pitch of this one"); add (P::SetVelocity, "VELOCITY", "how much velocity changes the level");
 }
 void OscPanel::setExpanded (bool b)
 {
     expanded = b;
-    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (b || (i >= 12 && i < 15));
-    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &view, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &edit }) c->setVisible (b);
-    showTuning();
+    showParts();
     resized();
     repaint();
+}
+void OscPanel::showParts()
+{
+    const auto& q = ui.p.parameter (P::osc (osc, P::OscType));
+    type = int (q.info().toReal (q.getValue()) + 0.5f);
+    const bool cycles = type == P::TypeWavetable, many = type == P::TypeMultisample;
+    // Where the settings of a wavetable are, those that mean something for a recording take their place.
+    const auto fits = [&] (int i) { return i == 4 || i == 5 || i == 11 || i == 12 ? cycles : i < 19 ? true : i == 19 ? type == P::TypeSample : i == 20 || i == 21 ? ! cycles : many; };
+    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (fits (i) && (expanded || (i >= 12 && i < 15) || i == 21));
+    for (juce::Component* c : { (juce::Component*) &track, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &kind }) c->setVisible (expanded);
+    for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &view, (juce::Component*) &memory, (juce::Component*) &edit }) c->setVisible (expanded && cycles);
+    wave.setVisible (cycles); recording.setVisible (! cycles); recording.setCompact (! expanded);
+    table.setTitle (cycles ? "Wavetable" : many ? "Instrument" : "Sound");
+    tableName = {};
+    showTuning();
 }
 void OscPanel::showTuning()
 {
@@ -178,6 +193,13 @@ void OscPanel::showTuning()
 }
 void OscPanel::tick()
 {
+    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; showParts(); resized(); }
+    if (type != P::TypeWavetable)
+    {
+        if (const auto t = recording.title(); t != tableName) { tableName = t; table.setButtonText (t); }
+        if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
+        return;
+    }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
@@ -269,11 +291,13 @@ void OscPanel::fetch (std::function<state::LoadedTable()> work)
         };
     }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) self->tableName = {}; });
 }
-bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
+bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("sfz") ? true : ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
 void OscPanel::filesDropped (const juce::StringArray& names, int, int)
 {
     juce::Array<juce::File> files;
     for (auto& n : names) files.add (juce::File (n));
+    // An oscillator that plays recordings takes a sound as it is.
+    if (files[0].hasFileExtension ("sfz") || (type != P::TypeWavetable && ! files[0].hasFileExtension ("png"))) { recording.load (files[0]); return; }
     offer (files);
 }
 void OscPanel::offer (const juce::Array<juce::File>& files)
@@ -284,6 +308,7 @@ void OscPanel::offer (const juce::Array<juce::File>& files)
     for (int i = 0; i < int (table::Import::Count); ++i)
         if (table::Import (i) == table::Import::Fixed) m.addItem (juce::String (table::name (table::Import (i))) + "...", [this, files] { if (ui.importTyped) ui.importTyped (osc, files); });
         else m.addItem (table::name (table::Import (i)), [this, i, files] { loadTable (files, table::Import (i)); });
+    if (! files[0].hasFileExtension ("png")) { m.addSeparator(); m.addItem ("Play it as a sample", [this, files] { recording.load (files[0]); }); }
     ui.showMenu (m, table);
 }
 void OscPanel::paint (juce::Graphics& g)
@@ -299,12 +324,13 @@ void OscPanel::resized()
     on.setBounds (top.removeFromLeft (26));
     top.removeFromLeft (4);
     menu.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
+    const bool cycles = type == P::TypeWavetable;
     if (expanded)
     {
-        view.setBounds (top.removeFromRight (30)); top.removeFromRight (4);
-        smooth.setBounds (top.removeFromRight (58)); top.removeFromRight (4);
+        kind.setBounds (top.removeFromLeft (82)); top.removeFromLeft (4);
+        if (cycles) { view.setBounds (top.removeFromRight (30)); top.removeFromRight (4); smooth.setBounds (top.removeFromRight (58)); top.removeFromRight (4); }
         track.setBounds (top.removeFromRight (36)); top.removeFromRight (4);
-        edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4);
+        if (cycles) { edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4); }
         next.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
         previous.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
     }
@@ -312,16 +338,17 @@ void OscPanel::resized()
     r.removeFromTop (6);
     if (! expanded)
     {
-        wave.setBounds (r.removeFromTop (110));
+        wave.setBounds (r.removeFromTop (110)); recording.setBounds (wave.getBounds());
         r.removeFromTop (8);
         const int h = r.getHeight() / 3;
         for (int i = 12; i < 15; ++i) knobs[i]->setBounds (r.removeFromTop (h).withSizeKeepingCentre (76, std::min (h, 72)));
+        knobs[21]->setBounds (knobs[12]->getBounds());
         return;
     }
     // Eight columns. Below: position, pan, level, and the warps under their modes.
     const int row = 60, w = r.getWidth() / 8;
     auto low = r.removeFromBottom (row + 22), second = r.removeFromBottom (row), top1 = r.removeFromBottom (row);
-    wave.setBounds (r.withTrimmedBottom (4));
+    wave.setBounds (r.withTrimmedBottom (4)); recording.setBounds (wave.getBounds());
     const auto line = [&] (juce::Rectangle<int>& l, std::initializer_list<int> which) { for (int i : which) knobs[i]->setBounds (l.removeFromLeft (w)); };
     const auto pair = [] (juce::Rectangle<int> l, juce::Component& a, juce::Component& b) { a.setBounds (l.removeFromTop (30).reduced (2, 0)); b.setBounds (l.removeFromTop (30).reduced (2, 0)); };
     for (int i : { 15, 16 }) knobs[i]->setBounds (top1.withWidth (w));
@@ -335,6 +362,7 @@ void OscPanel::resized()
     left.removeFromTop (2);
     line (left, { 12, 13, 14 });
     const int each = (low.getWidth() - 26) / 2;
+    for (auto [a, b] : { std::pair { 19, 4 }, { 22, 4 }, { 20, 5 }, { 21, 12 }, { 23, 11 } }) knobs[a]->setBounds (knobs[b]->getBounds()); // in the place of those of a wavetable
     warp1.setBounds (low.removeFromLeft (each));
     swap.setBounds (low.removeFromLeft (26).removeFromTop (20).reduced (2, 0));
     warp2.setBounds (low);

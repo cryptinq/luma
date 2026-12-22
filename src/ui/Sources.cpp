@@ -1,3 +1,4 @@
+#include "core/PostWarp.h"
 #include "ui/Sources.h"
 #include "core/Warp.h"
 #include "state/SampleFile.h"
@@ -108,11 +109,13 @@ void WarpSlot::tick()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::warp (slot, P::WarpKind)));
     const int m = int (q.info().toReal (q.getValue()) + 0.5f);
-    if (m == mode) return;
-    mode = m;
+    const bool reads = ui.p.parameter (P::osc (osc, P::OscType)).getValue() > 0;
+    if (m == mode && reads == recordings) return;
+    mode = m; recordings = reads;
     const auto& i = warpInfo (m);
-    name.setButtonText (i.name);
-    amount.setEnabled (m != WarpMode::Off); amount.repaint();
+    const bool heard = m != WarpMode::Off && (! reads || PostWarp::fits (m)); // some only make sense on a cycle
+    name.setButtonText (heard || m == WarpMode::Off ? juce::String (i.name) : juce::String (i.name) + " (off)");
+    amount.setEnabled (heard); amount.repaint();
     var.setCaption (i.var);
     var.setVisible (*i.var != 0);
     curve.setVisible (WarpMode::isRemap (m));
@@ -136,10 +139,11 @@ void WarpSlot::showModes()
     for (auto& group : groups)
     {
         sub.clear();
+        const auto suits = [&] (int m) { return ! recordings || PostWarp::fits (m); };
         for (int m = 1; m < WarpMode::Count; ++m)
-            if (group == warpInfo (m).group && (WarpMode::source (m) != osc || group == "PD")) // only PD makes sense on oneself
+            if (suits (m) && group == warpInfo (m).group && (WarpMode::source (m) != osc || group == "PD")) // only PD makes sense on oneself
                 sub.addItem (warpInfo (m).name, true, m == mode, [this, m] { choose (m); });
-        menu.addSubMenu (group, sub, true, nullptr, mode > 0 && group == warpInfo (mode).group);
+        if (sub.getNumItems() > 0) menu.addSubMenu (group, sub, true, nullptr, mode > 0 && group == warpInfo (mode).group);
     }
     ui.showMenu (menu, name);
 }

@@ -2,6 +2,7 @@
 #include "core/Filter.h"
 #include "core/Warp.h"
 #include "state/TableFile.h"
+#include "ui/Recordings.h"
 #include "ui/Sources.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -56,6 +57,8 @@ public:
 private:
     void tick() override;
     void showTuning();
+    void showParts();                    // those of the type of oscillator
+    int type = 0;
     void showTables();
     void useBasicShapes();
     void offer (const juce::Array<juce::File>&); // loads a wavetable at once, asks how to cut anything else
@@ -73,6 +76,8 @@ private:
     Push table, view, swap, previous, next, edit;
     ModuleButton menu;
     WaveView wave;
+    RecordingPart recording;
+    Choice kind;
     WarpSlot warp1, warp2;
     juce::OwnedArray<Floater> knobs;
     Choice law, stack, memory, tuning;
