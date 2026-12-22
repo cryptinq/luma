@@ -47,7 +47,7 @@ TEST_CASE ("Editor: every page opens, and dropping a modulator on a control crea
     Processor p;
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e);
-    for (const char* page : { "osc", "fx", "matrix", "global" }) { REQUIRE (editor.content.showPage (page)); editor.frame(); e->createComponentSnapshot (e->getLocalBounds()); }
+    for (const char* page : { "osc", "mix", "fx", "arp", "clip", "matrix", "global" }) { REQUIRE (editor.content.showPage (page)); editor.frame(); e->createComponentSnapshot (e->getLocalBounds()); }
     for (int s = Source::Env1; s <= Source::Lfo10; ++s) { editor.content.showModulator (s); editor.frame(); }
     editor.content.showPage ("osc");
 

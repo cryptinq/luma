@@ -2,7 +2,7 @@
 
 namespace houle
 {
-static const char* const pageNames[] = { "OSC", "MIX", "FX", "MATRIX", "GLOBAL" };
+static const char* const pageNames[] = { "OSC", "MIX", "FX", "ARP", "CLIP", "MATRIX", "GLOBAL" };
 
 struct Content::Meter final : juce::Component, Live
 {
@@ -49,7 +49,7 @@ Content::Content (Processor& p) : ui (p, *this)
     meter = std::make_unique<Meter> (ui);
     volume = std::make_unique<Floater> (ui, P::MasterVolume, "");
     macros = std::make_unique<MacroPanel> (ui); mods = std::make_unique<ModPanel> (ui); voices = std::make_unique<VoicePanel> (ui);
-    pages.add (new OscPage (ui)); pages.add (new MixPage (ui)); pages.add (new FxPage (ui)); pages.add (new MatrixPage (ui)); pages.add (new GlobalPage (ui));
+    pages.add (new OscPage (ui)); pages.add (new MixPage (ui)); pages.add (new FxPage (ui)); pages.add (new ArpPage (ui)); pages.add (new ClipPage (ui)); pages.add (new MatrixPage (ui)); pages.add (new GlobalPage (ui));
     for (int i = 0; i < pages.size(); ++i)
     {
         addChildComponent (pages[i]);
@@ -58,7 +58,8 @@ Content::Content (Processor& p) : ui (p, *this)
     }
     for (juce::Component* c : { (juce::Component*) undo.get(), (juce::Component*) redo.get(), (juce::Component*) init.get(), (juce::Component*) meter.get(), (juce::Component*) volume.get(), (juce::Component*) macros.get(), (juce::Component*) mods.get(), (juce::Component*) voices.get() })
         addAndMakeVisible (c);
-    ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[3])->show (line); };
+    ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[5])->show (line); };
+    ui.showPage = [this] (const juce::String& name) { showPage (name); };
     ui.showRack = [this] (int rack) { showPage ("FX"); static_cast<FxPage*> (pages[2])->showRack (rack); };
     ui.editTable = [this] (int osc) { editTable (osc); };
     ui.importTyped = [this] (int osc, const juce::Array<juce::File>& f) { editTable (osc); tableEditor->importTyped (f); };
@@ -122,15 +123,15 @@ void Content::paint (juce::Graphics& g)
 }
 void Content::resized()
 {
-    int x = 112;
-    for (auto* t : tabs) { t->setBounds (x, 11, 60, 26); x += 63; }
+    int x = 98;
+    for (auto* t : tabs) { t->setBounds (x, 11, 52, 26); x += 54; }
     undo->setBounds (790, 12, 50, 24); redo->setBounds (844, 12, 50, 24); init->setBounds (904, 12, 44, 24);
     meter->setBounds (970, 4, 150, 42);
     volume->setBounds (1128, 0, 64, 48);
     for (auto* p : pages) p->setBounds (8, 56, width - 16, 416);
     tableEditor->setBounds (8, 56, width - 16, 636);
     browser->setBounds (8, 56, width - 16, 416);
-    bar->setBounds (432, 11, 348, 26);
+    bar->setBounds (484, 11, 298, 26);
     macros->setBounds (8, 480, 248, 212);
     mods->setBounds (264, 480, width - 272, 212);
     voices->setBounds (8, 698, width - 16, 58);

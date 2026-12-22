@@ -1,4 +1,5 @@
 #include "ui/Recordings.h"
+#include "state/ClipFile.h"
 #include "core/Recording.h"
 #include "state/SampleFile.h"
 #include "state/TableFile.h"
@@ -546,6 +547,22 @@ void RecordingView::showMenu (juce::Component& at)
     for (int n : { 4, 8, 16, 32, 64 }) cut.addItem ("In " + juce::String (n) + " equal parts", [this, n] { slice (n); });
     m.addSubMenu ("Slice", cut, any);
     m.addItem ("No slices", any && value (P::osc (osc, RecSlicing)) > 0.5f, false, [this] { ui.p.setParam (P::osc (osc, RecSlicing), 0); });
+    m.addItem ("Play the slices from a clip", any && slices.size() > 1, false, [this]
+    {
+        // In the selected slot when it is empty, otherwise in the first that is.
+        const auto& patch = ui.patch();
+        const int chosen = juce::roundToInt (ui.p.parameter (P::ClipSlot).getValue() * (P::numClips - 1));
+        int slot = patch.score.clips[size_t (chosen)]->blank() ? chosen : -1;
+        for (int i = 0; i < P::numClips && slot < 0; ++i) if (patch.score.clips[size_t (i)]->blank()) slot = i;
+        if (slot < 0) { tell (ui, "The twelve clips are taken: empty one first", *this); return; }
+        auto c = std::make_shared<const Clip> (state::clipOfSlices (patch.recordings[size_t (osc)], juce::roundToInt (value (P::osc (osc, RecSliceKey))), double (ui.p.engine.bpm())));
+        ui.p.beginEdit();
+        ui.p.edit ([&] (Patch& p) { p.score.clips[size_t (slot)] = c; });
+        ui.p.setParam (P::osc (osc, RecSlicing), ui.p.parameter (P::osc (osc, RecSlicing)).info().toNorm (SliceKeys));
+        ui.p.setParam (P::ClipSlot, float (slot) / (P::numClips - 1));
+        ui.p.endEdit();
+        if (ui.showPage) ui.showPage ("CLIP");
+    });
     juce::PopupMenu into;
     for (int i = 0; i < int (table::Import::Count); ++i) if (table::Import (i) != table::Import::Fixed) into.addItem (table::name (table::Import (i)), [this, i] { toWavetable (table::Import (i)); });
     m.addSubMenu ("Convert to a wavetable", into, any);

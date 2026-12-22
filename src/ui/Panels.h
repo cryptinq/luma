@@ -200,6 +200,28 @@ private:
     int chosen = Source::Env1, visibleLfos = 6;
 };
 
+// Two parameters that are the ends of a range: of the keyboard, or of velocities.
+class RangeBar final : public juce::Component, public juce::SettableTooltipClient, private Live
+{
+public:
+    RangeBar (Ui&, int low, int high, const juce::String& title);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;    // left and right: the low end, with Shift the high one
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost (FocusChangeType) override { repaint(); }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+private:
+    void tick() override;
+    void put (float);
+    int params[2], held = -1;
+    float shown[2] { -1, -1 };
+    std::unique_ptr<Gesture> gesture;
+};
+
 class VoicePanel final : public juce::Component
 {
 public:
@@ -210,7 +232,9 @@ public:
 private:
     Ui& ui;
     Switch mono, legato, always, scaled;
-    Floater time, curve, voices;
+    Floater time, curve, voices, transpose, swing;
+    Choice root, scale, unit;
+    Switch in, out;
     juce::MidiKeyboardComponent keys;
 };
 
@@ -247,6 +271,7 @@ private:
     ShapeEditor velocity, note;
     juce::OwnedArray<Push> zooms, steps; // steps: how many the variation by voice has
     juce::OwnedArray<Floater> variation;
+    juce::OwnedArray<RangeBar> zones;    // keys then velocities, for each oscillator and the arpeggiator
     juce::ToggleButton calm { "Reduce animations" };
 };
 }

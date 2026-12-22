@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/Mixer.h"
+#include "ui/Sequence.h"
 #include "ui/Browser.h"
 #include "ui/Effects.h"
 #include "ui/TableEditor.h"
@@ -16,7 +17,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
-    bool showPage (const juce::String& name); // "osc", "fx", "matrix", "global"
+    bool showPage (const juce::String& name); // "osc", "mix", "fx", "arp", "clip", "matrix", "global"
     void editTable (int osc);            // over the page; -1 closes it
     void browse (bool);                  // the presets, over the page
     Browser& presets() { return *browser; }

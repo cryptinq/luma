@@ -69,6 +69,7 @@ public:
     std::function<void (int line)> showInMatrix;
     std::function<void (int osc)> editTable;
     std::function<void (int rack)> showRack;
+    std::function<void (const juce::String&)> showPage;
     std::function<void (int osc, const juce::Array<juce::File>&)> importTyped; // asks for the size of an image first
     bool reducedMotion = false;
 
