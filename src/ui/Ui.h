@@ -1,0 +1,85 @@
+#pragma once
+#include "plugin/Processor.h"
+#include "ui/Theme.h"
+
+namespace houle
+{
+class Ui;
+
+// Something on screen that follows the sound. tick() runs on every frame and repaints only what
+// has changed.
+class Live
+{
+public:
+    explicit Live (Ui&);
+    virtual ~Live();
+    virtual void tick() = 0;
+protected:
+    Ui& ui;
+};
+
+// A component on which a modulator can be dropped.
+struct DropTarget
+{
+    virtual ~DropTarget() = default;
+    virtual int dropParam() const = 0;
+};
+
+// A mouse gesture: one step of undo, and one gesture for the host on each parameter it moves.
+// It ends with the object, however the mouse or the control goes away.
+class Gesture
+{
+public:
+    Gesture (Ui&, std::initializer_list<int> params);
+    ~Gesture();
+private:
+    Processor& p;
+    std::vector<int> params;
+};
+
+// What the parts of the editor share.
+class Ui
+{
+public:
+    Ui (Processor& pr, juce::Component& r) : p (pr), root (r) {}
+
+    Processor& p;
+    juce::Component& root;               // menus and drag images live here, so that they scale too
+    const Patch& patch();                // a copy, refreshed when the sound changes
+    // Position (0..1) of a parameter as it sounds now, modulations included.
+    float now (int param);
+    bool isModulated (int param);
+    std::vector<int> routesTo (int param);
+    int countFrom (int source);
+
+    void tick();
+    bool visible (const juce::Component&) const; // on the page being shown, window or not
+    void showMenu (juce::PopupMenu&, juce::Component& at);
+    void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot);
+    void closePopup();
+    // Opens a field over a control to type its value.
+    void typeValue (int param, juce::Component& over, juce::Rectangle<int> place);
+    std::function<void (int line)> showInMatrix;
+    bool reducedMotion = false;
+
+    // --- Dragging a modulator
+    int dragging = 0;                    // the source, 0 when nothing is dragged
+    int hovered = -1;                    // the parameter under it
+    void dragStart (int source);
+    void dragMove (juce::Point<int> inRoot);
+    void dragEnd (juce::Point<int> inRoot);
+
+private:
+    friend class Live;
+    std::vector<Live*> live;
+    Patch copy;
+    int seen = -1;
+    std::unique_ptr<juce::Component> ghost, popupContent;
+    std::unique_ptr<juce::CallOutBox> popup;
+    std::unique_ptr<juce::TextEditor> field;
+    std::shared_ptr<int> alive = std::make_shared<int>();
+};
+
+juce::Colour sourceColour (int source);
+void parameterMenu (Ui&, int param, juce::Component& at); // the right click, the same everywhere
+}

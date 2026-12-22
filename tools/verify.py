@@ -20,11 +20,26 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 SYSTEM = platform.system()  # Linux, Darwin, Windows
 EXE = ".exe" if SYSTEM == "Windows" else ""
-DONE_PHASE = 0  # last phase whose criteria are met; raised at the end of each phase
+DONE_PHASE = 2  # last phase whose criteria are met; raised at the end of each phase
 
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.
 MEASURES = [
+    (1, "alias_wavetable", "<=", -90, "dB"),
+    (1, "block_invariance", "<=", -100, "dB"),
+    (1, "cpu_idle", "<=", 0.3, "% of a core"),
+    (1, "audio_thread_violations", "<=", 0, ""),
+    (1, "saw_brightness", "<=", 1, "dB"),
+    (1, "tuning", "<=", 1, "cents"),
+    (1, "click_knobs", "<=", -60, "dB"),
+    (1, "click_voice_stealing", "<=", -60, "dB"),
+    (1, "click_table_change", "<=", -60, "dB"),
+    (2, "click_osc_switch", "<=", -60, "dB"),
+    (2, "click_unison", "<=", -60, "dB"),
+    (2, "click_mod_wheel", "<=", -60, "dB"),
+    (2, "destinations_without_effect", "<=", 0, ""),
+    (2, "modulation_depth", "<=", 0.001, ""),
+    (2, "state_roundtrip", "<=", -200, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
@@ -246,7 +261,7 @@ def closing():
     if runs:
         code, out = run(["gh", "run", "view", str(runs[0]["databaseId"]), "--json", "jobs"])
         jobs = json.loads(out)["jobs"] if code == 0 else []
-    for name in ("Windows", "macOS", "Linux"):
+    for name in ("Windows", "macOS", "Linux", "Sanitizer"):
         js = [j for j in jobs if j["name"].startswith(name)]
         ok = bool(js) and all(j["conclusion"] == "success" for j in js)
         row(f"CI {name}", ", ".join(sorted({j["conclusion"] or "running" for j in js})) or "absent", f"success, {sha[:9]}", ok)

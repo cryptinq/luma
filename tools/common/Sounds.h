@@ -1,0 +1,46 @@
+#pragma once
+#include "plugin/Processor.h"
+
+// Sounds made for the tests, by name. Every render that uses them is reproducible.
+inline bool makeSound (houle::Processor& p, const juce::String& name)
+{
+    using namespace houle;
+    const auto put = [&] (int i, float real) { p.setParam (i, registry()[size_t (i)].toNorm (real)); };
+    if (name == "init") return true;
+    if (name == "macro") // macro 1 is the only thing that opens the level
+    {
+        put (P::osc (0, P::OscLevel), 0);
+        p.addRoute (Source::Macro1, P::osc (0, P::OscLevel), 1);
+        return true;
+    }
+    if (name == "gate") // open during the first half of every eighth note of the song
+    {
+        put (P::osc (0, P::OscLevel), 0);
+        p.addRoute (Source::Lfo1, P::osc (0, P::OscLevel), 1);
+        put (P::lfo (0, P::LfoDivision), 8);
+        p.edit ([] (Patch& s) { s.lfos[0].points = { { 0, 1, 0 }, { 0.5f, 1, 0 }, { 0.5f, 0, 0 }, { 1, 0, 0 } }; });
+        return true;
+    }
+    if (name == "everything") // something in every part of the state
+    {
+        put (P::osc (0, P::OscUnison), 5); put (P::osc (0, P::OscSmooth), 1); put (P::osc (1, P::OscOn), 1); put (P::osc (1, P::OscSemi), 7);
+        put (P::env (1, P::EnvSustain), 0.2f); put (P::env (0, P::EnvRelease), 0.4f); put (P::macro (3), 0.37f);
+        p.addRoute (Source::Lfo1 + 2, P::osc (0, P::OscPosition), 0.6f);
+        p.addRoute (Source::Env1 + 1, P::osc (1, P::OscPosition), 0.8f);
+        p.addRoute (Source::Velocity, P::osc (0, P::OscPan), -0.5f);
+        p.addRoute (Source::Macro1 + 3, P::osc (1, P::OscLevel), 0.4f);
+        p.addRoute (Source::Random1, P::osc (0, P::OscFine), 0.05f);
+        p.edit ([] (Patch& s)
+        {
+            s.name = "Everything";
+            s.routes[2].aux = Source::NoteNumber; s.routes[2].curve.points = { { 0, 0, 0.5f }, { 1, 1, 0 } };
+            s.lfos[2].points = { { 0, 0.2f, 0.4f }, { 0.3f, 1, -0.4f }, { 1, 0, 0 } };
+            s.macroNames[3] = "Tide";
+            std::vector<float> w (size_t (kFrameSize) * 5);
+            for (size_t i = 0; i < w.size(); ++i) w[i] = std::sin (float (i % 2048) * 6.2831853f / 2048 * float (1 + i / 2048)) * 0.8f;
+            s.tables[0] = Wavetable::create ("Five Sines", w);
+        });
+        return true;
+    }
+    return false;
+}

@@ -1,13 +1,30 @@
 #pragma once
+#include "core/Lfo.h"
 #include <juce_core/juce_core.h>
-namespace houle { class Processor; }
+#include <array>
+namespace houle { struct Sound; }
 
 // Container: "HOUL", format version, then chunks (4-character tag, size, bytes).
-// Chunk "JSON" holds the structured data. Unknown chunks are skipped, so that an older version
-// opens a newer file as well as it can.
+//   JSON  structured data, parameters by identifier
+//   WAVT  one embedded wavetable: index of the oscillator, name, 32-bit samples
+// Unknown chunks are skipped, so that an older version opens a newer file as well as it can.
 namespace houle::state
 {
-constexpr int formatVersion = 1;
-void save (Processor&, juce::MemoryBlock&);
-bool load (Processor&, const void*, int size); // false, and nothing changed, when the data is damaged
+// 1: every value from 0 to 1.
+// 2: lists by name, whole numbers as they are, the others as [0 to 1, real value]. The first of the
+//    two is exact; the second takes over when the range of the parameter has changed since.
+constexpr int formatVersion = 2;
+struct Extras // saved with the project, not with the sound
+{
+    int editorWidth = 0;
+    std::array<int, 128> controllers;
+    Extras() { controllers.fill (-1); }
+};
+void write (const Sound&, const Extras&, juce::MemoryBlock&);
+// False when the data is damaged: nothing is returned then. Missing values take their default.
+bool read (const void*, int size, Sound&, Extras&);
+
+juce::String shapeToText (const Shape&);
+bool textToShape (const juce::String&, Shape&);
+juce::File userFolder(); // where the user's content lives, or $HOULE_USER_DIR
 }

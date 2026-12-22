@@ -3,53 +3,207 @@
 
 namespace houle::state
 {
-void save (Processor& p, juce::MemoryBlock& out)
+using juce::var;
+using Object = juce::DynamicObject;
+
+static var toVar (const Shape& s)
 {
-    auto* values = new juce::DynamicObject();
-    juce::var valuesVar (values);
-    for (int i = 0; i < P::Count; ++i) values->setProperty (juce::Identifier (registry()[size_t (i)].id), double (p.engine.getParam (i)));
-    auto* root = new juce::DynamicObject();
-    juce::var rootVar (root);
+    juce::Array<var> p;
+    for (auto& q : s.points) { p.add (double (q.x)); p.add (double (q.y)); p.add (double (q.curve)); }
+    auto* o = new Object(); var v (o);
+    o->setProperty ("points", p);
+    if (s.loop >= 0) o->setProperty ("loop", s.loop);
+    return v;
+}
+
+static float number (const var& v, float lo, float hi, float otherwise)
+{
+    const double d = v.isVoid() ? double (otherwise) : double (v);
+    return std::isfinite (d) ? float (juce::jlimit (double (lo), double (hi), d)) : otherwise;
+}
+
+static var toVar (const ParamInfo& p, float norm)
+{
+    const float real = p.toReal (norm);
+    if (p.curve == Curve::Choice) return juce::String (p.choices[size_t (real)]);
+    if (p.discrete()) return double (real);
+    return juce::Array<var> { double (norm), double (real) };
+}
+static float toNorm (const ParamInfo& p, const var& v, int version)
+{
+    if (v.isVoid()) return p.defaultNorm();
+    if (version < 2) return p.snap (number (v, 0, 1, p.defaultNorm()));
+    if (p.curve == Curve::Choice)
+    {
+        const auto name = v.toString().toStdString();
+        for (size_t i = 0; i < p.choices.size(); ++i) if (p.choices[i] == name) return p.toNorm (float (i));
+        return p.defaultNorm();
+    }
+    if (p.discrete()) return p.toNorm (number (v, p.min, p.max, p.def));
+    const auto* a = v.getArray();
+    if (! a || a->size() != 2) return p.defaultNorm();
+    const float norm = number (a->getReference (0), 0, 1, p.defaultNorm()), real = number (a->getReference (1), p.min, p.max, p.def);
+    return std::fabs (p.toReal (norm) - real) <= 1e-4f * std::max (std::fabs (real), 1e-3f * (p.max - p.min)) ? norm : p.toNorm (real);
+}
+
+static Shape toShape (const var& v, Shape otherwise)
+{
+    const auto* a = v["points"].getArray();
+    if (! a || a->size() < 6) return otherwise;
+    Shape s;
+    s.points.clear();
+    float x = 0;
+    for (int i = 0; i + 2 < a->size() && s.points.size() < 1024; i += 3)
+    {
+        x = number (a->getReference (i), x, 1, x);
+        s.points.push_back ({ x, number (a->getReference (i + 1), 0, 1, 0), number (a->getReference (i + 2), -1, 1, 0) });
+    }
+    s.points.front().x = 0; s.points.back().x = 1;
+    s.loop = juce::jlimit (-1, int (s.points.size()) - 1, int (v.getProperty ("loop", -1)));
+    return s;
+}
+
+static void chunk (juce::OutputStream& s, const char* tag, const void* data, size_t size)
+{
+    s.write (tag, 4);
+    s.writeInt (int (size));
+    s.write (data, size);
+}
+
+juce::String shapeToText (const Shape& s) { return juce::JSON::toString (toVar (s), true, 9); }
+bool textToShape (const juce::String& t, Shape& s)
+{
+    const auto v = juce::JSON::parse (t);
+    if (! v["points"].isArray()) return false;
+    s = toShape (v, s);
+    return true;
+}
+juce::File userFolder()
+{
+    if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
+#if JUCE_MAC
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (HOULE_NAME);
+#elif JUCE_LINUX || JUCE_BSD
+    const auto data = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    return (data.isNotEmpty() ? juce::File (data) : juce::File ("~/.local/share")).getChildFile (juce::String (HOULE_NAME).toLowerCase());
+#else
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (HOULE_NAME);
+#endif
+}
+
+void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
+{
+    const auto& r = registry();
+    const auto& p = sound.patch;
+    auto* root = new Object(); var rootVar (root);
+    auto* values = new Object(); var valuesVar (values);
+    for (size_t i = 0; i < r.size(); ++i) values->setProperty (juce::Identifier (r[i].id), toVar (r[i], sound.values[i]));
     root->setProperty ("version", formatVersion);
+    root->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
     root->setProperty ("params", valuesVar);
-    root->setProperty ("editorWidth", p.editorWidth.load());
+    root->setProperty ("editorWidth", extras.editorWidth);
+    juce::Array<var> midi;
+    for (int i = 0; i < 128; ++i)
+        if (const int c = extras.controllers[size_t (i)]; c >= 0) midi.add (juce::Array<var> { i, juce::String (r[size_t (c)].id) });
+    root->setProperty ("midi", midi);
+
+    juce::Array<var> routes, lfos, macros;
+    const auto straight = Route::straight();
+    for (size_t i = 0; i < p.routes.size(); ++i)
+    {
+        const auto& m = p.routes[i];
+        if (! m.used()) continue;
+        auto* o = new Object(); var v (o);
+        o->setProperty ("line", int (i));
+        o->setProperty ("source", sourceInfo (m.source).id);
+        o->setProperty ("dest", juce::String (r[size_t (m.dest)].id));
+        if (m.aux != Source::None) o->setProperty ("aux", sourceInfo (m.aux).id);
+        o->setProperty ("on", m.on); o->setProperty ("bipolar", m.bipolar); o->setProperty ("invert", m.invert);
+        if (! (m.curve == straight)) o->setProperty ("curve", toVar (m.curve));
+        if (! (m.auxCurve == straight)) o->setProperty ("auxCurve", toVar (m.auxCurve));
+        routes.add (v);
+    }
+    for (auto& l : p.lfos) lfos.add (toVar (l));
+    for (auto& m : p.macroNames) macros.add (juce::String::fromUTF8 (m.c_str()));
+    root->setProperty ("routes", routes); root->setProperty ("lfos", lfos); root->setProperty ("macros", macros);
+    root->setProperty ("velocityCurve", toVar (p.velocity)); root->setProperty ("noteCurve", toVar (p.note));
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
     s.write ("HOUL", 4);
     s.writeInt (formatVersion);
-    s.write ("JSON", 4);
-    s.writeInt (int (json.getNumBytesAsUTF8()));
-    s.write (json.toRawUTF8(), json.getNumBytesAsUTF8());
+    chunk (s, "JSON", json.toRawUTF8(), json.getNumBytesAsUTF8());
+    for (size_t i = 0; i < p.tables.size(); ++i)
+        if (p.tables[i] && p.tables[i] != Wavetable::basicShapes())
+        {
+            juce::MemoryOutputStream w;
+            w.writeInt (int (i));
+            w.writeString (juce::String::fromUTF8 (p.tables[i]->name().c_str()));
+            w.writeInt (int (p.tables[i]->source().size()));
+            for (float x : p.tables[i]->source()) w.writeFloat (x);
+            chunk (s, "WAVT", w.getData(), w.getDataSize());
+        }
 }
 
-bool load (Processor& p, const void* data, int size)
+bool read (const void* data, int size, Sound& sound, Extras& extras)
 {
-    if (size < 8 || std::memcmp (data, "HOUL", 4) != 0) return false;
+    if (data == nullptr || size < 8 || std::memcmp (data, "HOUL", 4) != 0) return false;
     juce::MemoryInputStream s (data, size_t (size), false);
-    s.skipNextBytes (4);
-    s.readInt();
-    juce::var root;
-    while (s.getNumBytesRemaining() >= 8)
+    s.skipNextBytes (8);
+    var root;
+    Sound out;
+    while (s.getNumBytesRemaining() > 0)
     {
+        if (s.getNumBytesRemaining() < 8) return false;
         char tag[4];
         s.read (tag, 4);
         const int n = s.readInt();
-        if (n < 0 || n > s.getNumBytesRemaining()) return false;
-        if (std::memcmp (tag, "JSON", 4) == 0)
-            root = juce::JSON::parse (juce::String::fromUTF8 (static_cast<const char*> (data) + s.getPosition(), n));
+        if (n < 0 || n > s.getNumBytesRemaining()) return false; // cut short
+        const char* bytes = static_cast<const char*> (data) + s.getPosition();
+        if (std::memcmp (tag, "JSON", 4) == 0) root = juce::JSON::parse (juce::String::fromUTF8 (bytes, n));
+        if (std::memcmp (tag, "WAVT", 4) == 0)
+        {
+            juce::MemoryInputStream w (bytes, size_t (n), false);
+            const int index = w.readInt();
+            const auto name = w.readString();
+            const int count = w.readInt();
+            if (count <= 0 || count > kMaxFrames * kFrameSize || int64_t (count) * 4 > w.getNumBytesRemaining()) return false;
+            std::vector<float> x;
+            x.reserve (size_t (count));
+            for (int i = 0; i < count; ++i) x.push_back (w.readFloat());
+            if (index >= 0 && index < int (out.patch.tables.size())) out.patch.tables[size_t (index)] = Wavetable::create (name.toStdString(), std::move (x));
+        }
         s.skipNextBytes (n);
     }
-    auto* values = root.getProperty ("params", {}).getDynamicObject();
+    auto* values = root["params"].getDynamicObject();
     if (! values) return false;
-    for (int i = 0; i < P::Count; ++i)
-    {
-        const auto& info = registry()[size_t (i)];
-        const auto v = values->getProperty (juce::Identifier (info.id));
-        const float n = v.isVoid() ? info.defaultNorm() : float (double (v));
-        p.parameter (i).setValueNotifyingHost (std::isfinite (n) ? n : info.defaultNorm());
-    }
-    p.editorWidth = int (root.getProperty ("editorWidth", 0));
+    const int version = int (root.getProperty ("version", 1)); // a newer one is read as well as it can be
+    for (auto& info : registry()) out.values.push_back (toNorm (info, values->getProperty (juce::Identifier (info.id)), version));
+
+    auto& p = out.patch;
+    p.name = root["name"].toString().toStdString();
+    if (const auto* a = root["routes"].getArray())
+        for (auto& v : *a)
+        {
+            const int line = int (v.getProperty ("line", -1)), dest = findParam (v["dest"].toString().toStdString()), source = findSource (v["source"].toString().toStdString());
+            if (line < 0 || line >= P::numRoutes || dest < 0 || source == 0) continue;
+            auto& m = p.routes[size_t (line)];
+            m.source = source; m.dest = dest; m.aux = findSource (v["aux"].toString().toStdString());
+            m.on = bool (v.getProperty ("on", true)); m.bipolar = bool (v.getProperty ("bipolar", false)); m.invert = bool (v.getProperty ("invert", false));
+            m.curve = toShape (v["curve"], Route::straight()); m.auxCurve = toShape (v["auxCurve"], Route::straight());
+        }
+    if (const auto* a = root["lfos"].getArray())
+        for (int i = 0; i < a->size() && i < kNumLfos; ++i) p.lfos[size_t (i)] = toShape (a->getReference (i), Shape());
+    if (const auto* a = root["macros"].getArray())
+        for (int i = 0; i < a->size() && i < kNumMacros; ++i) p.macroNames[size_t (i)] = a->getReference (i).toString().substring (0, 40).toStdString();
+    p.velocity = toShape (root["velocityCurve"], Route::straight());
+    p.note = toShape (root["noteCurve"], Route::straight());
+    extras = Extras();
+    extras.editorWidth = juce::jlimit (0, 10000, int (root.getProperty ("editorWidth", 0)));
+    if (const auto* a = root["midi"].getArray())
+        for (auto& v : *a)
+            if (const int cc = int (v[0]); cc >= 0 && cc < 128) extras.controllers[size_t (cc)] = findParam (v[1].toString().toStdString());
+    sound = std::move (out);
     return true;
 }
 }

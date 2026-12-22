@@ -1,0 +1,17 @@
+# Copied by run.py into .cache, with the path of Nova filled in. Not part of the product: this
+# program links Nova, which is under GPL-3.0-or-later.
+[package]
+name = "houle-nova"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+[workspace]
+[dependencies]
+nova-core = { path = "@NOVA@/crates/nova-core" }
+nova-engine = { path = "@NOVA@/crates/nova-engine" }
+nova-plugins = { path = "@NOVA@/crates/nova-plugins" }
+nova-project = { path = "@NOVA@/crates/nova-project" }
+[profile.release]
+debug = false
+opt-level = 2
+incremental = true

@@ -1,5 +1,8 @@
 #pragma once
 #include <algorithm>
+#if defined(_MSC_VER)
+ #include <intrin.h>
+#endif
 #include <cmath>
 #include <cstdint>
 #if defined(__SSE2__) || defined(_M_X64)

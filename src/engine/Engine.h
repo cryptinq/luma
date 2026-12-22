@@ -1,7 +1,10 @@
 #pragma once
 #include "core/Envelope.h"
+#include "core/Halfband.h"
+#include "core/Oscillator.h"
+#include "core/Slot.h"
 #include "engine/Events.h"
-#include "params/Params.h"
+#include "engine/Patch.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -9,34 +12,120 @@
 
 namespace houle
 {
+double syncedSeconds (double seconds, double bpm) noexcept; // nearest subdivision of the beat
+
 // The whole instrument, without any interface nor host. process() never allocates nor locks.
 class Engine
 {
 public:
-    static constexpr int maxVoices = 32;
+    static constexpr int maxPolyphony = 32, maxVoices = 48; // the extra ones let stolen notes fade out
+
     Engine();
     ~Engine();
+
+    // --- Message thread (or any thread but the audio one, one at a time)
+    void setPatch (const Patch&);          // publishes the modulations, curves and tables
+    void collect();                        // releases what the audio thread no longer uses
+    // --- With the audio stopped
     void prepare (double sampleRate);
     void reset() noexcept;
-    // Any thread. The audio thread picks the value up at its next block.
-    void setParam (int index, float norm) noexcept { target[size_t (index)].store (norm, std::memory_order_relaxed); }
+    void setOffline (bool b) noexcept { offline.store (b); }
+    // --- Any thread. The audio thread picks the value up at its next block.
+    void setParam (int index, float norm) noexcept;
     float getParam (int index) const noexcept { return target[size_t (index)].load (std::memory_order_relaxed); }
-    void process (float* left, float* right, int samples, const MidiEvent* events, int numEvents, const Transport&) noexcept;
+    // What the interface shows: values as modulated for the last voice, and the sources.
+    float shownValue (int index) const noexcept { return shownValues[size_t (index)].load (std::memory_order_relaxed); }
+    float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
+    float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
+    float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
+    float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
+    float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
+
+    // --- Audio thread
+    void process (float* left, float* right, int samples, const MidiEvent* events, int numEvents, const Transport&) noexcept;
 
 private:
     struct Voice;
+    struct Motion;
+    struct Shared;
+    struct Key { uint8_t channel, key; bool operator== (const Key&) const = default; };
     void midi (const MidiEvent&) noexcept;
+    void noteOn (int channel, int key, int velocity) noexcept;
+    void noteOff (int channel, int key, int velocity) noexcept;
+    void play (int channel, int key, float velocity, bool tied) noexcept; // tied: another key is held
+    void prime (Voice&) noexcept;                  // sources and routes as they are now, before the first step
+    void setFixedSources (Voice&) noexcept;
+    void releaseVoice (Voice&, float velocity) noexcept;
+    void pickUpChanges (bool snap) noexcept;
+    void beginStep() noexcept;
+    void endStep() noexcept;
+    void cutStep() noexcept;                       // an event: everything goes back to where it is now
+    bool sharedLfo (int l) const noexcept;
+    bool needsFastSteps() const noexcept;
+    void moveOn (Voice&, Motion&, int samples, int ahead) noexcept;
+    void moveOn (Shared&, int samples, int ahead) noexcept;
+    void stepVoice (Voice&, int samples) noexcept;
+    void smoothParams (int samples) noexcept;
+    void setBase (size_t param, float value) noexcept;
+    void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
     void render (float* l, float* r, int n) noexcept;
-    void tick() noexcept;
+    void applyQuality() noexcept;
+    LfoSettings lfoSettings (int index, const float* values) const noexcept;
+    Envelope::Settings envSettings (int index, const float* values) const noexcept;
+    void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
+    void show() noexcept;
+    float notePitch (int key) const noexcept { return float (key); }
 
     std::array<std::atomic<float>, P::Count> target;
-    std::array<float, P::Count> real {}, seen {};
+    static constexpr size_t words = (P::Count + 63) / 64;
+    std::array<std::atomic<uint64_t>, words> dirty;
+
+    std::array<float, P::Count> norm {}, mid {}, goal {}; // smoothed value (two poles: no kink at the start), value to reach
+    std::array<float, P::Count> base {}, real {};  // unmodulated; with the global modulations
+    std::array<int, P::Count> moving {};
+    std::array<bool, P::Count> isMoving {};
+    int numMoving = 0;
+    std::array<float, P::Count> normAt {}, midAt {}; // where the values moved by this step were
+    std::array<int, P::Count> moved {};
+    int numMoved = 0;
+
+    Slot<ModPlan> planSlot;
+    std::array<Slot<Wavetable>, P::numOscs> tableSlots;
+    const ModPlan* plan = nullptr;
+    float tableFade[P::numOscs] {}, tableFadeAt[P::numOscs] {}, tableFadeSlope[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
+
     std::vector<Voice> voices;
+    std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step
+    Voice* last = nullptr;                         // the last voice played drives the global destinations
+    std::array<float, Source::Count> globalSources {};
+    std::array<uint32_t, kMaxUnison> lastPhases[P::numOscs] {};
+    Random random;
+
     double rate = 48000;
-    uint64_t time = 0, order = 0;
+    int oversampling = 2;
+    std::atomic<bool> offline { false };
+    uint64_t time = 0, order = 0, notes = 0;
+    int stepLength = kTick, stepLeft = 0;
+    int64_t idle = 0;
     float volume = 0, volumeStep = 0;
-    bool pedal = false;
+    bool pedal = false, quiet = false;
+    float bend = 0;
+    std::array<Key, 256> stack {}; int stackSize = 0; // keys held, for mono playing
+    bool alternate = false;
+    Transport transport;
+
+    HalfbandCoefs<12> fine { 0.044 };
+    HalfbandCoefs<6> coarse { 0.25 };
+    Halfband<12> down2[2];
+    Halfband<6> down4[2];
+    float mix[2][kMaxSegment] {};
     std::atomic<int> shownVoices { 0 };
+    std::atomic<float> shownBpm { 120 };
+    std::array<std::atomic<float>, P::Count> shownValues {};
+    std::array<std::atomic<float>, Source::Count> shownSources {};
+    std::array<std::atomic<float>, kNumLfos> shownLfo {};
+    std::array<std::atomic<float>, P::numEnvs> shownEnv {};
+    std::atomic<float> peak[2] {};
 };
 }

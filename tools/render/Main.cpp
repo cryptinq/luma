@@ -1,14 +1,29 @@
 // houle-render --preset P --midi M --sr 48000 --block 128 --seconds 8 --out a.wav --report a.json
+// --sound NAME: one of the test sounds of Sounds.h. --save F: writes the state that was played.
 // Without --preset: Init. Without --midi: one held note, chosen with --note 69 --velocity 100 --hold 2.
 // --set id=value (repeatable) changes a parameter; the value is read with its unit ("440 Hz").
 #include "Analysis.h"
 #include "Args.h"
+#include "Sounds.h"
 #include "plugin/Processor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <chrono>
 #include <iostream>
 
 using namespace juce;
+
+// Plays like a host would, at a constant tempo, when --bpm is given.
+struct Head final : AudioPlayHead
+{
+    double bpm = 120, rate = 48000; int64 sample = 0;
+    Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setIsPlaying (true); p.setBpm (bpm); p.setTimeInSamples (sample); p.setTimeInSeconds (double (sample) / rate);
+        p.setPpqPosition (double (sample) / rate * bpm / 60); p.setTimeSignature (TimeSignature { 4, 4 });
+        return p;
+    }
+};
 
 int main (int argc, char** argv)
 {
@@ -28,6 +43,7 @@ int main (int argc, char** argv)
         if (! f.loadFileAsData (data)) { std::cerr << "cannot read " << f.getFullPathName() << "\n"; return 2; }
         p.setStateInformation (data.getData(), int (data.getSize()));
     }
+    if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
     for (const auto& [name, setting] : args.list)
         if (name == "--set")
         {
@@ -59,6 +75,9 @@ int main (int argc, char** argv)
     }
     seq.sort();
 
+    Head head;
+    head.bpm = num ("--bpm", 120); head.rate = rate;
+    if (args.has ("--bpm")) p.setPlayHead (&head);
     p.setNonRealtime (true);
     p.prepareToPlay (rate, block);
     AudioBuffer<float> out (2, total), chunk (2, block);
@@ -67,6 +86,7 @@ int main (int argc, char** argv)
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = jmin (block, total - pos);
+        head.sample = pos;
         AudioBuffer<float> view (chunk.getArrayOfWritePointers(), 2, n);
         MidiBuffer midi;
         for (; next < seq.getNumEvents(); ++next)

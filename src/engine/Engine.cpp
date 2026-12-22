@@ -3,118 +3,722 @@
 
 namespace houle
 {
-struct Engine::Voice
+using namespace P;
+
+namespace
 {
-    Envelope env;
-    double phase = 0, inc = 0;
-    int note = -1;
-    float vel = 0;
-    bool held = false, sustained = false;
-    uint64_t born = 0;
+struct Glide // a controller: two poles, so that a jump has no edge
+{
+    float goal = 0, mid = 0, value = 0;
+    void jump (float x) noexcept { goal = mid = value = x; }
+    void move (float k) noexcept
+    {
+        mid += (goal - mid) * k; value += (mid - value) * k;
+        if (std::fabs (goal - mid) + std::fabs (mid - value) < 1e-5f) mid = value = goal;
+    }
+};
+}
+
+// All that moves with time exists twice, at the start and at the end of a step: an event that cuts
+// the step starts again from the first.
+struct Engine::Motion
+{
+    Envelope env[numEnvs];
+    houle::Lfo lfo[numLfos];
+    double glide = 1; // 0 -> 1
+    float fade = 1;   // stolen: goes down to 0 within a few milliseconds
+    Glide pressure;
+};
+struct Engine::Shared
+{
+    houle::Lfo lfo[numLfos];
+    Glide wheel, pressure, bend;
 };
 
-Engine::Engine() : voices (maxVoices)
+struct Engine::Voice
+{
+    Motion at, end;              // where the step begins, where it ends
+    WavetableOsc osc[numOscs];
+    UnisonSettings unison[numOscs];
+    UnisonLayout layout[numOscs];
+    std::array<float, P::Count> v {};
+    std::array<float, Source::Count> src {};
+    int channel = 0, key = -1;
+    float pitchFrom = 60, pitchTo = 60;
+    float velocity = 0, each = 0;
+    bool active = false, held = false, sustained = false, stale = true;
+    uint64_t born = 0, released = 0;
+    float gain = 0, dgain = 0;   // amplitude of the voice
+    bool dying = false;
+};
+
+static float smoothstep (float x) noexcept { return x * x * (3 - 2 * x); }
+
+static constexpr double divisionBeats[] = { 128, 64, 32, 16, 8, 4, 2, 1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625 };
+
+Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
 {
     const auto& r = registry();
-    for (size_t i = 0; i < r.size(); ++i) { target[i] = r[i].defaultNorm(); seen[i] = -1; }
+    for (size_t i = 0; i < r.size(); ++i) target[i] = r[i].defaultNorm();
+    for (auto& d : dirty) d = ~0ull;
+    setPatch (Patch());
     prepare (48000);
 }
 Engine::~Engine() = default;
 
+void Engine::setParam (int i, float n) noexcept
+{
+    if (! std::isfinite (n)) return;
+    target[size_t (i)].store (clamp (n, 0.0f, 1.0f), std::memory_order_relaxed);
+    dirty[size_t (i) / 64].fetch_or (1ull << (i & 63), std::memory_order_release);
+}
+
+void Engine::setPatch (const Patch& p)
+{
+    planSlot.publish (compile (p.routes, p.lfos, p.velocity, p.note));
+    for (size_t i = 0; i < tableSlots.size(); ++i)
+        if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
+}
+void Engine::collect()
+{
+    planSlot.collect();
+    for (auto& s : tableSlots) s.collect();
+}
+
 void Engine::prepare (double sr)
 {
     rate = sr;
-    for (auto& v : voices) v.env.setRate (sr);
     reset();
 }
 
 void Engine::reset() noexcept
 {
-    for (auto& v : voices) { v.env.kill(); v.held = v.sustained = false; }
-    time = 0;
-    pedal = false;
-    tick();
-    volume = dbToGain (real[P::MasterVolume]);
-    volumeStep = 0;
+    for (auto& v : voices)
+    {
+        for (auto& e : v.at.env) e.kill();
+        v.active = v.held = v.sustained = v.dying = false;
+    }
+    shared[0] = Shared();
+    shared[0].bend.jump (0.5f);
+    shared[1] = shared[0];
+    for (auto& d : dirty) d.store (~0ull);
+    for (auto& s : tableSlots) s.adopt();
+    for (int o = 0; o < numOscs; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
+    pickUpChanges (true);
+    applyQuality();
+    for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
+    globalSources = {};
+    globalSources[Source::Constant] = 1;
+    globalSources[Source::PitchBend] = 0.5f;
+    stackSize = 0; last = nullptr;
+    random.seed (1);
+    time = order = notes = 0; stepLeft = 0; numMoved = 0; quiet = false;
+    idle = 1ll << 40; // silent for long: the first values given by the host are taken as they are
+    pedal = alternate = false; bend = 0;
+    volume = real[MasterVolume]; volumeStep = 0;
 }
 
-void Engine::tick() noexcept
+void Engine::applyQuality() noexcept
+{
+    const int off = int (base[OfflineQuality]);
+    const int q = offline.load (std::memory_order_relaxed) && off > 0 ? off - 1 : int (base[Quality]);
+    const int factor = 1 << q;
+    if (factor != oversampling)
+        for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
+    oversampling = factor;
+    for (auto& v : voices) for (auto& o : v.osc) o.prepare (rate * factor);
+}
+
+// Values changed by the host or the interface since the last block.
+void Engine::pickUpChanges (bool snap) noexcept
 {
     const auto& r = registry();
-    for (size_t i = 0; i < seen.size(); ++i)
-        if (const float t = target[i].load (std::memory_order_relaxed); t != seen[i]) { seen[i] = t; real[i] = r[i].toReal (t); }
-    const float goal = dbToGain (real[P::MasterVolume]);
-    volumeStep = (goal - volume) * (0.2f / kTick);
+    const bool newPlan = planSlot.changed() || snap;
+    if (newPlan) plan = planSlot.adopt();
+    for (size_t w = 0; w < words; ++w)
+        for (uint64_t bits = dirty[w].load (std::memory_order_relaxed) ? dirty[w].exchange (0, std::memory_order_acquire) : 0; bits != 0; bits &= bits - 1)
+        {
+#if defined(_MSC_VER)
+            unsigned long b; _BitScanForward64 (&b, bits);
+#else
+            const int b = __builtin_ctzll (bits);
+#endif
+            const size_t i = w * 64 + size_t (b);
+            if (i >= P::Count) break;
+            goal[i] = target[i].load (std::memory_order_relaxed);
+            if (snap || r[i].discrete() || idle > 0)
+            {
+                norm[i] = mid[i] = goal[i];
+                setBase (i, r[i].toReal (norm[i]));
+            }
+            else if (! isMoving[i]) { isMoving[i] = true; moving[size_t (numMoving++)] = int (i); }
+        }
+    if (newPlan)
+    {
+        real = base;
+        if (plan) applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
+        for (auto& v : voices) v.stale = true;
+    }
+}
+
+// A modulated value is left to applyRoutes(): the envelopes and LFOs must never see it without its
+// modulation, even for one step.
+void Engine::setBase (size_t i, float value) noexcept
+{
+    base[i] = value;
+    if (! plan || ! plan->toGlobal[i]) real[i] = value;
+    if (! plan || ! plan->toVoice[i]) for (auto& v : voices) if (v.active) v.v[i] = value;
+}
+
+void Engine::smoothParams (int samples) noexcept
+{
+    numMoved = 0;
+    if (numMoving == 0) return;
+    const auto& r = registry();
+    const float k = 1 - std::exp (-float (samples) / float (rate * 0.003));
+    for (int m = 0; m < numMoving;)
+    {
+        const size_t i = size_t (moving[size_t (m)]);
+        moved[size_t (numMoved++)] = int (i); normAt[i] = norm[i]; midAt[i] = mid[i];
+        mid[i] += (goal[i] - mid[i]) * k;
+        norm[i] += (mid[i] - norm[i]) * k;
+        const bool there = std::fabs (goal[i] - norm[i]) < 2e-5f && std::fabs (goal[i] - mid[i]) < 2e-5f;
+        if (there) norm[i] = mid[i] = goal[i];
+        setBase (i, r[i].toReal (norm[i]));
+        if (there) { isMoving[i] = false; moving[size_t (m)] = moving[size_t (--numMoving)]; }
+        else ++m;
+    }
+}
+
+void Engine::applyRoutes (const std::vector<ModPlan::Entry>& list, const float* src, float* v, float each) noexcept
+{
+    const auto& r = registry();
+    const auto read = [&] (int s, const ModPlan::Entry& e)
+    {
+        if (s >= Source::Macro1 && s <= Source::Macro8) return v[macro (s - Source::Macro1)];
+        if (s == Source::RandomEach) { const float x = each + e.eachSeed; return x - std::floor (x); }
+        return src[s];
+    };
+    for (size_t i = 0; i < list.size();)
+    {
+        const int d = list[i].dest;
+        float sum = 0;
+        for (; i < list.size() && list[i].dest == d; ++i)
+        {
+            const auto& e = list[i];
+            float s = read (e.source, e);
+            if (e.curved) s = e.curve.at (s);
+            if (e.bipolar) s -= 0.5f; // same span, with the knob in the middle
+            if (e.aux != Source::None)
+            {
+                float a = read (e.aux, e);
+                if (e.auxCurved) a = e.auxCurve.at (a);
+                s *= e.invert ? 1 - a : a;
+            }
+            sum += s * v[e.amount];
+        }
+        v[d] = r[size_t (d)].toReal (norm[size_t (d)] + sum);
+    }
+}
+
+Envelope::Settings Engine::envSettings (int e, const float* v) const noexcept
+{
+    const float* p = v + env (e, 0);
+    Envelope::Settings s { p[EnvAttack], p[EnvHold], p[EnvDecay], p[EnvSustain], p[EnvRelease], p[EnvCurveA], p[EnvCurveD], p[EnvCurveR] };
+    if (p[EnvSync] > 0.5f)
+        for (float* t : { &s.attack, &s.hold, &s.decay, &s.release })
+            *t = float (syncedSeconds (double (*t), transport.bpm));
+    return s;
+}
+
+double syncedSeconds (double seconds, double bpm) noexcept
+{
+    // Nearest subdivision, straight, dotted or triplet, on a logarithmic scale.
+    if (seconds < 0.001) return 0;
+    const double beats = seconds * bpm / 60;
+    double best = 1, distance = 1e9;
+    for (double d : divisionBeats)
+        for (double m : { 1.0, 1.5, 2.0 / 3 })
+            if (const double x = std::fabs (std::log (d * m / beats)); x < distance - 1e-9) { distance = x; best = d * m; }
+    return best * 60 / bpm;
+}
+
+LfoSettings Engine::lfoSettings (int l, const float* v) const noexcept
+{
+    const float* p = v + lfo (l, 0);
+    LfoSettings s;
+    s.mode = LfoSettings::Mode (int (p[LfoMode]));
+    s.direction = LfoSettings::Direction (int (p[LfoDirection]));
+    s.phase = p[LfoPhase] / 360; s.rise = p[LfoRise]; s.delay = p[LfoDelay]; s.smooth = p[LfoSmooth];
+    if (p[LfoSync] > 0.5f)
+    {
+        double beats = divisionBeats[int (p[LfoDivision])];
+        if (p[LfoTriplet] > 0.5f) beats *= 2.0 / 3;
+        if (p[LfoDotted] > 0.5f) beats *= 1.5;
+        s.cyclesPerSample = transport.bpm / (60 * rate * beats);
+    }
+    else s.cyclesPerSample = double (p[LfoRate]) * (p[LfoTimesTen] > 0.5f ? 10 : 1) / rate;
+    return s;
+}
+
+void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead) noexcept
+{
+    const auto s = lfoSettings (l, v);
+    const float* p = v + lfo (l, 0);
+    const auto& t = plan->lfo[size_t (l)];
+    if (s.mode == LfoSettings::Free && p[LfoHost] > 0.5f && transport.playing)
+    {
+        const double c = p[LfoSync] > 0.5f ? transport.ppq * s.cyclesPerSample * rate * 60 / transport.bpm : transport.seconds * s.cyclesPerSample * rate;
+        o.placeAt (c + s.cyclesPerSample * ahead, s, t, n, rate);
+    }
+    else o.advance (s, t, n, rate);
+}
+
+bool Engine::sharedLfo (int l) const noexcept { return base[lfo (l, LfoMono)] > 0.5f || int (base[lfo (l, LfoMode)]) == LfoSettings::Free; }
+
+void Engine::setFixedSources (Voice& v) noexcept
+{
+    v.src[Source::Velocity] = plan->velocity.at (v.velocity);
+    v.src[Source::NoteNumber] = plan->note.at (float (v.key) / 127);
+    for (int s : { int (Source::ModWheel), int (Source::PitchBend), int (Source::ChannelPressure), int (Source::ActiveVoices), int (Source::Constant) })
+        v.src[size_t (s)] = globalSources[size_t (s)];
+}
+
+void Engine::prime (Voice& v) noexcept
+{
+    if (! plan) return;
+    setFixedSources (v);
+    v.src[Source::PolyPressure] = v.at.pressure.value;
+    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.at.env[e].value();
+    for (int l = 0; l < numLfos; ++l)
+        if (plan->lfosUsed >> l & 1)
+        {
+            if (! sharedLfo (l)) advanceLfo (v.at.lfo[l], l, v.v.data(), 0, 0);
+            v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[0].lfo[l].out : v.at.lfo[l].out;
+        }
+    applyRoutes (plan->voice, v.src.data(), v.v.data(), v.each);
+}
+
+void Engine::noteOn (int channel, int key, int vel) noexcept
+{
+    const bool tied = stackSize > 0;
+    if (stackSize == int (stack.size())) { std::copy (stack.begin() + 1, stack.end(), stack.begin()); --stackSize; }
+    stack[size_t (stackSize++)] = { uint8_t (channel), uint8_t (key) };
+    play (channel, key, float (vel) / 127, tied);
+}
+
+void Engine::play (int channel, int key, float velocity, bool tied) noexcept
+{
+    const bool mono = base[Mono] > 0.5f, connected = tied && base[Legato] > 0.5f;
+    const float to = notePitch (key), from = last ? last->pitchTo : to;
+    Voice* v = nullptr;
+    if (mono) for (auto& o : voices) if (o.active && ! o.dying && (! v || o.born > v->born)) v = &o;
+
+    const bool keep = v != nullptr;
+    if (keep)
+    {
+        // Where the glide is now becomes its starting point.
+        v->pitchFrom = lerp (v->pitchFrom, v->pitchTo, Envelope::shape (float (v->at.glide), v->v[PortaCurve]));
+        // Notes left from before Mono was switched on.
+        for (auto& o : voices) if (&o != v && o.active && ! o.dying && (o.held || o.sustained)) releaseVoice (o, 0.5f);
+    }
+    else
+    {
+        if (base[SameNote] > 0.5f)
+            for (auto& o : voices) if (o.active && ! o.dying && o.key == key && o.channel == channel) o.dying = true;
+        int count = 0;
+        for (auto& o : voices) count += o.active && ! o.dying;
+        const int limit = mono ? 1 : int (base[Polyphony]);
+        for (; count >= limit; --count)
+        {
+            Voice* victim = nullptr;
+            const int rule = int (base[StealPriority]);
+            const auto better = [&] (const Voice& a, const Voice& b) // a goes rather than b
+            {
+                const bool ra = ! a.held && ! a.sustained, rb = ! b.held && ! b.sustained;
+                if (ra != rb) return ra;
+                if (ra) return a.released < b.released;
+                switch (rule)
+                {
+                    case 0:
+                    {
+                        // A note that is still rising is not a quiet one: a chord must not steal itself.
+                        const bool ua = a.at.env[0].current() == Envelope::Attack, ub = b.at.env[0].current() == Envelope::Attack;
+                        if (ua != ub) return ub;
+                        if (! ua && a.gain != b.gain) return a.gain < b.gain;
+                        break;
+                    }
+                    case 1: return a.born < b.born; // the name says who stays
+                    case 2: return a.born > b.born;
+                    case 3: if (a.key != b.key) return a.key < b.key; break;
+                    case 4: if (a.key != b.key) return a.key > b.key; break;
+                    case 5: if (a.velocity != b.velocity) return a.velocity < b.velocity; break;
+                    default: break;
+                }
+                return a.born < b.born;
+            };
+            for (auto& o : voices) if (o.active && ! o.dying && (! victim || better (o, *victim))) victim = &o;
+            if (! victim) break;
+            victim->dying = true;
+        }
+        for (auto& o : voices) if (! o.active) { v = &o; break; }
+        if (! v) // every slot is fading: take the one that is closest to silence
+        {
+            v = &voices[0];
+            for (auto& o : voices) if (o.gain < v->gain) v = &o;
+        }
+        v->at = Motion();
+        v->v = base;
+        v->stale = false;
+        v->gain = 0; v->dying = false;
+        v->pitchFrom = to;
+        for (auto& u : v->unison) u.voices = 0;
+    }
+
+    v->channel = channel; v->key = key; v->velocity = velocity;
+    v->active = v->held = true; v->sustained = false;
+    v->born = ++order;
+    v->at.pressure.jump (0);
+    v->each = random.uni();
+    alternate = ! alternate;
+    v->src[Source::Random1] = random.uni();
+    v->src[Source::Random2] = random.uni();
+    v->src[Source::Alternate1] = alternate ? 1.0f : 0.0f;
+    v->src[Source::Alternate2] = alternate ? 0.0f : 1.0f;
+    v->src[Source::ReleaseVelocity] = 0;
+    v->src[Source::VoiceIndex] = float (notes % 8) / 7;
+    v->pitchTo = to;
+
+    for (int e = 0; e < numEnvs; ++e)
+    {
+        auto& x = v->at.env[e];
+        const bool over = x.current() == Envelope::Release || ! x.active(); // must start again, whatever Legato says
+        if (over || connected == (base[env (e, EnvLegatoInvert)] > 0.5f)) x.start (false);
+    }
+    for (int l = 0; l < numLfos; ++l)
+        if (int (base[lfo (l, LfoMode)]) != LfoSettings::Free && ! (keep && connected))
+        {
+            v->at.lfo[l].trigger();
+            if (base[lfo (l, LfoMono)] > 0.5f && ! connected) shared[0].lfo[l].trigger();
+        }
+
+    // From here on the values are those of this note, modulations included.
+    prime (*v);
+    const float* p = v->v.data();
+    if (! keep)
+        for (int o = 0; o < numOscs; ++o)
+        {
+            const float* q = p + osc (o, 0);
+            const int memory = int (q[OscPhaseMemory]);
+            if (memory == 1 && notes > 0) { v->osc[o].setPhases (lastPhases[o].data()); continue; }
+            Random fixed; fixed.seed (uint64_t (o) + 7);
+            v->osc[o].start (q[OscPhase] / 360, q[OscPhaseRandom], memory == 2 ? fixed : random);
+        }
+    const bool glide = p[PortaTime] > 0.0005f && notes > 0 && (base[PortaAlways] > 0.5f || tied);
+    if (glide) { if (! keep) v->pitchFrom = from; v->at.glide = 0; }
+    else { v->pitchFrom = to; v->at.glide = 1; }
+    last = v;
+    ++notes;
+    idle = 0;
+}
+
+void Engine::releaseVoice (Voice& v, float velocity) noexcept
+{
+    v.held = v.sustained = false;
+    v.released = ++order;
+    v.src[Source::ReleaseVelocity] = velocity;
+    for (auto& e : v.at.env) e.release();
+    prime (v);
+}
+
+void Engine::noteOff (int channel, int key, int vel) noexcept
+{
+    const Key gone { uint8_t (channel), uint8_t (key) };
+    stackSize = int (std::remove (stack.begin(), stack.begin() + stackSize, gone) - stack.begin());
+    Voice* newest = nullptr;
+    if (base[Mono] > 0.5f && stackSize > 0)
+        for (auto& v : voices) if (v.active && ! v.dying && (! newest || v.born > newest->born)) newest = &v;
+    for (auto& v : voices)
+        if (v.active && v.held && v.key == key && v.channel == channel)
+        {
+            if (&v == newest) { const auto back = stack[size_t (stackSize - 1)]; play (back.channel, back.key, v.velocity, true); return; } // back to the previous key
+            v.held = false;
+            if (pedal) v.sustained = true;
+            else releaseVoice (v, float (vel) / 127);
+        }
 }
 
 void Engine::midi (const MidiEvent& e) noexcept
 {
-    const int type = e.status & 0xF0;
-    if (type == 0x90 && e.d2 > 0)
+    const int channel = e.status & 0x0F;
+    switch (e.status & 0xF0)
     {
-        Voice* v = nullptr;
-        for (auto& c : voices) if (! c.env.active()) { v = &c; break; }
-        if (! v)
+        case 0x90:
+            if (e.d2 > 0) { noteOn (channel, e.d1 & 127, e.d2 & 127); break; }
+            [[fallthrough]];
+        case 0x80: noteOff (channel, e.d1 & 127, (e.status & 0xF0) == 0x80 ? e.d2 & 127 : 64); break;
+        case 0xA0: for (auto& v : voices) if (v.active && v.key == e.d1 && v.channel == channel) v.at.pressure.goal = float (e.d2 & 127) / 127; break;
+        case 0xD0: shared[0].pressure.goal = float (e.d1 & 127) / 127; break;
+        case 0xE0:
         {
-            v = &voices[0];
-            for (auto& c : voices)
-                if (c.held != v->held ? ! c.held : c.born < v->born) v = &c;
+            const int b = ((e.d2 & 127) << 7 | (e.d1 & 127)) - 8192;
+            bend = b < 0 ? float (b) / 8192 : float (b) / 8191;
+            shared[0].bend.goal = 0.5f + 0.5f * bend;
+            break;
         }
-        v->note = e.d1; v->vel = float (e.d2) / 127; v->held = true; v->sustained = false; v->born = ++order;
-        v->inc = 440.0 * std::exp2 ((e.d1 - 69) / 12.0) / rate;
-        if (! v->env.active()) v->phase = 0;
-        v->env.start (false);
+        case 0xB0:
+            switch (e.d1)
+            {
+                case 1: shared[0].wheel.goal = float (e.d2 & 127) / 127; break;
+                case 64:
+                    pedal = e.d2 >= 64;
+                    if (! pedal) for (auto& v : voices) if (v.active && v.sustained) releaseVoice (v, 0.5f);
+                    break;
+                case 120: for (auto& v : voices) { v.dying = v.active; v.held = v.sustained = false; } stackSize = 0; break;
+                case 121: // reset all controllers
+                    shared[0].wheel.goal = shared[0].pressure.goal = 0; shared[0].bend.goal = 0.5f; bend = 0;
+                    pedal = false;
+                    for (auto& v : voices) if (v.active) { v.at.pressure.goal = 0; if (v.sustained) releaseVoice (v, 0.5f); }
+                    break;
+                case 123: for (auto& v : voices) if (v.active && (v.held || v.sustained)) releaseVoice (v, 0.5f); stackSize = 0; break;
+                default: break;
+            }
+            break;
+        default: break;
     }
-    else if (type == 0x80 || type == 0x90)
+}
+
+void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
+{
+    const float* p = v.v.data();
+    for (int e = 0; e < numEnvs; ++e) m.env[e].advance (envSettings (e, p), n, rate);
+    for (int l = 0; l < numLfos; ++l)
+        if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
+    m.pressure.move (1 - std::exp (-float (n) / float (rate * 0.003)));
+    if (m.glide < 1)
     {
-        for (auto& v : voices)
-            if (v.held && v.note == e.d1) { v.held = false; if (pedal) v.sustained = true; else v.env.release(); }
+        double t = double (p[PortaTime]);
+        if (p[PortaScaled] > 0.5f) t *= std::max (0.02, std::fabs (double (v.pitchTo - v.pitchFrom)) / 12);
+        m.glide = std::min (1.0, m.glide + n / (rate * std::max (t, 0.0005)));
     }
-    else if (type == 0xB0)
+    if (v.dying) m.fade = std::max (0.0f, m.fade - float (n / (rate * 0.004)));
+}
+void Engine::moveOn (Shared& m, int n, int ahead) noexcept
+{
+    for (int l = 0; l < numLfos; ++l)
+        if (plan->lfosUsed >> l & 1) advanceLfo (m.lfo[l], l, real.data(), n, ahead);
+    const float k = idle > 0 ? 1.0f : 1 - std::exp (-float (n) / float (rate * 0.003));
+    for (auto* g : { &m.wheel, &m.pressure, &m.bend }) g->move (k);
+}
+
+void Engine::stepVoice (Voice& v, int n) noexcept
+{
+    float* p = v.v.data();
+    if (v.stale) { v.v = base; v.stale = false; applyRoutes (plan->voice, v.src.data(), p, v.each); }
+
+    v.end = v.at;
+    moveOn (v, v.end, n, n);
+    setFixedSources (v);
+    v.src[Source::PolyPressure] = v.end.pressure.value;
+    for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end.env[e].value();
+    for (int l = 0; l < numLfos; ++l)
+        if (plan->lfosUsed >> l & 1) v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[1].lfo[l].out : v.end.lfo[l].out;
+    applyRoutes (plan->voice, v.src.data(), p, v.each);
+
+    const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
+    const float glided = v.end.glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end.glide), p[PortaCurve]));
+    const float pitch = glided + bend * bendRange + p[MainTuning];
+
+    for (int o = 0; o < numOscs; ++o)
     {
-        if (e.d1 == 64)
+        const float* q = p + osc (o, 0);
+        const Wavetable* t = tableSlots[size_t (o)].get();
+        const bool on = q[OscOn] > 0.5f;
+        if (! t || (! on && ! v.osc[o].sounding())) { v.osc[o].rest(); continue; }
+        const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
+        if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
+        OscTargets to;
+        to.on = on;
+        const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + q[OscOctave] * 12 + q[OscSemi] + q[OscFine] * 0.01f + q[OscCoarse];
+        to.frequency = 440 * semitones (note - 69);
+        const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]);
+        to.left = g * std::min (1.0f, 1 - q[OscPan]); to.right = g * std::min (1.0f, 1 + q[OscPan]);
+        to.position = q[OscPosition] * float (t->frames() - 1);
+        to.positionSpread = q[OscPosSpread] * float (t->frames() - 1);
+        to.smooth = q[OscSmooth] > 0.5f;
+        v.osc[o].step (*t, v.layout[o], to, n * oversampling);
+    }
+
+    const float gain = v.src[Source::Env1] * p[Amp] * smoothstep (v.end.fade);
+    v.dgain = (gain - v.gain) / float (n * oversampling);
+}
+
+bool Engine::needsFastSteps() const noexcept
+{
+    // Audio sources and fast LFOs are followed sample by sample.
+    if (plan->audioRate) return true;
+    for (int l = 0; l < numLfos; ++l)
+    {
+        if (! (plan->lfosUsed >> l & 1)) continue;
+        const auto fast = [&] (const float* values) { return lfoSettings (l, values).cyclesPerSample * rate > 100; };
+        if (sharedLfo (l)) { if (fast (real.data())) return true; }
+        else for (auto& v : voices) if (v.active && fast (v.v.data())) return true;
+    }
+    return false;
+}
+
+void Engine::beginStep() noexcept
+{
+    int count = 0;
+    bool sounding = false;
+    for (auto& v : voices) { count += v.active && ! v.dying; sounding |= v.active; }
+    // Nothing to hear any more, filters included: only the shared LFOs move on.
+    quiet = ! sounding && idle >= int64_t (rate * 0.05);
+    const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
+
+    smoothParams (quiet ? int (rate) : n);
+    // A table is replaced in silence: down in 5 ms, swap, then up.
+    for (int o = 0; o < numOscs; ++o)
+    {
+        const float slope = float (1 / (rate * 0.005));
+        auto& f = tableFade[o];
+        tableFadeAt[o] = f; tableFadeSlope[o] = tableSlots[size_t (o)].changed() ? -slope : slope;
+        f = clamp (f + tableFadeSlope[o] * float (n), 0.0f, 1.0f);
+        if (tableFadeSlope[o] < 0 && (f == 0 || idle > 0)) { tableSlots[size_t (o)].adopt(); tableFadeAt[o] = f; tableFadeSlope[o] = 0; }
+    }
+    shared[1] = shared[0];
+    moveOn (shared[1], n, n);
+    globalSources[Source::ActiveVoices] = std::min (1.0f, float (count) / std::max (1.0f, base[Polyphony]));
+    globalSources[Source::ModWheel] = shared[1].wheel.value;
+    globalSources[Source::ChannelPressure] = shared[1].pressure.value;
+    globalSources[Source::PitchBend] = shared[1].bend.value;
+
+    for (auto& v : voices) if (v.active) stepVoice (v, n);
+
+    if (last && last->active)
+        for (int s = 1; s < Source::Count; ++s)
+            if (sourceInfo (s).perVoice) globalSources[size_t (s)] = last->src[size_t (s)];
+    for (int l = 0; l < numLfos; ++l)
+        if ((plan->lfosUsed >> l & 1) && sharedLfo (l)) globalSources[size_t (Source::Lfo1 + l)] = shared[1].lfo[l].out; // even without a voice
+    applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
+    if (quiet) volume = real[MasterVolume];
+    volumeStep = (real[MasterVolume] - volume) / float (n);
+    stepLength = stepLeft = n;
+}
+
+void Engine::endStep() noexcept
+{
+    shared[0] = shared[1];
+    for (auto& v : voices)
+        if (v.active)
         {
-            pedal = e.d2 >= 64;
-            if (! pedal) for (auto& v : voices) if (v.sustained) { v.sustained = false; v.env.release(); }
+            v.at = v.end;
+            if (! v.at.env[0].active() || v.at.fade <= 0) v.active = v.held = v.sustained = false;
         }
-        else if (e.d1 == 120) for (auto& v : voices) { v.env.kill(); v.held = v.sustained = false; }
-        else if (e.d1 == 123) for (auto& v : voices) { v.env.release(); v.held = v.sustained = false; }
+}
+
+void Engine::cutStep() noexcept
+{
+    const int done = stepLength - stepLeft;
+    for (auto& v : voices) if (v.active) moveOn (v, v.at, done, 0);
+    moveOn (shared[0], done, 0);
+    for (int o = 0; o < numOscs; ++o) tableFade[o] = clamp (tableFadeAt[o] + tableFadeSlope[o] * float (done), 0.0f, 1.0f);
+    for (int m = 0; m < numMoved; ++m)
+    {
+        const size_t i = size_t (moved[size_t (m)]);
+        norm[i] = normAt[i]; mid[i] = midAt[i];
+        if (! isMoving[i]) { isMoving[i] = true; moving[size_t (numMoving++)] = int (i); }
     }
+    smoothParams (done);
+    stepLeft = 0;
 }
 
 void Engine::render (float* l, float* r, int n) noexcept
 {
-    const Envelope::Settings s { real[size_t (P::env (0, P::EnvAttack))], real[size_t (P::env (0, P::EnvHold))], real[size_t (P::env (0, P::EnvDecay))],
-                                 real[size_t (P::env (0, P::EnvSustain))], real[size_t (P::env (0, P::EnvRelease))] };
+    const int m = n * oversampling;
+    std::fill (mix[0], mix[0] + m, 0.0f);
+    std::fill (mix[1], mix[1] + m, 0.0f);
     for (auto& v : voices)
-        if (v.env.active())
-            for (int i = 0; i < n; ++i)
+    {
+        if (! v.active) continue;
+        float x[2][kMaxSegment] {};
+        for (int o = 0; o < numOscs; ++o)
+            if (const Wavetable* t = tableSlots[size_t (o)].get(); t && v.osc[o].sounding())
             {
-                const float y = float (std::sin (2 * kPi * v.phase)) * v.env.next (s) * v.vel * 0.5f;
-                v.phase += v.inc; v.phase -= std::floor (v.phase);
-                l[i] += y; r[i] += y;
+                v.osc[o].render (*t, x[0], x[1], nullptr, m);
+                if (&v == last) std::copy (v.osc[o].phase(), v.osc[o].phase() + kMaxUnison, lastPhases[o].begin());
             }
-    for (int i = 0; i < n; ++i) { volume += volumeStep; l[i] *= volume; r[i] *= volume; }
+        for (int i = 0; i < m; ++i)
+        {
+            v.gain += v.dgain;
+            mix[0][i] += x[0][i] * v.gain; mix[1][i] += x[1][i] * v.gain;
+        }
+    }
+    for (int c = 0; c < 2; ++c)
+    {
+        if (oversampling == 4) down4[c].down (coarse, mix[c], mix[c], n * 2);
+        if (oversampling >= 2) down2[c].down (fine, mix[c], mix[c], n);
+        float* out = c ? r : l;
+        float g = volume;
+        for (int i = 0; i < n; ++i) { g += volumeStep; out[i] = mix[c][i] * g; }
+        if (c) volume = g;
+    }
 }
 
-void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv, const Transport&) noexcept
+void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv, const Transport& t) noexcept
 {
     const NoDenormals nd;
-    std::fill (l, l + n, 0.0f);
-    std::fill (r, r + n, 0.0f);
-    int pos = 0, e = 0;
-    while (pos < n)
+    transport = t;
+    if (! (transport.bpm > 1 && transport.bpm < 10000)) transport.bpm = 120;
+    shownBpm.store (float (transport.bpm), std::memory_order_relaxed);
+    pickUpChanges (false);
+    applyQuality();
+    if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
+
+    int e = 0;
+    for (int pos = 0; pos < n;)
     {
-        while (e < numEv && ev[e].offset <= pos) midi (ev[e++]);
-        if (time % kTick == 0) tick();
-        int len = std::min (n - pos, int (kTick - time % kTick)); // steps sit on absolute time
-        if (e < numEv) len = std::min (len, ev[e].offset - pos);
-        render (l + pos, r + pos, len);
+        for (; e < numEv && ev[e].offset <= pos; ++e)
+        {
+            if (stepLeft > 0) cutStep();
+            midi (ev[e]);
+        }
+        const int next = e < numEv ? std::min (n, ev[e].offset) : n;
+        if (stepLeft == 0) beginStep();
+        const int len = std::min (stepLeft, next - pos);
+        if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }
+        else render (l + pos, r + pos, len);
+        if ((stepLeft -= len) == 0) endStep();
+        bool sounding = false;
+        for (auto& v : voices) sounding |= v.active;
+        if (! sounding) idle += len;
         pos += len; time += uint64_t (len);
+        transport.ppq += len * transport.bpm / (60 * rate); transport.seconds += len / rate;
     }
-    while (e < numEv) midi (ev[e++]);
+    for (; e < numEv; ++e) midi (ev[e]);
     int count = 0;
-    for (auto& v : voices) count += v.env.active();
+    for (auto& v : voices) count += v.active;
     shownVoices.store (count, std::memory_order_relaxed);
+    float top[2] {};
+    for (int i = 0; i < n; ++i) { top[0] = std::max (top[0], std::fabs (l[i])); top[1] = std::max (top[1], std::fabs (r[i])); }
+    for (int c = 0; c < 2; ++c) if (top[c] > peak[c].load (std::memory_order_relaxed)) peak[c].store (top[c], std::memory_order_relaxed);
+    show();
+}
+
+void Engine::show() noexcept
+{
+    const bool sounding = last && last->active;
+    for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
+    for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
+    for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);
+    for (int i = 0; i < numLfos; ++i)
+        if (plan->lfosUsed >> i & 1)
+        {
+            const bool common = sharedLfo (i) || ! last;
+            const auto& o = common ? shared[0].lfo[i] : last->at.lfo[i];
+            shownLfo[size_t (i)].store (o.position (lfoSettings (i, common ? real.data() : last->v.data()), plan->lfo[size_t (i)]), std::memory_order_relaxed);
+        }
+    for (int e = 0; e < numEnvs; ++e)
+        shownEnv[size_t (e)].store (sounding ? float (int (last->at.env[e].current())) + std::min (0.999f, last->at.env[e].progress()) : 0, std::memory_order_relaxed);
 }
 }

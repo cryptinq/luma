@@ -8,7 +8,7 @@
 namespace houle
 {
 enum class Curve { Linear, Exponential, Power, Integer, Choice, Toggle };
-enum class Unit { None, Percent, Hertz, Seconds, Decibels, Semitones, Cents, Degrees, Octaves, Pan, Ratio, Bpm };
+enum class Unit { None, Percent, Bipolar, Gain, Hertz, Seconds, Decibels, Semitones, Cents, Degrees, Octaves, Pan, Ratio, Bpm };
 enum class Scope { Voice, Global };
 
 struct ParamInfo
@@ -19,6 +19,7 @@ struct ParamInfo
     float skew = 1;              // Power: real = min + (max - min) * norm^skew
     Unit unit = Unit::None;
     Scope scope = Scope::Global;
+    float decibels = 0;          // Percent: exponent from the value to a gain, 0 when it is not a level
     bool modulatable = true, automatable = true;
     std::vector<std::string> choices;
 
@@ -29,8 +30,9 @@ struct ParamInfo
     float defaultNorm() const noexcept { return toNorm (def); }
     float snap (float norm) const noexcept { return discrete() ? toNorm (toReal (norm)) : norm; }
     std::string text (float norm) const;
-    // Accepts units ("440 Hz", "1.2 k", "-6 dB", "250 ms"). Returns false when it cannot be read.
-    bool parse (std::string_view text, float& norm) const;
+    // Accepts units ("440 Hz", "1.2 k", "-6 dB", "250 ms") and note values ("1/8", "1/4t", "1/2d",
+    // "2 bar") at the given tempo. Returns false when it cannot be read.
+    bool parse (std::string_view text, float& norm, double bpm = 120) const;
 };
 
 const std::vector<ParamInfo>& registry();
