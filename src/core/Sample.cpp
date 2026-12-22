@@ -141,6 +141,26 @@ struct Sinc
 const Sinc& sinc() noexcept { static const Sinc s; return s; }
 }
 
+void Sample::read (int lev, double at, float g, float* y) const noexcept
+{
+    // The two readings share their coefficients.
+    const auto& table = sinc();
+    const double p = std::ldexp (at, -lev);
+    const int i = int (std::floor (p));
+    const float f = float (p - i) * places;
+    const int a = int (f);
+    const float t = f - float (a);
+    if (i < 0 || i > length (lev)) return;
+    const float *u = table.c[a], *v = table.c[std::min (a + 1, places)];
+    for (int c = 0; c < 2; ++c)
+    {
+        const float* x = channel (c, lev) + i - taps / 2 + 1;
+        float sum = 0;
+        for (int j = 0; j < taps; ++j) sum += x[j] * (u[j] + (v[j] - u[j]) * t);
+        y[c] += sum * g;
+    }
+}
+
 void prepareSamples() { sinc(); computedNoises(); }
 
 void SamplePlayer::start (const Sample& s, float where, bool rising) noexcept
@@ -173,27 +193,7 @@ void SamplePlayer::step (const Sample& s, const SampleTargets& to, int samples) 
 
 void SamplePlayer::render (const Sample& s, float* left, float* right, float* mono, int n) noexcept
 {
-    const auto& table = sinc();
     const double length = s.length();
-    // The two readings share their coefficients.
-    const auto read = [&] (int lev, double at, float g, float* y)
-    {
-        const double p = std::ldexp (at, -lev);
-        const int size = s.length (lev);
-        int i = int (std::floor (p));
-        const float f = float (p - i) * places;
-        const int a = int (f);
-        const float t = f - float (a);
-        if (i < 0 || i > size) return;
-        const float *u = table.c[a], *v = table.c[std::min (a + 1, places)];
-        for (int c = 0; c < 2; ++c)
-        {
-            const float* x = s.channel (c, lev) + i - taps / 2 + 1;
-            float sum = 0;
-            for (int j = 0; j < taps; ++j) sum += x[j] * (u[j] + (v[j] - u[j]) * t);
-            y[c] += sum * g;
-        }
-    };
     // A recording whose end does not meet its beginning is crossed over for 10 ms.
     const double cross = s.circular() ? 0 : std::min (length * 0.25, s.rate() * 0.01), turn = length - cross;
     for (int i = 0; i < n && alive; ++i)
@@ -201,8 +201,8 @@ void SamplePlayer::render (const Sample& s, float* left, float* right, float* mo
         float y[2] {};
         const auto both = [&] (double at, float g)
         {
-            if (mixAt < 1) read (from, at, g * (1 - mixAt), y);
-            if (mixAt > 0) read (level, at, g * mixAt, y);
+            if (mixAt < 1) s.read (from, at, g * (1 - mixAt), y);
+            if (mixAt > 0) s.read (level, at, g * mixAt, y);
         };
         const auto sound = [&] (double at, float g)
         {
