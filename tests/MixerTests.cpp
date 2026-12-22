@@ -149,7 +149,7 @@ TEST_CASE ("Splitters: an effect works in its lane only", "[quick]")
         FxPatch p;
         p.slots[0].type = type; p.slots[1].type = FxKind::Utility; p.racks[0] = { 0 }; p.slots[0].lanes[0] = { 1 };
         racks.setPatch (p);
-        std::vector<float> values (size_t (P::Count));
+        std::vector<float> values (static_cast<size_t> (P::Count));
         for (int s = 0; s < 2; ++s) for (int k = 0; k < P::FxSlotParams; ++k) if (const auto* m = fxMeaning (P::fx (s, k), p.slots[size_t (s)].type)) values[size_t (P::fx (s, k))] = m->toNorm (m->def);
         values[size_t (P::fx (1, P::FxFirst + int (UtilGain)))] = -96;
         values[size_t (P::fx (0, P::FxOn))] = values[size_t (P::fx (1, P::FxOn))] = 1;

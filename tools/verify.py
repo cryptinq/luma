@@ -178,6 +178,8 @@ def build(b):
         code, out = run(heavy(["cmake", "--build", b, "--config", "Release"]))
     row("build", f"{time.time() - t:.0f} s", "exit code 0", code == 0)
     if code:
+        for l in [l for l in out.splitlines() if re.search(r"\berror\b", l)][:20]: # what other files print hides them
+            print("      | " + l)
         tail(out, 40)
     return code == 0
 
