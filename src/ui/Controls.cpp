@@ -134,11 +134,11 @@ void Floater::paint (juce::Graphics& g)
     }
     if (ui.p.learning() == param.index) { g.setColour (theme::action); g.drawEllipse (d.expanded (3), 2); }
 
-    g.setColour (theme::dim.withMultipliedAlpha (strength));
+    g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded)));
     g.setFont (theme::label (10.5f));
     if (! compact() || ! showValue) g.drawText (caption, captionRow, juce::Justification::centred, false);
     if (! showValue) return;
-    g.setColour (theme::text.withMultipliedAlpha (strength));
+    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded)));
     g.setFont (theme::value (10));
     g.drawText (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
                 valueRow.expanded (6, 0), juce::Justification::centred, false);
@@ -366,7 +366,7 @@ void Push::paintButton (juce::Graphics& g, bool over, bool down)
         g.setColour ((hasKeyboardFocus (false) ? theme::action : over ? theme::dim : theme::line).withMultipliedAlpha (a));
         g.drawRoundedRectangle (r, 3, 1);
     }
-    g.setColour ((selected || down ? theme::background : theme::text).withMultipliedAlpha (a));
+    g.setColour (isEnabled() ? selected || down ? theme::background : theme::text : theme::dim.withMultipliedAlpha (theme::faded));
     g.setFont (theme::label (juce::jmin (12.0f, r.getHeight() - 5), selected));
     g.drawText (getButtonText(), getLocalBounds().reduced (3, 0), juce::Justification::centred, true);
 }

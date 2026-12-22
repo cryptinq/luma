@@ -212,7 +212,7 @@ struct ArpPage::Settings final : juce::Component, Live
     {
         const bool s = ui.p.parameter (arp (slot, ArpSync)).getValue() > 0.5f, d = ui.p.parameter (arp (slot, ArpShape)).getValue() > 0.999f;
         rate.setVisible (! s); division.setVisible (s); triplet.setEnabled (s); dotted.setEnabled (s);
-        draw.setVisible (! d); steps.setAlpha (d ? 1.0f : 0.45f);
+        draw.setVisible (! d); steps.setAlpha (d ? 1.0f : theme::faded);
         if (const int n = steps.size(); n != count) { count = n; repaint(); }
     }
     void paint (juce::Graphics& g) override
