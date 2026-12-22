@@ -1,4 +1,5 @@
 #include "state/Factory.h"
+#include "core/Number.h"
 #include "HouleAssets.h"
 #include "core/Filter.h"
 #include "core/TableEdit.h"
@@ -36,7 +37,7 @@ bool number (Text t, float& v)
     // Not std::from_chars: some of the systems we build for do not have it for floats.
     const std::string s (t);
     char* end = nullptr;
-    v = std::strtof (s.c_str(), &end);
+    v = float (readNumber (s.c_str(), &end));
     return end != s.c_str() && *end == 0;
 }
 struct Line { int at; Text text; };

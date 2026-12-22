@@ -30,8 +30,13 @@ enum Osc : int
 {
     OscOn, OscOctave, OscSemi, OscFine, OscCoarse, OscPhase, OscPhaseRandom, OscPhaseMemory, OscLevel, OscPan, OscKeyTrack,
     OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscRoute, OscBalance,
-    OscTuning, OscHarmonic, OscRatioUp, OscRatioDown, OscWarp, OscWarp1 = OscWarp, OscWarp1Amount, OscWarp1Var, OscWarp2, OscWarp2Amount, OscWarp2Var, OscWarpSpread, OscParams
+    OscTuning, OscHarmonic, OscRatioUp, OscRatioDown, OscWarp, OscWarp1 = OscWarp, OscWarp1Amount, OscWarp1Var, OscWarp2, OscWarp2Amount, OscWarp2Var, OscWarpSpread,
+    // Where the sound comes from, then the settings of the recordings, and those of the instruments made of several.
+    OscType, RecSpeed, RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecFade, RecMode, RecLeave, RecRoot, RecRandom, RecSlicing, RecSliceKey, RecSliceToEnd, RecSlice,
+    SetTimbre, SetVelocity, SetOwnEnv, SetDelay, SetAttack, SetHold, SetDecay, SetSustain, SetRelease, OscParams
 };
+enum : int { TypeWavetable, TypeSample, TypeMultisample, oscTypes }; // values of OscType
+enum : int { SliceOff, SliceKeys, SliceOne };                      // of RecSlicing: a slice for each key, or one for all
 enum : int { WarpKind, WarpAmount, WarpVar, WarpParams };
 constexpr int warp (int slot, int p) { return OscWarp + slot * WarpParams + p; } // within an oscillator
 

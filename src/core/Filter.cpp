@@ -1,4 +1,5 @@
 #include "core/Filter.h"
+#include "core/Number.h"
 #include "core/Fft.h"
 #include <atomic>
 #include <complex>
@@ -183,6 +184,7 @@ bool filterVarText (int t, float var, std::string& out)
     else if (sp.kernel == DualComb) std::snprintf (s, sizeof s, "%.2f:1", std::pow (4.0, double (var) - 0.5));
     else if (sp.kernel == Smear && sp.a) std::snprintf (s, sizeof s, "%.1f", double (1 + 7 * var));
     else return false;
+    for (char& c : s) if (c == ',') c = '.'; // whatever the language of the host
     out = s;
     return true;
 }
@@ -191,7 +193,7 @@ bool filterVarParse (int t, const std::string& in, float& var)
     std::string unit;
     if (! filterVarText (t, 0.5f, unit)) return false;
     char* end = nullptr;
-    double v = std::strtod (in.c_str(), &end);
+    double v = readNumber (in.c_str(), &end);
     if (end == in.c_str() || ! std::isfinite (v)) return false;
     while (*end == ' ') ++end;
     const auto& sp = specs()[size_t (clamp (t, 0, int (specs().size()) - 1))];

@@ -17,6 +17,7 @@ struct Copy
     std::vector<float> values;                           // of its parameters
     std::shared_ptr<const Wavetable> table;
     std::shared_ptr<const Sample> noise;
+    Recordings recordings;
     FxPatch::Slot effect;
     std::array<Shape, 2> curves;                         // Remap for an oscillator, the shape for an LFO
     Path path;                                           // of an LFO
