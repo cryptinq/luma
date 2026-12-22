@@ -95,8 +95,16 @@ void Engine::setParam (int i, float n) noexcept
     dirty[size_t (i) / 64].fetch_or (1ull << (i & 63), std::memory_order_release);
 }
 
+const ParamInfo& Engine::info (int i) const noexcept
+{
+    static_assert (P::numFxSlots == kFxSlots && P::FxSlotParams - P::FxFirst == kFxParams);
+    if (P::isFx (i)) if (const auto* m = fxMeaning (i, racks.typeOf (fxSlotOf (i)))) return *m;
+    return registry()[size_t (i)];
+}
+
 void Engine::setPatch (const Patch& p)
 {
+    racks.setPatch (p.fx);
     for (size_t i = 0; i < remapSlots.size(); ++i)
     {
         if (remapSlots[i].latest() && p.remaps[i] == remapShapes[i]) continue;
@@ -117,7 +125,7 @@ void Engine::setPatch (const Patch& p)
 }
 void Engine::collect()
 {
-    planSlot.collect(); noiseSlot.collect();
+    planSlot.collect(); noiseSlot.collect(); racks.collect();
     for (auto& s : tableSlots) s.collect();
     for (auto& s : remapSlots) s.collect();
 }
@@ -127,6 +135,7 @@ void Engine::prepare (double sr)
     rate = sr;
     const size_t each = houle::Filter::memoryNeeded (rate * 4);
     filterMemory.assign (each * size_t (maxVoices * numFilters), 0.0f);
+    racks.prepare (rate);
     oversampling = 0; // everything is prepared again
     reset();
 }
@@ -148,6 +157,7 @@ void Engine::reset() noexcept
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
     applyQuality();
+    racks.reset();
     for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
     globalSources = {};
     globalSources[Source::Constant] = 1;
@@ -185,7 +195,7 @@ void Engine::setOversampling (int factor) noexcept
 void Engine::pickUpChanges (bool snap) noexcept
 {
     const auto& r = registry();
-    const bool newPlan = planSlot.changed() || snap;
+    const bool newPlan = planSlot.changed() || snap, still = idle > 0 && racks.silent(); // still: nobody can hear a jump
     if (newPlan) plan = planSlot.adopt();
     for (size_t w = 0; w < words; ++w)
         for (uint64_t bits = dirty[w].load (std::memory_order_relaxed) ? dirty[w].exchange (0, std::memory_order_acquire) : 0; bits != 0; bits &= bits - 1)
@@ -198,7 +208,7 @@ void Engine::pickUpChanges (bool snap) noexcept
             const size_t i = w * 64 + size_t (b);
             if (i >= P::Count) break;
             goal[i] = target[i].load (std::memory_order_relaxed);
-            if (snap || r[i].discrete() || idle > 0)
+            if (snap || info (int (i)).discrete() || still)
             {
                 norm[i] = mid[i] = goal[i];
                 setBase (i, r[i].toReal (norm[i]));
@@ -747,7 +757,7 @@ void Engine::beginStep() noexcept
     bool sounding = false;
     for (auto& v : voices) { count += v.active && ! v.dying; sounding |= v.active; }
     // Nothing to hear any more, filters included: only the shared LFOs move on.
-    quiet = ! sounding && idle >= int64_t (rate * 0.05);
+    quiet = ! sounding && idle >= int64_t (rate * 0.05) && racks.silent();
     const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
 
     smoothParams (quiet ? int (rate) : n);
@@ -789,6 +799,8 @@ void Engine::beginStep() noexcept
     for (int l = 0; l < numLfos; ++l)
         if ((plan->lfosUsed >> l & 1) && sharedLfo (l)) globalSources[size_t (Source::Lfo1 + l)] = shared[1].lfo[l].out; // even without a voice
     applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
+    if (quiet) racks.rest();
+    else racks.step (real.data() + fxBase, n, { transport.bpm, transport.ppq + n * transport.bpm / (60 * rate), transport.playing, uint32_t (notes) });
     if (quiet) volume = real[MasterVolume];
     volumeStep = (real[MasterVolume] - volume) / float (n);
     stepLength = stepLeft = n;
@@ -942,11 +954,9 @@ void Engine::render (float* l, float* r, int n) noexcept
     {
         if (oversampling == 4) down4[c].down (coarse, mix[c], mix[c], n * 2);
         if (oversampling >= 2) down2[c].down (fine, mix[c], mix[c], n);
-        float* out = c ? r : l;
-        float g = volume;
-        for (int i = 0; i < n; ++i) { g += volumeStep; out[i] = mix[c][i] * g; }
-        if (c) volume = g;
     }
+    racks.render (0, mix[0], mix[1], n);
+    for (int i = 0; i < n; ++i) { volume += volumeStep; l[i] = mix[0][i] * volume; r[i] = mix[1][i] * volume; }
 }
 
 void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv, const Transport& t) noexcept

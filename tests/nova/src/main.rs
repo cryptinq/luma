@@ -381,6 +381,56 @@ fn n8(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"late":{late}}}"#))
 }
 
+/// Processor time of this program, in seconds.
+fn cpu() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let f: Vec<&str> = s.rsplit(") ").next().unwrap_or("").split(' ').collect();
+    [11, 12].iter().filter_map(|&i| f.get(i).and_then(|v| v.parse::<f64>().ok())).sum::<f64>() / 100.0
+}
+
+/// Eight instances with their own sounds and notes: alone one after the other, then all together.
+fn n9(folder: &Path, work: &Path) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    const SOUNDS: [&str; 8] = ["init", "gate", "filters", "everything", "effects", "filters", "effects", "init"];
+    let notes = |i: usize| -> Vec<(f64, f64, u8, u8)> { PHRASE.iter().map(|&(s, l, k, v)| (s + i as f64 * 0.13, l, k + i as u8, v)).collect() };
+    let (mut alone, mut sum) = (0.0, vec![]);
+    for (i, sound) in SOUNDS.iter().enumerate() {
+        let mut s = song(&e, 120.0, &notes(i));
+        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        let r = load(&s, &cat, 48_000, true)?;
+        let t = cpu();
+        let x = render(&s, &r, 48_000, 256, 8.0);
+        alone += cpu() - t;
+        if x.iter().fold(0.0f32, |m, v| m.max(v.abs())) < 0.01 {
+            return Err(format!("{sound} is silent"));
+        }
+        sum.resize(x.len(), 0.0f32);
+        sum.iter_mut().zip(&x).for_each(|(a, b)| *a += b);
+    }
+    let mut s = song(&e, 120.0, &notes(0));
+    let mut devices = vec![s.device];
+    for i in 1..SOUNDS.len() {
+        let track = edit::add_track(&mut s.project, TrackKind::Midi, None);
+        devices.push(edit::insert_device(&mut s.project, track, 0, DeviceKind::Plugin(Box::new(Plugin::new(e.id.clone(), e.instrument)))).unwrap());
+        let c = edit::add_midi_clip(&mut s.project, track, TickRange { start: Ticks::ZERO, len: q(64.0) }).unwrap();
+        edit::edit_midi(&mut s.project, c, |m| m.put(notes(i).iter().map(|&(s, l, k, v)| Note::new(k, q(s), q(l), v))));
+    }
+    for (d, sound) in devices.iter().zip(SOUNDS) {
+        s.device = *d;
+        give(&mut s, &work.join(format!("{sound}.houle")))?;
+    }
+    let r = load(&s, &cat, 48_000, true)?;
+    if let Some(t) = devices.iter().find_map(|d| r.trouble(*d)) {
+        return Err(format!("not loaded: {t:?}"));
+    }
+    let t = cpu();
+    let x = render(&s, &r, 48_000, 256, 8.0);
+    let together = cpu() - t;
+    write(work.join("n9-sum.f32"), &sum)?;
+    write(work.join("n9-together.f32"), &x)?;
+    Ok(format!(r#"{{"alone":{alone},"together":{together}}}"#))
+}
+
 fn main() -> std::process::ExitCode {
     if let Some(c) = nova_plugins::catalog::run_probe() {
         return c; // the scan starts this program again to examine a plug-in
@@ -397,6 +447,7 @@ fn main() -> std::process::ExitCode {
         "N6" => n6(folder, work),
         "N7" => n7(folder, work),
         "N8" => n8(folder, work),
+        "N9" => n9(folder, work),
         _ => Err("unknown scenario".into()),
     };
     match out {

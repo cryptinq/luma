@@ -64,19 +64,24 @@ private:
     juce::String tableName;
 };
 
+struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread; }; // where they are in the registry
+FilterParams paramsOf (int filter);
+void filterTypeMenu (Ui&, juce::Component& at, int now, std::function<void (int)> chosen); // by families
+
 // The response of a filter as it is now. Dragging: cutoff across, resonance up.
 class FilterView final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
 {
 public:
-    FilterView (Ui&, int filter);
+    FilterView (Ui&, FilterParams, int filter = -1); // filter: one of the two of the voices
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override { gesture.reset(); }
-    int dropParam() const override { return P::filter (filter, P::FltCutoff); }
+    int dropParam() const override { return at.cutoff; }
 private:
     void tick() override;
     static constexpr int points = 90;
+    FilterParams at;
     int filter;
     FilterSettings shown;
     bool on = false;

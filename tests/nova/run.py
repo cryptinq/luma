@@ -71,7 +71,7 @@ class Nova:
         self.folder = RUN / "vst3"
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
-        for sound in ("init", "macro", "gate", "filters", "everything"):
+        for sound in ("init", "macro", "gate", "filters", "everything", "effects"):
             code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
             if code:
                 sys.exit(f"houle-render --sound {sound}: {err}")
@@ -186,6 +186,12 @@ class Nova:
                 raise RuntimeError(f"{sound} is short or silent")
             worst = max(worst, db(np.abs(a[:n] - b[:n]).max()))
         return worst <= -80, f"{worst:.1f} dB, {r['late']} late blocks", "<= -80 dB"
+
+    def N9(self):
+        r = self.play("N9")
+        a, b = stereo(self.work / "n9-sum.f32"), stereo(self.work / "n9-together.f32")
+        gap, ratio = db(np.abs(a - b).max()), r["together"] / max(r["alone"], 1e-3)
+        return gap <= -80 and .5 <= ratio <= 1.25, f"{gap:.1f} dB from the sum of the eight alone, {ratio:.2f} times their CPU", "<= -80 dB, 0.5 to 1.25"
 
 
 def write_midi(path, notes, ppq=960):

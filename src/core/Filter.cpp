@@ -492,9 +492,10 @@ void Filter::render (float* l, float* r, int n) noexcept
     // The kind is known when it is compiled: nothing is asked again for each sample.
     const auto ladder = [&] (auto fixed)
     {
-        constexpr int kind = decltype (fixed)::value;
+        using Fixed = decltype (fixed);
         loop (l, r, n, [] (Filter& self, const V* c, V x)
         {
+            constexpr int kind = Fixed::value; // in here: MSVC does not see it from outside
             auto& s = self.s;
             V G[4], S = 0;
             for (int i = 0; i < 4; ++i)

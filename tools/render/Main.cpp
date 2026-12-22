@@ -1,6 +1,7 @@
 // houle-render --preset P --midi M --sr 48000 --block 128 --seconds 8 --out a.wav --report a.json
 // --sound NAME: one of the test sounds of Sounds.h. --save F: writes the state that was played.
 // Without --preset: Init. Without --midi: one held note, chosen with --note 69 --velocity 100 --hold 2.
+// --fx distortion,delay: effects of the main rack.
 // --set id=value (repeatable) changes a parameter; the value is read with its unit ("440 Hz").
 #include "Analysis.h"
 #include "Args.h"
@@ -44,13 +45,14 @@ int main (int argc, char** argv)
         p.setStateInformation (data.getData(), int (data.getSize()));
     }
     if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
+    if (args.has ("--fx") && ! addEffects (p, args.get ("--fx"))) { std::cerr << "unknown effect\n"; return 2; }
     for (const auto& [name, setting] : args.list)
         if (name == "--set")
         {
             const auto id = setting.upToFirstOccurrenceOf ("=", false, false), v = setting.fromFirstOccurrenceOf ("=", false, false);
             const int k = houle::findParam (id.toStdString());
             float n;
-            if (k < 0 || ! houle::registry()[size_t (k)].parse (v.toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
+            if (k < 0 || ! p.parameter (k).info().parse (v.toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
             p.parameter (k).setValueNotifyingHost (n);
         }
     if (args.has ("--save"))

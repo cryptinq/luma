@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Sample.h"
 #include "core/Wavetable.h"
+#include "engine/FxPatch.h"
 #include "engine/Modulation.h"
 #include <array>
 #include <string>
@@ -18,6 +19,7 @@ struct Patch
     std::array<std::shared_ptr<const Wavetable>, P::numOscs> tables;
     std::array<Shape, size_t (P::numOscs) * 2> remaps; // curves of the Remap warps, two for each oscillator
     std::shared_ptr<const Sample> noise = computedNoises()[0];
+    FxPatch fx;
     std::string name = "Init";
 
     bool operator== (const Patch&) const = default;

@@ -335,7 +335,7 @@ TEST_CASE ("A project of the first format still opens the same", "[quick]")
     p.setStateInformation (s.getData(), int (s.getDataSize()));
     CHECK (p.patch().name == "Old");
     CHECK (p.parameter (P::osc (0, P::OscLevel)).getValue() == 0.31f);
-    CHECK (p.parameter (P::osc (0, P::OscUnison)).info.toReal (p.parameter (P::osc (0, P::OscUnison)).getValue()) == 7);
+    CHECK (p.parameter (P::osc (0, P::OscUnison)).info().toReal (p.parameter (P::osc (0, P::OscUnison)).getValue()) == 7);
     CHECK (p.parameter (P::lfo (1, P::LfoDivision)).getText (p.parameter (P::lfo (1, P::LfoDivision)).getValue(), 0) == "1/16");
     CHECK (p.parameter (P::env (0, P::EnvAttack)).getValue() == 0.25f);
 }

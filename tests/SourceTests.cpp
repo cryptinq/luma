@@ -25,8 +25,8 @@ static void runMessages (const std::function<bool()>& done)
     }
 }
 
-static float real (Processor& p, int i) { auto& q = p.parameter (i); return q.info.toReal (q.getValue()); }
-static void put (Processor& p, int i, float v) { p.setParam (i, p.parameter (i).info.toNorm (v)); }
+static float real (Processor& p, int i) { auto& q = p.parameter (i); return q.info().toReal (q.getValue()); }
+static void put (Processor& p, int i, float v) { p.setParam (i, p.parameter (i).info().toNorm (v)); }
 static int kind (int o, int s) { return P::osc (o, P::warp (s, P::WarpKind)); }
 static std::vector<float> sound (Processor& p)
 {

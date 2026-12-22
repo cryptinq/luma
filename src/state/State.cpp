@@ -47,6 +47,12 @@ static float toNorm (const ParamInfo& p, const var& v, int version)
     return std::fabs (p.toReal (norm) - real) <= 1e-4f * std::max (std::fabs (real), 1e-3f * (p.max - p.min)) ? norm : p.toNorm (real);
 }
 
+// The parameter as the sound uses it: for an effect, that of its module.
+static const ParamInfo* meaning (size_t i, const Patch& p)
+{
+    return P::isFx (int (i)) ? fxMeaning (int (i), p.fx.slots[size_t (fxSlotOf (int (i)))].type) : &registry()[i];
+}
+
 static Shape toShape (const var& v, Shape otherwise)
 {
     const auto* a = v["points"].getArray();
@@ -98,7 +104,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     const auto& p = sound.patch;
     auto* root = new Object(); var rootVar (root);
     auto* values = new Object(); var valuesVar (values);
-    for (size_t i = 0; i < r.size(); ++i) values->setProperty (juce::Identifier (r[i].id), toVar (r[i], sound.values[i]));
+    for (size_t i = 0; i < r.size(); ++i) if (const auto* m = meaning (i, p)) values->setProperty (juce::Identifier (r[i].id), toVar (*m, sound.values[i]));
     root->setProperty ("version", formatVersion);
     root->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
     root->setProperty ("params", valuesVar);
@@ -133,6 +139,18 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     for (size_t i = 0; i < p.remaps.size(); ++i)
         if (! (p.remaps[i] == straight)) { auto v = toVar (p.remaps[i]); v.getDynamicObject()->setProperty ("slot", int (i)); remaps.add (v); }
     root->setProperty ("remaps", remaps);
+    juce::Array<var> racks, modules;
+    for (auto& rack : p.fx.racks) { juce::Array<var> a; for (int s : rack) a.add (s + 1); racks.add (a); }
+    for (size_t i = 0; i < p.fx.slots.size(); ++i)
+        if (const auto& m = p.fx.slots[i]; m.type >= 0)
+        {
+            auto* o = new Object(); var v (o);
+            o->setProperty ("slot", int (i) + 1);
+            o->setProperty ("type", fxTypes()[size_t (m.type)].id);
+            if (! (m.curves == FxPatch::Slot().curves)) o->setProperty ("curves", juce::Array<var> { toVar (m.curves[0]), toVar (m.curves[1]) });
+            modules.add (v);
+        }
+    root->setProperty ("racks", racks); root->setProperty ("effects", modules);
     const bool computed = std::find (computedNoises().begin(), computedNoises().end(), p.noise) != computedNoises().end();
     if (computed) root->setProperty ("noise", juce::String (p.noise->name()));
 
@@ -201,9 +219,25 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
     auto* values = root["params"].getDynamicObject();
     if (! values) return false;
     const int version = int (root.getProperty ("version", 1)); // a newer one is read as well as it can be
-    for (auto& info : registry()) out.values.push_back (toNorm (info, values->getProperty (juce::Identifier (info.id)), version));
-
     auto& p = out.patch;
+    if (const auto* a = root["effects"].getArray()) // before the values, which depend on them
+        for (auto& v : *a)
+            if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kFxSlots)
+            {
+                auto& m = p.fx.slots[size_t (slot)];
+                m.type = findFxType (v["type"].toString().toStdString()); // -1 when it comes from a later version
+                if (const auto* curves = v["curves"].getArray()) for (int c = 0; c < std::min (2, curves->size()); ++c) m.curves[size_t (c)] = toShape (curves->getReference (c), FxPatch::Slot::line());
+            }
+    std::array<bool, kFxSlots> placed {};
+    if (const auto* a = root["racks"].getArray())
+        for (int r = 0; r < a->size() && r < kRacks; ++r)
+            if (const auto* list = a->getReference (r).getArray())
+                for (auto& v : *list)
+                    if (const int slot = int (v) - 1; slot >= 0 && slot < kFxSlots && ! placed[size_t (slot)] && p.fx.slots[size_t (slot)].type >= 0) { placed[size_t (slot)] = true; p.fx.racks[size_t (r)].push_back (slot); }
+    for (size_t i = 0; i < placed.size(); ++i) if (! placed[i]) p.fx.slots[i] = {};
+    const auto& all = registry();
+    for (size_t i = 0; i < all.size(); ++i) { const auto* m = meaning (i, p); out.values.push_back (toNorm (m ? *m : all[i], values->getProperty (juce::Identifier (all[i].id)), version)); }
+
     p.name = root["name"].toString().toStdString();
     if (const auto* a = root["routes"].getArray())
         for (auto& v : *a)

@@ -2,7 +2,7 @@
 
 namespace houle
 {
-static const char* const pageNames[] = { "OSC", "MATRIX", "GLOBAL" };
+static const char* const pageNames[] = { "OSC", "FX", "MATRIX", "GLOBAL" };
 
 struct Content::Meter final : juce::Component, Live
 {
@@ -49,7 +49,7 @@ Content::Content (Processor& p) : ui (p, *this)
     meter = std::make_unique<Meter> (ui);
     volume = std::make_unique<Floater> (ui, P::MasterVolume, "");
     macros = std::make_unique<MacroPanel> (ui); mods = std::make_unique<ModPanel> (ui); voices = std::make_unique<VoicePanel> (ui);
-    pages.add (new OscPage (ui)); pages.add (new MatrixPage (ui)); pages.add (new GlobalPage (ui));
+    pages.add (new OscPage (ui)); pages.add (new FxPage (ui)); pages.add (new MatrixPage (ui)); pages.add (new GlobalPage (ui));
     for (int i = 0; i < pages.size(); ++i)
     {
         addChildComponent (pages[i]);
@@ -58,7 +58,7 @@ Content::Content (Processor& p) : ui (p, *this)
     }
     for (juce::Component* c : { (juce::Component*) undo.get(), (juce::Component*) redo.get(), (juce::Component*) init.get(), (juce::Component*) meter.get(), (juce::Component*) volume.get(), (juce::Component*) macros.get(), (juce::Component*) mods.get(), (juce::Component*) voices.get() })
         addAndMakeVisible (c);
-    ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[1])->show (line); };
+    ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[2])->show (line); };
     showPage ("OSC");
     setSize (width, height);
 }

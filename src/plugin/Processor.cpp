@@ -7,10 +7,25 @@ namespace houle
 Parameter::Parameter (Processor& p, Engine& e, int i)
     : AudioProcessorParameterWithID ({ registry()[size_t (i)].id, 1 }, registry()[size_t (i)].name,
                                      juce::AudioProcessorParameterWithIDAttributes().withAutomatable (registry()[size_t (i)].automatable)),
-      info (registry()[size_t (i)]), index (i), owner (p), engine (e) {}
+      index (i), owner (p), engine (e) {}
+juce::String Parameter::getName (int most) const
+{
+    const auto& own = registry()[size_t (index)];
+    if (const int slot = fxSlotOf (index), type = slot < 0 ? -1 : engine.effects().typeOf (slot); type >= 0)
+        if (const auto* m = fxMeaning (index, type))
+            return ("FX " + juce::String (slot + 1) + " " + fxTypes()[size_t (type)].name + " " + (m == &own ? "On" : m->name.c_str())).substring (0, most);
+    return juce::String (own.name).substring (0, most);
+}
+bool Parameter::used() const { const int slot = fxSlotOf (index); return slot < 0 || fxMeaning (index, engine.effects().typeOf (slot)) != nullptr; }
+
 // The type of the filter this parameter is the contextual control of, or -1.
 static int filterOfVar (const Engine& e, int index)
 {
+    if (P::isFx (index))
+    {
+        const int slot = (index - P::fxBase) / P::FxSlotParams;
+        return e.effects().typeOf (slot) == FxKind::Filter && index == P::fx (slot, P::FxFirst + int (FxP::FxFltVar)) ? int (e.info (P::fx (slot, P::FxFirst)).toReal (e.getParam (P::fx (slot, P::FxFirst)))) : -1;
+    }
     if (index < P::filterBase || index >= P::FilterSeries || (index - P::filterBase) % P::FltParams != P::FltVar) return -1;
     const int type = index - P::FltVar + P::FltType;
     return int (registry()[size_t (type)].toReal (e.getParam (type)));
@@ -19,13 +34,13 @@ juce::String Parameter::getText (float v, int) const
 {
     std::string s;
     if (const int t = filterOfVar (engine, index); t >= 0 && filterVarText (t, v, s)) return s;
-    return juce::String::fromUTF8 (info.text (v).c_str());
+    return juce::String::fromUTF8 (info().text (v).c_str());
 }
 bool Parameter::parse (const juce::String& t, float& norm) const
 {
     const auto s = t.trim().toLowerCase().replaceCharacter (',', '.').toStdString();
     if (const int f = filterOfVar (engine, index); f >= 0 && filterVarParse (f, s, norm)) return true;
-    return info.parse (t.toStdString(), norm, double (engine.bpm()));
+    return info().parse (t.toStdString(), norm, double (engine.bpm()));
 }
 void Parameter::change (float v) { owner.touch (index); setValueNotifyingHost (v); }
 
@@ -86,7 +101,21 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); }
 void Processor::setNonRealtime (bool b) noexcept { AudioProcessor::setNonRealtime (b); engine.setOffline (b); }
-double Processor::getTailLengthSeconds() const { return 32; }
+double Processor::getTailLengthSeconds() const
+{
+    // The longest release, then the longest reverberation. A delay that repeats for ever has no end to tell.
+    double s = 32;
+    for (int i = 0; i < kFxSlots; ++i) if (engine.effects().typeOf (i) == FxKind::Reverb) { const int d = P::fx (i, P::FxFirst + int (FxP::ReverbDecay)); s = std::max (s, 32.0 + double (engine.info (d).toReal (engine.getParam (d)))); }
+    return s;
+}
+std::shared_ptr<const Effect> Processor::effect (int slot) const { const juce::ScopedLock l (lock); return engine.effects().effect (slot); }
+
+// The names and the ranges that a host shows follow the modules.
+void Processor::tellHost (const FxPatch& old, const FxPatch& now)
+{
+    for (size_t i = 0; i < old.slots.size(); ++i)
+        if (old.slots[i].type != now.slots[i].type) { updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); return; }
+}
 
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
@@ -109,7 +138,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
                 if (learningParam.load (std::memory_order_relaxed) >= 0) learned = int (cc);
                 if (const int i = controllers[cc].load (std::memory_order_relaxed); i >= 0)
                 {
-                    engine.setParam (i, params[size_t (i)]->info.snap (float (m.data[2] & 127) / 127));
+                    engine.setParam (i, params[size_t (i)]->info().snap (float (m.data[2] & 127) / 127));
                     turned[cc].store (true, std::memory_order_relaxed);
                 }
             }
@@ -166,8 +195,10 @@ Sound Processor::sound() const
 
 void Processor::setSound (const Sound& s)
 {
+    FxPatch old;
     {
         const juce::ScopedLock l (lock);
+        old = current.fx;
         current = s.patch;
         engine.setPatch (current);
         ++changes;
@@ -175,6 +206,7 @@ void Processor::setSound (const Sound& s)
     for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
         if (parameter (i).getValue() != s.values[size_t (i)]) parameter (i).setValueNotifyingHost (s.values[size_t (i)]);
     forget = true;
+    tellHost (old, s.patch.fx);
 }
 
 void Processor::load (const Sound& s)
@@ -220,12 +252,16 @@ void Processor::endEdit()
 void Processor::edit (const std::function<void (Patch&)>& change)
 {
     beginEdit();
+    FxPatch old, now;
     {
         const juce::ScopedLock l (lock);
+        old = current.fx;
         change (current);
+        now = current.fx;
         engine.setPatch (current);
         ++changes;
     }
+    tellHost (old, now);
     endEdit();
 }
 
@@ -233,7 +269,7 @@ void Processor::setParam (int index, float norm)
 {
     beginEdit();
     auto& p = parameter (index);
-    p.beginChangeGesture(); p.change (p.info.snap (norm)); p.endChangeGesture();
+    p.beginChangeGesture(); p.change (p.info().snap (norm)); p.endChangeGesture();
     endEdit();
 }
 
@@ -247,6 +283,7 @@ void Processor::go (const Step& s, bool back)
         ++changes;
     }
     for (auto& v : s.values) parameter (v.param).setValueNotifyingHost (back ? v.from : v.to);
+    if (s.from) tellHost (s.from->fx, s.to->fx);
 }
 
 bool Processor::undo()

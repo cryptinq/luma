@@ -7,6 +7,7 @@
 #include "core/Slot.h"
 #include "engine/Events.h"
 #include "engine/Patch.h"
+#include "engine/Rack.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -36,7 +37,7 @@ public:
     void setParam (int index, float norm) noexcept;
     float getParam (int index) const noexcept { return target[size_t (index)].load (std::memory_order_relaxed); }
     // What the interface shows: values as modulated for the last voice, and the sources.
-    float shownValue (int index) const noexcept { return shownValues[size_t (index)].load (std::memory_order_relaxed); }
+    float shownValue (int index) const noexcept { const float v = shownValues[size_t (index)].load (std::memory_order_relaxed); return P::isFx (index) ? info (index).toReal (v) : v; } // the real value
     float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
@@ -44,6 +45,10 @@ public:
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
+
+    // What a parameter is now: that of an effect depends on the module of its slot. Any thread.
+    const ParamInfo& info (int index) const noexcept;
+    const Racks& effects() const noexcept { return racks; }
 
     // --- Audio thread
     void process (float* left, float* right, int samples, const MidiEvent* events, int numEvents, const Transport&) noexcept;
@@ -113,6 +118,7 @@ private:
     static constexpr int numFades = P::numOscs + 1;                                          // the tables, then the noise
     float tableFade[numFades] {}, tableFadeAt[numFades] {}, tableFadeSlope[numFades] {}; // 1 -> 0 before a table is replaced, then back
 
+    Racks racks;
     std::vector<Voice> voices;
     std::vector<float> filterMemory;               // the delay lines of the voices' filters
     std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step

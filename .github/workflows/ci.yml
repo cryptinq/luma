@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      only: { description: "One system: linux, macos, windows or sanitizers", default: "" }
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +18,7 @@ env:
 jobs:
   linux:
     name: Linux
+    if: ${{ !inputs.only || inputs.only == 'linux' }}
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     timeout-minutes: 90
@@ -45,6 +48,7 @@ jobs:
 
   macos:
     name: macOS
+    if: ${{ !inputs.only || inputs.only == 'macos' }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -66,6 +70,7 @@ jobs:
 
   windows:
     name: Windows
+    if: ${{ !inputs.only || inputs.only == 'windows' }}
     runs-on: windows-2022
     timeout-minutes: 90
     env: { CL: /MP }
@@ -86,6 +91,7 @@ jobs:
   # and for "Sanitizer".
   sanitizers:
     name: Sanitizer ${{ matrix.kind }}
+    if: ${{ !inputs.only || inputs.only == 'sanitizers' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
