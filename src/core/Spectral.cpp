@@ -135,8 +135,13 @@ std::shared_ptr<const Sample> soundOf (const Spectrogram& g, std::string name, d
 }
 
 // --- What is done during a note
-SpectralPool::SpectralPool() : lanes (new SpectralLane[size_t (most)]), window (size_t (N)), first (size_t (N)), xr (size_t (N)), xi (size_t (N)), pr (size_t (N)), pi (size_t (N)), power (size_t (N / 2 + 1)), body (size_t (N / 2 + 1)), outRe (size_t (N)), outIm (size_t (N))
+SpectralPool::SpectralPool() : memory (new float[size_t (most) * size_t (SpectralLane::need)]), window (size_t (N)), first (size_t (N)), xr (size_t (N)), xi (size_t (N)), pr (size_t (N)), pi (size_t (N)), power (size_t (N / 2 + 1)), body (size_t (N / 2 + 1)), outRe (size_t (N)), outIm (size_t (N))
 {
+    for (int i = 0; i < most; ++i)
+    {
+        float* m = memory.get() + size_t (i) * size_t (SpectralLane::need);
+        lanes[i].re = m; lanes[i].im = m + N; lanes[i].sound[0] = m + N * 2; lanes[i].sound[1] = m + N * 2 + SpectralLane::room + SpectralLane::margin * 2;
+    }
     for (int i = 0; i < N; ++i) window[size_t (i)] = float (0.5 - 0.5 * std::cos (2 * kPi * i / N));
     // The first frame of a note stands for those that should have come before: it is centred one hop later than
     // where the note begins, and closes as the later ones open.
@@ -278,10 +283,10 @@ void SpectralPool::frame (SpectralLane& v, const Sample& s, double centre, const
     if (! begins)
     {
         const int keep = SpectralLane::room + SpectralLane::margin * 2 - H;
-        for (auto& c : v.sound) { std::copy (c + H, c + H + keep, c); std::fill (c + keep, c + keep + H, 0.0f); }
+        for (auto* c : v.sound) { std::copy (c + H, c + H + keep, c); std::fill (c + keep, c + keep + H, 0.0f); }
         v.at -= H;
     }
-    else for (auto& c : v.sound) std::fill (c, c + SpectralLane::room + SpectralLane::margin * 2, 0.0f);
+    else for (auto* c : v.sound) std::fill (c, c + SpectralLane::room + SpectralLane::margin * 2, 0.0f);
     const float* w = begins ? first.data() : window.data();
     const float scale = begins ? 1.0f / N : 1.0f / (N * 1.5f);
     float *l = v.sound[0] + SpectralLane::margin, *r = v.sound[1] + SpectralLane::margin;
@@ -308,7 +313,8 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
     if (! alive) return;
     if (! to.on && (gate <= 0 || (fresh && count == 0))) { rest (&pool); return; }
     const Sample& s = parts ? *parts->tone : whole;
-    const double size = whole.length(), pace = whole.rate() / rate, ahead = to.scan * pace * samples;
+    const double perSample = whole.rate() / rate, ahead = to.scan * perSample * samples;
+    size = whole.length(); pace = to.scan * perSample; bounds = to.bounds;
     const float k = 1.0f / float (samples);
     const bool begins = fresh;
     if (fresh) { head.begin (size, to.bounds, to.scan, double (first)); if (count == 0) gate = rises ? 0.0f : 1.0f; fresh = false; }
@@ -321,13 +327,13 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
     {
         auto& v = pool.lane (mine[i]);
         const bool heard = i < u.voices, born = i >= before;
-        const double speed = clamp (to.speed * pace * (heard && u.semis[i] != 0 ? std::exp2 (double (u.semis[i]) / 12) : 1.0), 0.001, 64.0);
+        const double speed = clamp (to.speed * perSample * (heard && u.semis[i] != 0 ? std::exp2 (double (u.semis[i]) / 12) : 1.0), 0.001, 64.0);
         if (born) { v.level = 0; for (double x = speed; x > 1.0 && v.level < s.numLevels() - 1; x *= 0.5) ++v.level; }
         const double step = std::min (8.0, speed / double (1 << v.level));
         const float l = heard ? to.left * u.left[i] : 0, r = heard ? to.right * u.right[i] : 0, m = heard ? u.gain[i] : 0;
         if (born) { v.step = step; if (before == 0) { v.l = l; v.r = r; v.m = m; } }
         v.dstep = (step - v.step) * double (k); v.dl = (l - v.l) * k; v.dr = (r - v.r) * k; v.dm = (m - v.m) * k;
-        const double pitch = std::max (step, v.step), way = to.scan * pace * head.way / (step * double (1 << v.level)); // of the head, for one sample that is heard
+        const double pitch = std::max (step, v.step), way = pace * head.way / (step * double (1 << v.level)); // of the head, for one sample that is heard
         const auto centre = [&] (double off) { auto h = head; h.move (size, to.bounds, way * head.way * off * double (1 << v.level)); return h.at; };
         if (v.frames == 0) pool.frame (v, s, centre (H), to, step, rate, parts, rnd.next());
         // The next one opens so slowly that it may wait a little: never all of them in the same step.
@@ -343,7 +349,7 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
     // The strokes play at their own speed, from where the head meets them.
     if (parts)
     {
-        const double speed = clamp (to.speed * pace, 0.001, 64.0);
+        const double speed = clamp (to.speed * perSample, 0.001, 64.0);
         const auto next = [&] (double from) { const auto& o = parts->onsets; const auto i = std::upper_bound (o.begin(), o.end(), float (from)); return i == o.end() ? size : double (*i); };
         const double early = 0.002 * whole.rate();
         const auto jump = [&] (double at2) { strokes[1] = strokes[0]; strokes[1].goal = 0; strokes[0] = { at2, begins && before == 0 ? 1.0f : 0.0f, 1 }; };
@@ -362,7 +368,6 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
         for (int c = 0; c < 2; ++c) { if (begins && before == 0) hitGain[c] = g[c]; dhitGain[c] = (g[c] - hitGain[c]) * k; }
         cut[0] = to.low <= 21 ? 0.0f : 1 - std::exp (-6.2831853f * to.low / float (rate)); cut[1] = to.high >= 19900 ? 1.0f : 1 - std::exp (-6.2831853f * to.high / float (rate));
     }
-    head.move (size, to.bounds, ahead);
 }
 
 void SpectralOsc::render (const Sample& whole, const Spectrum* parts, SpectralPool& pool, float* left, float* right, float* mono, int n) noexcept
@@ -415,6 +420,7 @@ void SpectralOsc::render (const Sample& whole, const Spectrum* parts, SpectralPo
         for (int c = 0; c < 2; ++c) hitGain[c] += dhitGain[c] * float (n);
         hitStep += dhitStep * n;
     }
+    head.move (size, bounds, pace * n);
     if (gate <= 0 && dgate < 0) rest (&pool);
 }
 }

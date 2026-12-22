@@ -38,9 +38,9 @@ constexpr int kSpectralSize = 4096, kSpectralHop = kSpectralSize / 4;
 // What one voice of a unison needs. Its memory is only used once it has played.
 struct SpectralLane
 {
-    static constexpr int margin = 8, room = kSpectralSize;
-    float sound[2][room + margin * 2];       // the last frame begins at its margin, over what the others left
-    float re[kSpectralSize], im[kSpectralSize]; // the last frame, both sides packed in one transform
+    static constexpr int margin = 8, room = kSpectralSize, need = (room + margin * 2) * 2 + kSpectralSize * 2;
+    float* sound[2] {};                      // the last frame begins at its margin, over what the others left
+    float *re = nullptr, *im = nullptr;      // the last frame, both sides packed in one transform
     double at = 0, centre = 0;               // where it is read, in `sound`; where the last frame was taken
     double step = 1, dstep = 0;
     float l = 0, r = 0, m = 0, dl = 0, dr = 0, dm = 0;
@@ -63,7 +63,8 @@ public:
 
 private:
     void transform (float* re, float* im) const noexcept { for (int p = 0; p < fft.pieces(); ++p) fft.piece (p, re, im); }
-    std::unique_ptr<SpectralLane[]> lanes;
+    SpectralLane lanes[most];
+    std::unique_ptr<float[]> memory;         // left as it comes: what is not played is not touched
     SplitFft fft { kSpectralSize };
     std::vector<float> window, first, xr, xi, pr, pi, power, body, outRe, outIm;
 };
@@ -83,6 +84,8 @@ private:
     struct Stroke { double at = 0; float level = 0, goal = 0; };
     double rate = 96000;
     ReadingHead head;
+    ReadingHead::Bounds bounds;
+    double pace = 0, size = 1;
     int mine[kMaxUnison] {}, count = 0;
     float first = 0, gate = 1, dgate = 0;
     bool alive = false, fresh = true, rises = false;

@@ -78,10 +78,13 @@ struct Engine::Reader
         bool leaving = false, waits = true;        // waits: for its turn to begin
     };
     std::array<Layer, size_t (Instrument::layers) * 3> layers; // two notes on their way out, and this one
+    GrainOsc grains;
+    SpectralOsc spectral;
+    float from = 0, to = 1;                        // the slice they take
     double released = -1;                          // age of the note when its key went up
     bool on = false;                               // the oscillator was switched on
-    bool sounding() const noexcept { for (auto& l : layers) if (l.sample) return true; return false; }
-    void rest() noexcept { for (auto& l : layers) { l.sample = nullptr; l.osc.rest(); } }
+    bool sounding() const noexcept { for (auto& l : layers) if (l.sample) return true; return grains.sounding() || spectral.sounding(); }
+    void rest (GrainPool* g, SpectralPool* s) noexcept { for (auto& l : layers) { l.sample = nullptr; l.osc.rest(); } grains.rest (g); spectral.rest (s); }
 };
 
 struct Engine::Voice
@@ -95,8 +98,8 @@ struct Engine::Voice
     Reader reader[numOscs];
     bool reads[numOscs] {};                    // recordings, instead of a wavetable
     bool sounds (int o) const noexcept { return reads[o] ? reader[o].sounding() : osc[o].sounding(); }
-    bool closing (int o) const noexcept { if (! reads[o]) return osc[o].closing(); for (auto& l : reader[o].layers) if (l.sample && l.osc.closing()) return true; return false; }
-    int warpMode (int o, int slot) const noexcept { if (! reads[o]) return osc[o].warpMode (slot); for (auto& l : reader[o].layers) if (l.sample && ! l.waits) return l.osc.warpMode (slot); return 0; }
+    bool closing (int o) const noexcept { if (! reads[o]) return osc[o].closing(); for (auto& l : reader[o].layers) if (l.sample && l.osc.closing()) return true; return reader[o].grains.closing(); }
+    int warpMode (int o, int slot) const noexcept { if (! reads[o]) return osc[o].warpMode (slot); for (auto& l : reader[o].layers) if (l.sample && ! l.waits) return l.osc.warpMode (slot); return reader[o].grains.sounding() ? reader[o].grains.warpMode (slot) : 0; }
     SamplePlayer noise;
     bool noiseOn = false;                      // switched on during the note: it starts then
     UnisonSettings unison[numOscs];
@@ -108,6 +111,7 @@ struct Engine::Voice
     float pitchFrom = 60, pitchTo = 60;
     float velocity = 0, each = 0;
     uint32_t turn = 0;                         // of the recordings that take turns
+    float bent = 0;                            // semitones, by the wheel
     bool active = false, held = false, sustained = false, stale = true;
     uint64_t born = 0, released = 0;
     float gain = 0, dgain = 0;   // amplitude of the voice
@@ -140,11 +144,12 @@ Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
     const auto& r = registry();
     for (size_t i = 0; i < r.size(); ++i) target[i] = r[i].defaultNorm();
     for (auto& d : dirty) d = ~0ull;
-    prepareWarps(); prepareSamples(); prepareChaos();
+    prepareWarps(); prepareSamples(); prepareChaos(); GrainWindow::prepare();
+    for (auto& g : grains) g = std::make_unique<GrainPool>();
+    for (auto& s : spectra) s = std::make_unique<SpectralPool>();
     setPatch (Patch());
     prepare (48000);
 }
-Engine::~Engine() = default;
 
 void Engine::setParam (int i, float n) noexcept
 {
@@ -182,11 +187,41 @@ void Engine::setPatch (const Patch& p)
     for (size_t i = 0; i < tableSlots.size(); ++i)
     {
         if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
-        if (const auto now = recordingSlots[i].latest(); ! now || ! (*now == p.recordings[i])) recordingSlots[i].publish (std::make_shared<const Recordings> (p.recordings[i]));
+        if (const auto now = recordingSlots[i].latest(); ! now || ! (static_cast<const Recordings&> (*now) == p.recordings[i]))
+        {
+            auto h = std::make_shared<Heard>();
+            static_cast<Recordings&> (*h) = p.recordings[i]; h->id = ++recordingsGiven;
+            if (needsSpectrum (int (i))) h->spectrum = Spectrum::of (h->sample);
+            recordingSlots[i].publish (std::move (h));
+        }
     }
 }
+Engine::~Engine() { if (analysis) analysis->thread.join(); }
+bool Engine::needsSpectrum (int o) const noexcept { return int (std::lround (info (osc (o, OscType)).toReal (target[size_t (osc (o, OscType))].load (std::memory_order_relaxed)))) == TypeSpectral; }
+
 void Engine::collect()
 {
+    // An oscillator that became spectral: its recording is analysed meanwhile, and played whole until then.
+    if (analysis && analysis->done)
+    {
+        analysis->thread.join();
+        for (int o = 0; o < numOscs; ++o)
+            if (const auto now = recordingSlots[size_t (o)].latest(); now && now->sample == analysis->from && ! now->spectrum && needsSpectrum (o))
+            {
+                auto h = std::make_shared<Heard> (*now);
+                h->spectrum = analysis->made;
+                recordingSlots[size_t (o)].publish (std::move (h));
+            }
+        analysis.reset();
+    }
+    for (int o = 0; o < numOscs && ! analysis; ++o)
+        if (const auto now = recordingSlots[size_t (o)].latest(); now && now->sample && ! now->spectrum && needsSpectrum (o))
+        {
+            analysis = std::make_unique<Analysis>();
+            analysis->from = now->sample;
+            try { analysis->thread = std::thread ([a = analysis.get()] { try { a->made = Spectrum::of (a->from); } catch (...) {} a->done = true; }); }
+            catch (...) { analysis.reset(); break; }
+        }
     planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect();
     for (auto& s : tableSlots) s.collect();
     for (auto& s : recordingSlots) s.collect();
@@ -211,7 +246,7 @@ void Engine::reset() noexcept
     {
         for (auto& e : v.at().env) e.kill();
         v.active = v.held = v.sustained = v.dying = false;
-        for (auto& r : v.reader) r.rest(); // what they read may be gone
+        for (int o = 0; o < numOscs; ++o) restReader (v, o); // what they read may be gone
     }
     shared[0] = Shared();
     shared[0].bend.jump (0.5f);
@@ -224,6 +259,7 @@ void Engine::reset() noexcept
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
     for (int o = 0; o < numOscs; ++o) oscType[o] = int (base[osc (o, OscType)]);
+    for (int o = 0; o < numOscs; ++o) { grains[size_t (o)]->clear(); spectra[size_t (o)]->clear(); }
     applyQuality();
     racks.reset();
     place (shared[0], 1); shared[1] = shared[0];
@@ -260,6 +296,7 @@ void Engine::setOversampling (int factor) noexcept
         v.still = 0;
         for (auto& o : v.osc) o.prepare (rate * factor);
         for (auto& r : v.reader) for (auto& l : r.layers) l.osc.prepare (rate * factor, factor > 1);
+        for (auto& r : v.reader) { r.grains.prepare (rate * factor, factor > 1); r.spectral.prepare (rate * factor); }
         v.sub.prepare (rate * factor); v.noise.prepare (rate * factor, factor > 1);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
     }
@@ -532,7 +569,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
         std::fill (std::begin (v->lastOut), std::end (v->lastOut), 0.0f);
         for (int s = Source::OscA; s <= Source::Filter2; ++s) v->src[size_t (s)] = 0.5f;
         v->noise.rest();
-        for (auto& r : v->reader) r.rest();
+        for (int o = 0; o < numOscs; ++o) restReader (*v, o);
         v->at().series.jump (base[FilterSeries]);
     }
 
@@ -773,6 +810,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     const float glided = v.end().glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end().glide), p[PortaCurve]));
     if (v.still <= 2) v.pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
     v.glided = glided;
+    v.bent = bend * bendRange;
     const float pitch = v.pitch;
 
     for (int o = 0; o < numOscs; ++o)
@@ -798,7 +836,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         to.position = q[OscPosition] * float (t->frames() - 1);
         to.positionSpread = q[OscPosSpread] * float (t->frames() - 1);
         to.smooth = q[OscSmooth] > 0.5f;
-        for (int w = 0; w < 2; ++w) { to.warp.mode[w] = int (q[warp (w, WarpKind)]); to.warp.amount[w] = q[warp (w, WarpAmount)]; to.warp.var[w] = q[warp (w, WarpVar)]; }
+        for (int w = 0; w < 2; ++w) { to.warp.mode[w] = int (q[warp (w, WarpKind)]); if (WarpMode::isSpectral (to.warp.mode[w])) to.warp.mode[w] = WarpMode::Off; to.warp.amount[w] = q[warp (w, WarpAmount)]; to.warp.var[w] = q[warp (w, WarpVar)]; }
         to.warp.spread = q[OscWarpSpread];
         v.osc[o].step (*t, v.layout[o], to, n * oversampling);
     }
@@ -858,6 +896,14 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     v.dgain = (gain - v.gain) / float (n * oversampling);
 }
 
+int Engine::shownGrains (int o, float* places, int most) const noexcept
+{
+    const int n = std::min (most, grainsShown[size_t (o)].load (std::memory_order_relaxed));
+    for (int i = 0; i < n; ++i) places[i] = shownGrain[size_t (o)][size_t (i)].load (std::memory_order_relaxed);
+    return n;
+}
+void Engine::restReader (Voice& v, int o) noexcept { v.reader[o].rest (grains[size_t (o)].get(), spectra[size_t (o)].get()); }
+
 // The recordings that a note plays: one, one of its slices, or the zones of an instrument.
 void Engine::startReader (Voice& v, int o, bool keep) noexcept
 {
@@ -877,7 +923,7 @@ void Engine::startReader (Voice& v, int o, bool keep) noexcept
         l.sample = &s; l.zone = zone; l.from = from; l.to = to; l.level = level; l.born = v.at().age; l.leaving = false; l.waits = true;
         l.osc.start (0, q[RecRandom], random, keep);
     };
-    if (oscType[o] == TypeSample)
+    if (oscType[o] != TypeMultisample)
     {
         if (! what->sample) return;
         float from = 0, to = 1;
@@ -888,7 +934,11 @@ void Engine::startReader (Voice& v, int o, bool keep) noexcept
             from = what->slices[size_t (i)];
             if (q[RecSliceToEnd] < 0.5f && i + 1 < count) to = what->slices[size_t (i + 1)];
         }
-        add (*what->sample, nullptr, from, to, 1);
+        r.from = from; r.to = to;
+        const float spread = q[RecRandom];
+        if (oscType[o] == TypeGranular) r.grains.start (0, spread, random, keep);
+        else if (oscType[o] == TypeSpectral) r.spectral.start (spread * random.uni(), keep);
+        else add (*what->sample, nullptr, from, to, 1);
         return;
     }
     if (! what->instrument) return;
@@ -914,14 +964,65 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
     if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
     const int tuning = int (q[OscTuning]);
     const float interval = (tuning == 0 ? q[OscOctave] * 12 + q[OscSemi] : 12 * std::log2 (tuning == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
-    const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] == TypeSample && int (q[RecSlicing]) == SliceKeys;
+    const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] != TypeMultisample && int (q[RecSlicing]) == SliceKeys;
     const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]), pan = q[OscPan] + v.end().vary[VaryPan].value;
     const double age = v.end().age;
     RecordingTargets to;
     for (int w = 0; w < 2; ++w) { to.warp.mode[w] = int (q[warp (w, WarpKind)]); to.warp.amount[w] = q[warp (w, WarpAmount)]; to.warp.var[w] = q[warp (w, WarpVar)]; }
     to.warp.spread = q[OscWarpSpread];
-    to.frequency = 440 * semitones ((tracks ? pitch : 60.0f) + interval - 69);
+    const float played = tracks ? pitch : 60 + (q[RecBend] > 0.5f ? v.bent : 0.0f); // without the keys, the wheel may still act
+    to.frequency = 440 * semitones (played + interval - 69);
     float place = -1;
+    if (oscType[o] >= TypeGranular)
+    {
+        const auto* what = recordingSlots[size_t (o)].get();
+        if (! what || ! what->sample) { restReader (v, o); return; }
+        const float root = q[RecRoot], length = r.to - r.from, left = std::min (1.0f, 1 - clamp (pan, -1.0f, 1.0f)), right = std::min (1.0f, 1 + clamp (pan, -1.0f, 1.0f));
+        const float note = (slices ? root : played) + interval;
+        ReadingHead::Bounds b { r.from + q[RecStart] * length, r.from + q[RecEnd] * length, r.from + q[RecLoopStart] * length, r.from + q[RecLoopEnd] * length, int (q[RecMode]), q[RecLeave] > 0.5f && r.released >= 0 };
+        if (oscType[o] == TypeGranular)
+        {
+            GrainTargets t;
+            t.scan = double (q[RecSpeed]); t.speed = double (semitones (note - root)); t.frequency = to.frequency; t.bounds = b; t.position = q[GrnPosition];
+            t.density = q[GrnDensity]; t.length = q[GrnLength] * (q[GrnTrack] > 0.5f ? semitones (60 - note) : 1.0f);
+            t.backwards = q[GrnBackwards]; t.window = int (q[GrnWindow]); t.amount = q[GrnShape];
+            t.randomPosition = q[GrnRandPosition]; t.randomLength = q[GrnRandLength]; t.randomPitch = q[GrnRandPitch]; t.randomPan = q[GrnRandPan]; t.randomWarp = q[GrnRandWarp];
+            t.warp = to.warp; t.left = g * left; t.right = g * right; t.on = on;
+            r.grains.step (*what->sample, v.layout[o], t, *grains[size_t (o)], random, n * oversampling);
+            place = r.grains.shownPlace (*what->sample);
+            if (&v == last)
+            {
+                float at[mostShown];
+                const int count = r.grains.show (*what->sample, *grains[size_t (o)], at, mostShown);
+                for (int i = 0; i < count; ++i) shownGrain[size_t (o)][size_t (i)].store (at[i], std::memory_order_relaxed);
+                grainsShown[size_t (o)].store (count, std::memory_order_relaxed);
+            }
+        }
+        else
+        {
+            SpectralTargets t;
+            t.scan = double (q[RecSpeed]); t.speed = double (semitones (note - root)); t.bounds = b;
+            t.low = std::min (q[SpecLow], q[SpecHigh]); t.high = std::max (q[SpecLow], q[SpecHigh]); t.hits = q[SpecHits];
+            t.timbre = semitones (q[SpecFormant] - (q[SpecKeep] > 0.5f ? note - root : 0.0f)); t.root = 440 * semitones (root - 69);
+            for (int w = 0; w < 2; ++w)
+            {
+                const float a = to.warp.amount[w], both = a * 2 - 1;
+                switch (to.warp.mode[w])
+                {
+                    case WarpMode::SpecBend: t.bend += both; break;
+                    case WarpMode::SpecShift: t.shift += both * std::fabs (both) * 2000; break;
+                    case WarpMode::SpecSmear: t.smear = std::max (t.smear, a); break;
+                    case WarpMode::SpecGate: t.gate = std::max (t.gate, a); break;
+                    default: break;
+                }
+            }
+            t.left = g * left; t.right = g * right; t.on = on;
+            r.spectral.step (*what->sample, what->spectrum.get(), v.layout[o], t, *spectra[size_t (o)], random, n * oversampling);
+            place = r.spectral.shownPlace (*what->sample);
+        }
+        if (&v == last) shownPlaces[size_t (o)].store (place, std::memory_order_relaxed);
+        return;
+    }
     for (auto& l : r.layers)
     {
         if (! l.sample) continue;
@@ -933,7 +1034,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
         {
             // A key that plays a slice plays it as it was recorded.
             const float root = q[RecRoot], length = l.to - l.from;
-            to.speed = double (semitones ((slices ? root : tracks ? pitch : 60.0f) + interval - root));
+            to.speed = double (semitones ((slices ? root : played) + interval - root));
             to.start = l.from + q[RecStart] * length; to.end = l.from + q[RecEnd] * length;
             to.loopStart = l.from + q[RecLoopStart] * length; to.loopEnd = l.from + q[RecLoopEnd] * length;
             to.fade = q[RecFade]; to.mode = int (q[RecMode]); to.leave = q[RecLeave] > 0.5f && r.released >= 0;
@@ -949,7 +1050,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
             side += z->pan;
             // The zone says how much the keys matter; the settings and the wheel act in full.
             const float keys = tracks ? v.glided : 60.0f;
-            to.speed = double (semitones (clamp ((keys - z->root) * z->track + z->tune + interval + (tracks ? pitch - keys : 0.0f), -240.0f, 240.0f)));
+            to.speed = double (semitones (clamp ((keys - z->root) * z->track + z->tune + interval + played - keys, -240.0f, 240.0f)));
             to.start = l.from; to.end = l.to; to.loopStart = z->loopStart; to.loopEnd = z->loopEnd; to.fade = 0;
             to.mode = z->loops() ? int (ReadMode::Forward) : int (ReadMode::OneShot);
             to.leave = z->loop == Zone::Sustain && up >= 0;
@@ -1037,6 +1138,7 @@ void Engine::beginStep() noexcept
     quiet = ! sounding && idle >= int64_t (rate * 0.05) && racks.silent();
     const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
 
+    for (auto& s : spectra) s->beginStep();
     smoothParams (quiet ? int (rate) : n);
     // A table is replaced in silence: down in 5 ms, swap, then up.
     for (int o = 0; o < numFades; ++o)
@@ -1060,15 +1162,16 @@ void Engine::beginStep() noexcept
             {
                 tableSlots[size_t (o)].adopt(); adoptCurves (o * 2); adoptCurves (o * 2 + 1);
                 const int type = int (base[osc (o, OscType)]);
-                const auto* before = recordingSlots[size_t (o)].get(); // compared after: another one may come at any time
-                recordingSlots[size_t (o)].adopt();
-                const bool turned = type != oscType[o], other2 = recordingSlots[size_t (o)].get() != before;
-                oscType[o] = type;
+                const bool turned = type != oscType[o];
+                const auto id = [&] { const auto* h = recordingSlots[size_t (o)].get(); return h ? h->id : 0; };
+                const uint32_t was = id();
+                recordingSlots[size_t (o)].adopt(); oscType[o] = type;
+                const bool other2 = id() != was; // the same one, analysed meanwhile: its notes go on
                 if (turned || other2)
                     for (auto& v : voices)
                     {
                         const bool playing = v.active && v.reader[o].on;
-                        v.reader[o].rest();
+                        restReader (v, o);
                         if (turned) { v.osc[o].rest(); if (type == TypeWavetable) v.osc[o].start (0, 0, random); }
                         v.reads[o] = type != TypeWavetable; v.still = 0;
                         if (playing && v.reads[o] && v.reader[o].released < 0) startReader (v, o, true); // the notes that are held hear the new one
@@ -1121,7 +1224,7 @@ void Engine::endStep() noexcept
         if (v.active)
         {
             v.now ^= 1;
-            if (! v.at().env[0].active() || v.at().fade <= 0) v.active = v.held = v.sustained = false;
+            if (! v.at().env[0].active() || v.at().fade <= 0) { v.active = v.held = v.sustained = false; for (int o = 0; o < numOscs; ++o) restReader (v, o); }
         }
 }
 
@@ -1215,7 +1318,13 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
                 for (int w = 0; w < 2; ++w)
                     if (const int src = WarpMode::source (v.warpMode (part, w)); src >= 0 && src != part)
                         mod[size_t (w)] = done >> src & 1 ? b.node[src] + from : n == 1 ? &v.lastOut[src] : silence;
-                if (v.reads[part]) { for (auto& a : v.reader[part].layers) if (a.sample && ! a.waits) a.osc.render (*a.sample, l, r, mono, n, mod); }
+                if (v.reads[part]) { for (auto& a : v.reader[part].layers) if (a.sample && ! a.waits) a.osc.render (*a.sample, l, r, mono, n, mod);
+                    if (const auto* what = recordingSlots[size_t (part)].get(); what && what->sample)
+                    {
+                        v.reader[part].grains.render (*what->sample, *grains[size_t (part)], l, r, mono, n, mod);
+                        v.reader[part].spectral.render (*what->sample, what->spectrum.get(), *spectra[size_t (part)], l, r, mono, n);
+                    }
+                }
                 else v.osc[part].render (*t, l, r, mono, n, mod);
                 if (&v == last && ! v.reads[part]) std::copy (v.osc[part].phase(), v.osc[part].phase() + kMaxUnison, lastPhases[part].begin());
             }
@@ -1411,7 +1520,7 @@ void Engine::show() noexcept
 {
     if (! last || ! last->active) for (auto& c : shownCutoffs) c.store (0, std::memory_order_relaxed);
     const bool sounding = last && last->active;
-    if (! sounding) for (auto& x : shownPlaces) x.store (-1, std::memory_order_relaxed);
+    if (! sounding) { for (auto& x : shownPlaces) x.store (-1, std::memory_order_relaxed); for (auto& x : grainsShown) x.store (0, std::memory_order_relaxed); }
     for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
     for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
     for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);

@@ -60,7 +60,8 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
     if (! alive) return;
     if (! to.on && (gate <= 0 || fresh)) { rest (&pool); return; }
     const float k = 1.0f / float (samples);
-    const double size = s.length(), pace = s.rate() / rate;
+    const double perSample = s.rate() / rate;
+    size = s.length(); pace = to.scan * perSample; bounds = to.bounds;
     if (fresh) { gate = 0; modes[0] = PostWarp::fits (to.warp.mode[0]) ? to.warp.mode[0] : 0; modes[1] = PostWarp::fits (to.warp.mode[1]) ? to.warp.mode[1] : 0; }
     // Another warp: silence first, then every grain takes it.
     const bool other = to.warp.mode[0] != modes[0] || to.warp.mode[1] != modes[1];
@@ -84,7 +85,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
     {
         const bool heard = i < u.voices;
         const float l = heard ? u.left[i] * to.left * loud : 0, r = heard ? u.right[i] * to.right * loud : 0, m = heard ? u.gain[i] * loud : 0;
-        const float speed = float (clamp (to.speed * pace * (heard && u.semis[i] != 0 ? std::exp2 (double (u.semis[i]) / 12) : 1.0), -256.0, 256.0));
+        const float speed = float (clamp (to.speed * perSample * (heard && u.semis[i] != 0 ? std::exp2 (double (u.semis[i]) / 12) : 1.0), -256.0, 256.0));
         if (fresh || i >= voices) { gl[i] = fresh ? l : 0; gr[i] = fresh ? r : 0; gm[i] = fresh ? m : 0; speeds[i] = speed; }
         dl[i] = (l - gl[i]) * k; dr[i] = (r - gr[i]) * k; dm[i] = (m - gm[i]) * k; dspeeds[i] = (speed - speeds[i]) * k;
     }
@@ -110,7 +111,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         g.ratio = std::exp2 (double (pitch * to.randomPitch) / 12);
         g.way = (side + 1) * 0.5f < to.backwards ? -1 : 1;
         const double speed = double (speeds[lane]) * g.ratio;
-        g.at = head.at + to.scan * pace * head.way * (when - ago) + (double (to.position) + double (spread[lane]) * std::fabs (double (to.bounds.end - to.bounds.start))) * size + double (place * to.randomPosition) * s.rate();
+        g.at = head.at + pace * head.way * (when - ago) + (double (to.position) + double (spread[lane]) * std::fabs (double (to.bounds.end - to.bounds.start))) * size + double (place * to.randomPosition) * s.rate();
         if (g.way < 0) g.at += mineLong * speed;
         g.at += ago * speed * g.way;
         g.window = float (done); g.dwindow = float (1 / mineLong);
@@ -132,11 +133,9 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         if (head.ended) continue;
         next[lane] = std::min (next[lane], period);                          // denser now: the next one does not wait as long
         for (; next[lane] < samples; next[lane] += period) born (lane, next[lane], 0);
-        next[lane] -= samples;
     }
     voices = std::max (u.voices, 0);
     fresh = false;
-    head.move (size, to.bounds, to.scan * pace * samples);
 }
 
 void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* right, float* mono, int n, const PostWarp::Mods& mod) noexcept
@@ -196,6 +195,8 @@ void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* rig
     }
     for (int j = 0; j < n; ++j) { left[j] += out[0][j]; right[j] += out[1][j]; }
     for (int v = 0; v < kMaxUnison; ++v) { gl[v] += dl[v] * float (n); gr[v] += dr[v] * float (n); gm[v] += dm[v] * float (n); speeds[v] += dspeeds[v] * float (n); }
+    for (int v = 0; v < voices; ++v) next[v] -= n;
+    head.move (size, bounds, pace * n);
     gate = g0;
     if ((head.ended && count == 0) || (gate <= 0 && dgate < 0 && ! shut)) rest (&pool);
 }

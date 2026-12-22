@@ -1,4 +1,7 @@
 #pragma once
+#include "core/Granular.h"
+#include "core/Spectral.h"
+#include <thread>
 #include "core/Envelope.h"
 #include "core/Filter.h"
 #include "core/Halfband.h"
@@ -52,6 +55,8 @@ public:
     void setMetering (bool on) noexcept { metering.store (on, std::memory_order_relaxed); }
     float shownStrip (int s) noexcept { return stripPeaks[size_t (s)].exchange (0, std::memory_order_relaxed); }
     float shownPlace (int osc) const noexcept { return shownPlaces[size_t (osc)].load (std::memory_order_relaxed); } // in the recording it reads, -1: none
+    // Where the grains of the last note read: how many of `places` were filled. Follows the sound from a little behind.
+    int shownGrains (int osc, float* places, int most) const noexcept;
     int shownZone (int osc) const noexcept { return shownZones[size_t (osc)].load (std::memory_order_relaxed); }       // the last one played, -1: none
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
@@ -89,6 +94,7 @@ private:
     void moveOn (Shared&, int samples, int ahead) noexcept;
     void stepVoice (Voice&, int samples) noexcept;
     struct Reader;
+    void restReader (Voice&, int osc) noexcept;             // gives back what it borrowed
     void startReader (Voice&, int osc, bool keep) noexcept; // the recordings of a note
     void stepReader (Voice&, int osc, float pitch, int samples) noexcept;
     void smoothParams (int samples) noexcept;
@@ -131,7 +137,14 @@ private:
 
     Slot<ModPlan> planSlot;
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
-    std::array<Slot<Recordings>, P::numOscs> recordingSlots;
+    struct Heard : Recordings { std::shared_ptr<const Spectrum> spectrum; uint32_t id = 0; }; // with what spectra need, once it is ready
+    std::array<Slot<Heard>, P::numOscs> recordingSlots;
+    uint32_t recordingsGiven = 0;
+    std::array<std::unique_ptr<GrainPool>, P::numOscs> grains;
+    std::array<std::unique_ptr<SpectralPool>, P::numOscs> spectra;
+    bool needsSpectrum (int osc) const noexcept;
+    struct Analysis { std::thread thread; std::atomic<bool> done { false }; std::shared_ptr<const Sample> from; std::shared_ptr<const Spectrum> made; int osc = 0; };
+    std::unique_ptr<Analysis> analysis;            // one at a time, away from the audio thread
     int oscType[P::numOscs] {};                    // what is heard: a change waits for silence
     const ModPlan* plan = nullptr;
     Slot<Sample> noiseSlot;
@@ -194,6 +207,9 @@ private:
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numOscs> shownPlaces { -1.0f, -1.0f, -1.0f };
     std::array<std::atomic<int>, P::numOscs> shownZones {};
+    static constexpr int mostShown = 64;
+    std::array<std::array<std::atomic<float>, mostShown>, P::numOscs> shownGrain {};
+    std::array<std::atomic<int>, P::numOscs> grainsShown {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
     std::atomic<bool> loud { false };

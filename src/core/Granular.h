@@ -77,6 +77,8 @@ public:
 private:
     double rate = 96000, fastest = 1.4;
     ReadingHead head;
+    ReadingHead::Bounds bounds;
+    double pace = 0, size = 1;               // of the head, for one sample; of the recording
     double next[kMaxUnison] {};              // samples until the next grain of each voice of the unison
     float first = 0, spread[kMaxUnison] {};
     uint16_t mine[GrainPool::most];

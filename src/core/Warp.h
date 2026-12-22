@@ -13,11 +13,12 @@ struct WarpMode
     {
         Off, Sync, SoftSync, BendIn, BendOut, Bend, Pwm, AsymUp, AsymDown, Asym, Flip, Mirror, Remap1, Remap2, Remap3, Remap4,
         Quantize, OddEven, LowPass, HighPass, Tube, Soft, Hard, Diode, Fold, SineFold, Rectify, Lopsided, Downsample,
-        Fm, Pd = Fm + numNodes, Am = Pd + numNodes, Rm = Am + numNodes, Count = Rm + numNodes
+        Fm, Pd = Fm + numNodes, Am = Pd + numNodes, Rm = Am + numNodes, SpecBend = Rm + numNodes, SpecShift, SpecSmear, SpecGate, Count // the last ones for spectra only
     };
     static constexpr bool isRemap (int m) { return m >= Remap1 && m <= Remap4; }
+    static constexpr bool isSpectral (int m) { return m >= SpecBend; }
     static constexpr bool isShaper (int m) { return m >= Tube && m <= Lopsided; }
-    static constexpr int source (int m) { return m >= Fm ? (m - Fm) % numNodes : -1; } // the modulating node
+    static constexpr int source (int m) { return m >= Fm && m < SpecBend ? (m - Fm) % numNodes : -1; } // the modulating node
 };
 struct WarpInfo { const char* id; const char* name; const char* group; const char* var; float amount; }; // var: name of the second setting; amount: where it starts
 const WarpInfo& warpInfo (int mode);
