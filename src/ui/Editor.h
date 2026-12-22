@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/Effects.h"
+#include "ui/TableEditor.h"
 
 namespace houle
 {
@@ -14,6 +15,7 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
     bool showPage (const juce::String& name); // "osc", "fx", "matrix", "global"
+    void editTable (int osc);            // over the page; -1 closes it
     void showModulator (int source) { mods->choose (source); }
     Ui ui;
 private:
@@ -26,6 +28,7 @@ private:
     std::unique_ptr<MacroPanel> macros;
     std::unique_ptr<ModPanel> mods;
     std::unique_ptr<VoicePanel> voices;
+    std::unique_ptr<TableEditor> tableEditor;
 };
 
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer

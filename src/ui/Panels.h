@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Filter.h"
 #include "core/Warp.h"
+#include "state/TableFile.h"
 #include "ui/Sources.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -39,10 +40,14 @@ private:
     std::unique_ptr<Gesture> gesture;
 };
 
-class OscPanel final : public juce::Component, public ModuleTarget, private Live
+class OscPanel final : public juce::Component, public ModuleTarget, public juce::FileDragAndDropTarget, private Live
 {
 public:
     OscPanel (Ui&, int osc, std::function<void()> select);
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    void loadTable (const juce::Array<juce::File>&, table::Import how = table::Import::Count); // Count: as it is
+    void stepTable (int by);             // the one before or after, in the folder
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -51,11 +56,14 @@ public:
 private:
     void tick() override;
     void showTuning();
+    void showTables();
+    int loading = 0;
+    std::unique_ptr<juce::FileChooser> chooser;
     int osc, tuningMode = -1;
     bool expanded = false;
     std::function<void()> select;
     Switch on, smooth, track;
-    Push table, view, swap;
+    Push table, view, swap, previous, next, edit;
     ModuleButton menu;
     WaveView wave;
     WarpSlot warp1, warp2;

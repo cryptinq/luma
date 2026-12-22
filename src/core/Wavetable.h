@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,22 +19,31 @@ public:
     // 1/h: the fewer the harmonics, the more oversampling it takes to stay below -90 dB.
     static constexpr int bits (int level) { return level == 0 ? 13 : level <= 2 ? 12 : level <= 5 ? 14 - level : 9; }
 
-    // frames * 2048 samples. Computed with FFTs: never on the audio thread.
-    static std::shared_ptr<const Wavetable> create (std::string name, std::vector<float> samples);
+    // frames * 2048 samples. Computed with FFTs: never on the audio thread. The images it has in common
+    // with the previous table are shared with it: redrawing one costs one.
+    static std::shared_ptr<const Wavetable> create (std::string name, const std::vector<float>& samples, const Wavetable* previous = nullptr);
+    // The same without what is needed to play it: twelve times smaller. For the steps of undo.
+    std::shared_ptr<const Wavetable> packed() const;
+    static std::shared_ptr<const Wavetable> unpacked (const std::shared_ptr<const Wavetable>&, const Wavetable* previous);
+    bool sameAs (const Wavetable&) const noexcept; // same name, and images that are shared
+    bool playable() const noexcept { return ! rows.empty(); }
     static std::shared_ptr<const Wavetable> basicShapes();
     static std::shared_ptr<const Wavetable> subShapes(); // sine, rounded, triangle, saw, square, pulse
 
-    const float* row (int frame, int level) const noexcept { return data.data() + size_t (frame) * stride + offset[level]; }
-    int frames() const noexcept { return count; }
+    const float* row (int frame, int level) const noexcept { return rows[size_t (frame)] + offsets[size_t (level)]; }
+    int frames() const noexcept { return int (images.size()); }
     const std::string& name() const { return title; }
-    const std::vector<float>& source() const { return raw; }
-    const float* frame (int f) const { return raw.data() + size_t (f) * kFrameSize; }
+    std::vector<float> source() const;            // all the images, one after the other
+    const float* frame (int f) const { return images[size_t (f)].raw->data(); }
 
 private:
     std::string title;
-    int count = 0;
-    size_t stride = 0;
-    size_t offset[levels] {};
-    std::vector<float> raw, data;
+    using Block = std::shared_ptr<const std::vector<float>>;
+    struct Image { Block raw, data; };
+    static constexpr size_t offset (int level) { size_t at = 1; for (int l = 0; l < level; ++l) at += (size_t (1) << bits (l)) + 4; return at; }
+    void ready();
+    std::vector<Image> images;
+    std::vector<const float*> rows;
+    static const std::array<size_t, levels> offsets;
 };
 }

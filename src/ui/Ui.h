@@ -61,6 +61,7 @@ public:
     // Opens a field over a control to type its value.
     void typeValue (int param, juce::Component& over, juce::Rectangle<int> place);
     std::function<void (int line)> showInMatrix;
+    std::function<void (int osc)> editTable;
     bool reducedMotion = false;
 
     // --- Dragging a modulator
