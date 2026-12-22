@@ -17,6 +17,8 @@ extern const char* const tableFiles;         // patterns for a file chooser
 extern const char* const soundFiles;
 bool isTableFile (const juce::String& path);
 juce::File tableFolder();
+// How light a picture is, line after line from the top, at most that wide and that high. Empty when it cannot be read.
+std::vector<float> readLight (const juce::File&, int widest, int highest, int& width, int& height, juce::String& error);
 
 // The images as they are when the file says their size ("clm " block) or is made of images of 2048
 // samples; otherwise by its average pitch. A picture gives one image for each of its lines.

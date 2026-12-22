@@ -116,17 +116,20 @@ void WarpSlot::tick()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::warp (slot, P::WarpKind)));
     const int m = int (q.info().toReal (q.getValue()) + 0.5f);
-    const bool reads = ui.p.parameter (P::osc (osc, P::OscType)).getValue() > 0;
-    if (m == mode && reads == recordings) return;
-    mode = m; recordings = reads;
+    const auto& t = ui.p.parameter (P::osc (osc, P::OscType));
+    const int now = int (t.info().toReal (t.getValue()) + 0.5f);
+    if (m == mode && now == type) return;
+    mode = m; type = now;
     const auto& i = warpInfo (m);
-    const bool heard = m != WarpMode::Off && (! reads || PostWarp::fits (m)); // some only make sense on a cycle
+    const bool heard = m != WarpMode::Off && suits (m);
     name.setButtonText (heard || m == WarpMode::Off ? juce::String (i.name) : juce::String (i.name) + " (off)");
     amount.setEnabled (heard); amount.repaint();
     var.setCaption (i.var);
     var.setVisible (*i.var != 0);
     curve.setVisible (WarpMode::isRemap (m));
 }
+// Some only make sense on a cycle, others on a spectrum.
+bool WarpSlot::suits (int m) const { return type == P::TypeWavetable ? ! WarpMode::isSpectral (m) : type == P::TypeSpectral ? WarpMode::isSpectral (m) : PostWarp::fits (m); }
 void WarpSlot::choose (int m)
 {
     ui.p.beginEdit();
@@ -146,7 +149,6 @@ void WarpSlot::showModes()
     for (auto& group : groups)
     {
         sub.clear();
-        const auto suits = [&] (int m) { return ! recordings || PostWarp::fits (m); };
         for (int m = 1; m < WarpMode::Count; ++m)
             if (suits (m) && group == warpInfo (m).group && (WarpMode::source (m) != osc || group == "PD")) // only PD makes sense on oneself
                 sub.addItem (warpInfo (m).name, true, m == mode, [this, m] { choose (m); });

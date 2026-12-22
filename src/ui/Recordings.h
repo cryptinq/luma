@@ -1,6 +1,7 @@
 #pragma once
 #include "state/InstrumentFile.h"
 #include "core/Recording.h"
+#include "core/Spectral.h"
 #include "core/TableImport.h"
 #include "ui/Controls.h"
 
@@ -36,7 +37,7 @@ public:
 
 private:
     void tick() override;
-    enum Mark { None, Start, End, LoopStart, LoopEnd, Loop, SliceMark, Threshold, View };
+    enum Mark { None, Start, End, LoopStart, LoopEnd, Loop, SliceMark, Threshold, Low, High, View };
     int type() const;
     float value (int param) const;                 // the setting, not modulated
     std::shared_ptr<const Sample> sample() const { return seenSample; }
@@ -47,6 +48,15 @@ private:
     void put (int param, float real);
     void setSlices (std::vector<float>);
     void drawRecording (juce::Graphics&);
+    void drawSpectrum (juce::Graphics&);
+    void lookAtSpectrum();
+    float toY (float hz) const { return float (getHeight()) * (1 - std::log (hz / lowest) / std::log (highest / lowest)); }
+    float toHertz (float y) const { return lowest * std::pow (highest / lowest, 1 - y / float (std::max (1, getHeight()))); }
+    static constexpr float lowest = 20, highest = 20000;
+    juce::Image spectrum;                          // of the part in view
+    double spectrumFrom = -1, spectrumTo = -1;
+    int spectrumTurn = 0;
+    std::vector<float> grains;
     void drawZones (juce::Graphics&);
     juce::Rectangle<float> zoneArea (const Zone&) const;
     void apply (std::shared_ptr<const Sample>, bool keepMarks);
@@ -96,14 +106,17 @@ private:
     juce::Array<juce::File> files() const;
     int osc, type = -1, slicing = -1, request = 0;
     bool own = false, lost = false, compact = false;
-    juce::OwnedArray<Floater> marks, sliced, envelope;
-    Choice mode, how;
-    Switch leave, toEnd, ownEnv;
+    int strip = 0;                                 // which settings are below the view: marks, grains or spectrum, random
+    juce::OwnedArray<Floater> marks, sliced, envelope, cloud, chance, bands;
+    Choice mode, how, window;
+    Switch leave, toEnd, ownEnv, follows, keeps;
+    Push strips[3];
     Push locate;
     juce::String loading;
     std::shared_ptr<const Sample> heard;            // at the last look
     std::shared_ptr<const Instrument> lastInstrument;
     juce::File asked, also, failed;                 // failed: an .sfz whose recordings are all missing
     std::unique_ptr<juce::FileChooser> chooser;
+    void showStrip (int);
 };
 }

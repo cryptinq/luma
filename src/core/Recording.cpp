@@ -244,6 +244,12 @@ void ReadingHead::move (double size, const Bounds& to, double by) noexcept
     at += by * way;
     const bool forward = by * way >= 0;
     const double wide = std::max (1.0, lb - la);
+    if (to.leave && way < 0 && mode != ReadMode::Tail) // on its way back: it turns once more, then goes on to the end
+    {
+        ended = false;
+        if (forward ? at >= lb : at <= la) { at = clamp (forward ? 2 * lb - at : 2 * la - at, a, b); way = 1; }
+        return;
+    }
     if (mode == ReadMode::OneShot || (to.leave && mode != ReadMode::Tail)) { ended = by != 0 && (forward ? at >= b : at <= a); at = clamp (at, a, b); return; }
     ended = false;
     if (! inLoop) { inLoop = forward ? at >= la : at <= lb; if (! inLoop) return; }
