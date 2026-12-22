@@ -224,7 +224,7 @@ void Engine::setOversampling (int factor) noexcept
 void Engine::pickUpChanges (bool snap) noexcept
 {
     const auto& r = registry();
-    const bool newPlan = planSlot.changed() || snap, still = idle > 0 && racks.silent(); // still: nobody can hear a jump
+    const bool newPlan = (planSlot.changed() && ! asked()) || snap, still = idle > 0 && racks.silent(); // still: nobody can hear a jump
     racks.look();
     if (newPlan) plan = planSlot.adopt();
     for (size_t w = 0; w < words; ++w)
@@ -573,7 +573,7 @@ void Engine::noteOff (int channel, int key, int vel) noexcept
 void Engine::midi (const MidiEvent& e) noexcept
 {
     const int channel = e.status & 0x0F;
-    if (const int kind = e.status & 0xF0; swapping && (kind == 0x80 || kind == 0x90 || (kind == 0xB0 && e.d1 == 64)))
+    if (const int kind = e.status & 0xF0; swapping && (kind == 0x80 || kind == 0x90 || (kind == 0xB0 && (e.d1 == 64 || e.d1 >= 120))))
     {
         if (numWaiting < int (waiting.size())) { waiting[size_t (numWaiting++)] = e; return; }
         // More than anyone plays in a few milliseconds: at least, no note is left hanging.
@@ -819,7 +819,7 @@ void Engine::beginStep() noexcept
     for (int o = 0; o < numFades; ++o)
     {
         const bool table = o < numOscs;
-        bool other = ! swapping && (table ? tableSlots[size_t (o)].changed() : noiseSlot.changed());
+        bool other = ! swapping && (table ? tableSlots[size_t (o)].changed() : noiseSlot.changed()) && ! asked(); // in this order: what belongs to the next sound comes after its announcement
         for (int w = 0; w < 2 && table && ! swapping; ++w) // so is a drawn curve, when it is heard
             if (remapSlots[size_t (o * 2 + w)].changed())
             {
@@ -1022,8 +1022,8 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     transport = t;
     if (! (transport.bpm > 1 && transport.bpm < 10000)) transport.bpm = 120;
     shownBpm.store (float (transport.bpm), std::memory_order_relaxed);
-    const bool held = swapsHeld.load() > 0; // this one first: once it is zero, the request is there to be seen
-    swapping = held || swapsAsked.load() != swapsDone;
+    swapping = swapsHeld.load() > 0 || // this one first: once it is zero, the request is there to be seen
+                swapsAsked.load() != swapsDone;
     if (swapping) racks.wait();
     else { pickUpChanges (false); applyQuality(); }
     if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
@@ -1037,7 +1037,9 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
             midi (ev[e]);
         }
         const int next = e < numEv ? std::min (n, ev[e].offset) : n;
-        if (stepLeft == 0 && swapping && ! held && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound();
+        // Asked during this very block: nothing of the next sound is taken before this one is out.
+        if (stepLeft == 0 && ! swapping && asked()) { swapping = true; racks.wait(); }
+        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound();
         if (stepLeft == 0) beginStep();
         const int len = std::min (stepLeft, next - pos);
         if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }

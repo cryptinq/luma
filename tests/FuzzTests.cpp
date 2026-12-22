@@ -21,7 +21,7 @@ TEST_CASE ("fuzz")
         const auto uni = [&] { return float (g() % 1000001) / 1000000.0f; };
         static constexpr double rates[] = { 48000, 44100, 96000, 48000, 192000, 88200 };
         const double rate = rates[pick (6)];
-        const int most = 1 << (4 + pick (9)); // 16 to 4096
+        const int most = 1 << (4 + pick (10)); // 16 to 8192
         Processor p;
         p.setPlayConfigDetails (0, 2, rate, most);
         p.prepareToPlay (rate, most);
@@ -47,7 +47,7 @@ TEST_CASE ("fuzz")
                 {
                     case 0: case 1: case 2: m.addEvent (juce::MidiMessage::noteOn (ch, pick (128), juce::uint8 (1 + pick (127))), at); break;
                     case 3: case 4: m.addEvent (juce::MidiMessage::noteOff (ch, pick (128)), at); break;
-                    case 5: m.addEvent (juce::MidiMessage::controllerEvent (ch, pick (120), pick (128)), at); break;
+                    case 5: m.addEvent (juce::MidiMessage::controllerEvent (ch, pick (128), pick (128)), at); break;
                     case 6: m.addEvent (juce::MidiMessage::pitchWheel (ch, pick (16384)), at); break;
                     case 7: m.addEvent (juce::MidiMessage::channelPressureChange (ch, pick (128)), at); break;
                     default: m.addEvent (juce::MidiMessage::aftertouchChange (ch, pick (128), pick (128)), at); break;
@@ -91,6 +91,7 @@ TEST_CASE ("fuzz")
     }
     CAPTURE (loudest);
     CHECK (loudest > 0.01);
-    if (! given) CHECK (played >= 600);
+    if (given) return; // one round is not the measure
+    CHECK (played >= 600);
     measure ("fuzz", double (wrong + left), "<=", 0, "faults");
 }

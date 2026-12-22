@@ -65,6 +65,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |
+| 8.3 Direction visuelle, animations réductibles | fait | captures de `houle-shot`, « Reduce animations » (page GLOBAL), une planche ouverte à chaque phase |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |
 | 8.4 Accessibilité, clavier, contraste | à faire | |
 | 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Houle » |

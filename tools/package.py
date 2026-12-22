@@ -10,7 +10,9 @@ import argparse, filecmp, hashlib, os, platform, re, shutil, subprocess, sys, ta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = re.search(r'HOULE_VERSION\s+"?([\d.]+)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8"))[1]
+PRODUCT = dict(re.findall(r'set\(HOULE_(\w+)\s+"([^"]*)"\)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8")))
+NAME, COMPANY, BUNDLE, VERSION = (PRODUCT[k] for k in ("NAME", "COMPANY", "BUNDLE_ID", "VERSION"))
+CONTENT = ROOT / "tools/factory/LICENSE.txt"  # of the presets and tables, inside the program
 
 
 def run(*cmd, **k):
@@ -29,13 +31,17 @@ def same(a, b):
 
 
 def linux(built, out, work):
-    name = f"Houle-{VERSION}-Linux-{platform.machine()}"
+    name = f"{NAME}-{VERSION}-Linux-{platform.machine()}"
     top = work / name
     top.mkdir()
-    shutil.copytree(built / "VST3/Houle.vst3", top / "Houle.vst3")
-    for f in (built / "Standalone/Houle", ROOT / "packaging/install.sh", ROOT / "LICENSE"):
+    shutil.copytree(built / f"VST3/{NAME}.vst3", top / f"{NAME}.vst3")
+    for f in (built / f"Standalone/{NAME}", ROOT / "LICENSE"):
         shutil.copy2(f, top)
-    for f in (top / "Houle", *top.glob("Houle.vst3/Contents/*/*.so")):
+    shutil.copy2(CONTENT, top / "License of the content.txt")
+    script = (ROOT / "packaging/install.sh").read_text(encoding="utf-8").replace("@NAME@", NAME).replace("@ID@", NAME.lower())
+    (top / "install.sh").write_text(script, encoding="utf-8")
+    (top / "install.sh").chmod(0o755)
+    for f in (top / f"{NAME}", *top.glob(f"{NAME}.vst3/Contents/*/*.so")):
         run("strip", "--strip-unneeded", f)
     archive = out / f"{name}.tar.gz"
     with tarfile.open(archive, "w:gz") as t:
@@ -48,8 +54,8 @@ def linux(built, out, work):
         env.pop(k, None)
     for _ in range(2):  # a second time, over the first
         run(work / "opened" / name / "install.sh", env=env)
-        same(top / "Houle.vst3", home / ".vst3/Houle.vst3")
-    if not os.access(home / ".local/bin/houle", os.X_OK):
+        same(top / f"{NAME}.vst3", home / f".vst3/{NAME}.vst3")
+    if not os.access(home / f".local/bin/{NAME.lower()}", os.X_OK):
         sys.exit("the application is not installed")
     run(work / "opened" / name / "install.sh", "--remove", env=env)
     if [p for p in home.rglob("*") if p.is_file()]:
@@ -58,19 +64,20 @@ def linux(built, out, work):
 
 
 def windows(built, out, work):
-    name = f"Houle-{VERSION}-Windows"
+    name = f"{NAME}-{VERSION}-Windows"
     pack = out / f"{name}.zip"
     with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted((built / "VST3/Houle.vst3").rglob("*")):
+        for f in sorted((built / f"VST3/{NAME}.vst3").rglob("*")):
             if f.is_file():
-                z.write(f, f"{name}/Houle.vst3/{f.relative_to(built / 'VST3/Houle.vst3')}")
-        z.write(built / "Standalone/Houle.exe", f"{name}/Houle.exe")
+                z.write(f, f"{name}/{NAME}.vst3/{f.relative_to(built / 'VST3/{NAME}.vst3')}")
+        z.write(built / f"Standalone/{NAME}.exe", f"{name}/{NAME}.exe")
         z.write(ROOT / "LICENSE", f"{name}/License.txt")
+        z.write(CONTENT, f"{name}/License of the content.txt")
     iscc = shutil.which("iscc") or r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    run(iscc, "/Q", f"/DVersion={VERSION}", f"/DBuild={built}", f"/DOut={out}", ROOT / "packaging/windows.iss")
+    run(iscc, "/Q", f"/DName={NAME}", f"/DCompany={COMPANY}", f"/DVersion={VERSION}", f"/DBuild={built}", f"/DOut={out}", ROOT / "packaging/windows.iss")
     if os.environ.get("CI"):  # it installs for the whole machine
         run(out / f"{name}.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
-        same(built / "VST3/Houle.vst3", Path(os.environ["CommonProgramFiles"]) / "VST3/Houle.vst3")
+        same(built / f"VST3/{NAME}.vst3", Path(os.environ["CommonProgramFiles"]) / f"VST3/{NAME}.vst3")
     return [pack, out / f"{name}.exe"]
 
 
@@ -78,20 +85,20 @@ def macos(built, out, work):
     root = work / "root"
     (root / "Library/Audio/Plug-Ins/VST3").mkdir(parents=True)
     (root / "Applications").mkdir()
-    run("ditto", built / "VST3/Houle.vst3", root / "Library/Audio/Plug-Ins/VST3/Houle.vst3")
-    run("ditto", built / "Standalone/Houle.app", root / "Applications/Houle.app")
+    run("ditto", built / f"VST3/{NAME}.vst3", root / f"Library/Audio/Plug-Ins/VST3/{NAME}.vst3")
+    run("ditto", built / f"Standalone/{NAME}.app", root / f"Applications/{NAME}.app")
     # Otherwise the installer may follow a copy that was moved elsewhere.
     parts = work / "parts.plist"
     run("pkgbuild", "--analyze", "--root", root, parts)
     text = parts.read_text().replace("<key>BundleIsRelocatable</key>\n\t\t<true/>", "<key>BundleIsRelocatable</key>\n\t\t<false/>")
     parts.write_text(text)
-    pkg = out / f"Houle-{VERSION}-macOS.pkg"
-    run("pkgbuild", "--root", root, "--component-plist", parts, "--identifier", "org.houleproject.houle.installer", "--version", VERSION, "--install-location", "/", pkg)
-    for f in (built / "VST3/Houle.vst3/Contents/MacOS/Houle", built / "Standalone/Houle.app/Contents/MacOS/Houle"):
+    pkg = out / f"{NAME}-{VERSION}-macOS.pkg"
+    run("pkgbuild", "--root", root, "--component-plist", parts, "--identifier", f"{BUNDLE}.installer", "--version", VERSION, "--install-location", "/", pkg)
+    for f in (built / f"VST3/{NAME}.vst3/Contents/MacOS/{NAME}", built / f"Standalone/{NAME}.app/Contents/MacOS/{NAME}"):
         run("lipo", f, "-verify_arch", "arm64", "x86_64")
     if os.environ.get("CI"):
         run("sudo", "installer", "-pkg", pkg, "-target", "/")
-        same(built / "VST3/Houle.vst3", Path("/Library/Audio/Plug-Ins/VST3/Houle.vst3"))
+        same(built / f"VST3/{NAME}.vst3", Path(f"/Library/Audio/Plug-Ins/VST3/{NAME}.vst3"))
     return [pkg]
 
 
@@ -100,7 +107,7 @@ def main():
     a.add_argument("--build", default="build")
     a.add_argument("--out", default="out/dist")
     a = a.parse_args()
-    built, out = (ROOT / a.build).resolve() / "Houle_artefacts/Release", (ROOT / a.out).resolve()
+    built, out = (ROOT / a.build).resolve() / f"{NAME}_artefacts/Release", (ROOT / a.out).resolve()
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as w:

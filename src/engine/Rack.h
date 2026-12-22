@@ -25,7 +25,9 @@ public:
     void reset() noexcept;
     // --- Audio thread
     void step (const float* params, int n, const FxClock&) noexcept; // params: positions of the slots' parameters, modulated
-    void look() noexcept { ready = held.load (std::memory_order_acquire) <= 0; } // before the changes of parameters are read
+    // Before the changes of parameters are read: the arrangement is picked up first, then it is known whether its
+    // settings were all written. Otherwise it waits for the next look.
+    void look() noexcept { if (plans.changed()) if (const auto* p = plans.adopt()) { next = *p; waiting = true; } ready = held.load (std::memory_order_acquire) <= 0; }
     void wait() noexcept { ready = false; }      // whatever has been published stays where it is
     bool heard (int slot) const noexcept;        // false: nobody can hear its settings jump
     void sleep() noexcept;                       // everything has died away: the next sound starts afresh
@@ -66,7 +68,8 @@ private:
     std::vector<Old> old;                        // still heard while the plan `until` is being taken
     std::atomic<uint32_t> settled { 0 };         // the audio thread uses nothing older than this plan
 
-    const Plan* plan = nullptr;
+    Plan plan, next;                             // next: picked up, not begun
+    bool waiting = false;
     std::array<Node, kFxSlots> run;              // what is heard, rack after rack, in the order of the sound
     int count = 0, calm = 0;
     bool changing = false;

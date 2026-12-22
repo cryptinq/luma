@@ -12,6 +12,7 @@ namespace houle { struct Sound; struct About; }
 // Unknown chunks are skipped, so that an older version opens a newer file as well as it can.
 namespace houle::state
 {
+inline constexpr const char* notInThisVersion = " (unknown to this version)"; // after the name of a content of ours that is missing
 // 1: every value from 0 to 1.
 // 2: lists by name, whole numbers as they are, the others as [0 to 1, real value]. The first of the
 //    two is exact; the second takes over when the range of the parameter has changed since.

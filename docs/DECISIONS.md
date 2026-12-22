@@ -130,3 +130,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **`fuzz`** : 30 parties de 20 s, chacune avec sa graine (`HOULE_SEED` en rejoue une). « Revient à zéro » signifie sous −120 dBFS. Une fois les notes relâchées, le test ramène à des valeurs finies les réglages qui peuvent durer sans fin : réinjection du delay, durée de la réverbération, relâchement.
 - **N10** : la souris clique sur la flèche du preset suivant dans la fenêtre ouverte par Nova, toutes les deux secondes pendant dix minutes.
 - **Installateurs** : `tools/package.py`, non signés, installés pour de vrai puis comparés à la compilation (sur la CI pour Windows et macOS).
+- **N10, clic au changement** : le nouveau son part du silence. On cherche donc le début des zéros exacts après le clic de souris, et on compare la quatrième différence des 20 ms qui précèdent à celle du son d'avant. L'ancienne mesure prenait l'attaque de la note suivante pour un clic. Le seuil (6 dB) n'a pas bougé, et 90 % des changements au moins doivent montrer ce silence.
+- **Init est un preset comme les autres** : verrous et suréchantillonnage restent.
+- **Preset d'oscillateur** : il garde la place d'où il vient (A, B ou C), pour que la source d'un warp FM suive la même règle que le copier-coller.
+- **Contenu d'usine** : CC0, texte dans `tools/factory/LICENSE.txt`, joint aux paquets.

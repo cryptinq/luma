@@ -392,8 +392,61 @@ TEST_CASE ("Variations, hybrids and new sounds", "[quick]")
     }
 }
 
+TEST_CASE ("What is asked in the middle of a block waits for the present sound to be out", "[quick]")
+{
+    // The request comes from another thread: here, from inside the block, through a table that is being replaced.
+    Engine e;
+    e.prepare (48000);
+    std::vector<float> l (8192), r (8192);
+    const auto run = [&] (int n, std::initializer_list<MidiEvent> ev = {}) { const AudioThreadScope watched; e.process (l.data(), r.data(), n, ev.begin(), int (ev.size()), {}); };
+    // Notes and controllers during the fade: nothing hangs.
+    const std::vector<std::vector<MidiEvent>> endings { { { 1, 0x90, 60, 100 }, { 20, 0xB0, 123, 0 } }, { { 1, 0x90, 60, 100 }, { 20, 0xB0, 120, 0 } }, { { 1, 0xB0, 64, 127 }, { 2, 0x90, 60, 100 }, { 20, 0xB0, 121, 0 }, { 30, 0x80, 60, 0 } } };
+    for (auto& ending : endings)
+    {
+        run (256, { { 0, 0x90, 50, 100 } }); run (4096);
+        e.hold (true); e.setPatch (factory::preset (3).patch); e.hold (false);
+        { const AudioThreadScope watched; e.process (l.data(), r.data(), 256, ending.data(), int (ending.size()), {}); }
+        for (int k = 0; k < 400 && e.activeVoices() > 0; ++k) run (4096);
+        CHECK (e.activeVoices() == 0);
+        run (64, { { 0, 0xB0, 64, 0 } });
+    }
+    // One thread writes two silent sounds, the other plays long blocks. One has an empty table, the other no
+    // level: anything heard is a mixture of the two.
+    auto high = plain(), low = plain();
+    high.patch.tables[0] = Wavetable::create ("Nothing", std::vector<float> (size_t (kFrameSize), 0.0f));
+    low.values[size_t (P::osc (0, P::OscLevel))] = 0;
+    e.hold (true); e.setPatch (low.patch); for (int i = 0; i < P::Count; ++i) e.setParam (i, low.values[size_t (i)]); e.hold (false);
+    run (8192);
+    std::atomic<bool> stop { false };
+    std::atomic<int> faults { 0 };
+    std::thread audio ([&]
+    {
+        std::vector<float> a (8192), b (8192);
+        const MidiEvent on { 0, 0x90, 60, 100 };
+        while (! stop) { e.process (a.data(), b.data(), 8192, &on, 1, {}); for (float x : a) if (! (std::fabs (x) < 1e-4f)) ++faults; }
+    });
+    for (int k = 0; k < 300; ++k)
+    {
+        const auto& s = k & 1 ? high : low;
+        e.hold (true);
+        e.setPatch (s.patch);
+        for (int i = 0; i < P::Count; ++i) e.setParam (i, s.values[size_t (i)]);
+        e.hold (false);
+        e.collect();
+        if (k % 7 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    stop = true; audio.join();
+    CHECK (faults == 0);
+}
+
 TEST_CASE ("The phrases of the preview", "[quick]")
 {
+    for (double bpm : { 1e12, 1e-12, 0.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() }) // a host may say anything
+    {
+        Preview v; v.play (0);
+        std::array<MidiEvent, 64> e;
+        CHECK (v.add (e.data(), 0, 64, 8192, 48000, bpm) == 0);
+    }
     for (int clip = 0; clip < int (clips().size()); ++clip)
     {
         std::vector<std::vector<std::array<int, 4>>> all;
@@ -445,6 +498,25 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
     CHECK (c.from == OscA); CHECK (c.table->source() == s.patch.tables[0]->source());
     paste (p, OscB, c, false);
     for (int i = 0; i < size (OscA); ++i) CHECK (p.sound().values[size_t (first (OscB) + i)] == s.values[size_t (first (OscA) + i)]);
+    // What modulates it stays the same, wherever it is saved from and loaded to, as with a copy.
+    for (int from = OscA; from <= OscC; ++from)
+        for (int source = OscA; source <= OscC; ++source)
+            for (int to = OscA; to <= OscC; ++to)
+            {
+                CAPTURE (from, source, to);
+                const auto fm = [&] (int osc) { for (int k = 0; k < WarpMode::Count; ++k) if (std::string (warpInfo (k).name).rfind ("FM", 0) == 0 && WarpMode::source (k) == osc) return k; return -1; };
+                REQUIRE (fm (source) > 0);
+                auto x = plain();
+                x.values[size_t (P::osc (from, P::OscWarp1))] = registry()[size_t (P::osc (0, P::OscWarp1))].toNorm (float (fm (source)));
+                x.patch.remaps[size_t (from) * 2 + 1].points[0].y = 0.25f;
+                const auto h = state::moduleFolder (from).getChildFile ("Fm.houle");
+                REQUIRE (state::saveModule (h, x, from).wasOk()); REQUIRE (state::loadModule (h, c, missing).wasOk());
+                CHECK (c.from == from); CHECK (c.values == copy (x, from).values); CHECK (c.curves == copy (x, from).curves);
+                Processor q;
+                paste (q, to, c, false);
+                const int expected = source == from ? to : source == to ? from : source; // B modulated by A, on A, is A modulated by B
+                CHECK (int (registry()[size_t (P::osc (0, P::OscWarp1))].toReal (q.sound().values[size_t (P::osc (to, P::OscWarp1))]) + 0.5f) == fm (expected));
+            }
     for (int m : { int (Sub), int (Noise), int (Filter2), int (Env1) + 2, int (Lfo1) + 4 })
     {
         CAPTURE (m);
@@ -468,6 +540,49 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
     // A whole sound is not a module.
     REQUIRE (state::savePreset (state::rackFolder().getChildFile ("Whole.houle"), s, true).wasOk());
     CHECK (state::loadRack (state::rackFolder().getChildFile ("Whole.houle"), p, 0, missing).getErrorMessage().contains ("browser"));
+}
+
+TEST_CASE ("The arrows work before the browser was ever opened", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& b = e.content.presets();
+    b.step (1); b.step (1); b.step (1); // clicks made while the list is read all count
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (2).name.toStdString());
+    b.step (-5);
+    REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (b.count() - 3).name.toStdString());
+
+    // Init is a preset like the others: locks and oversampling stay.
+    p.setLock (module::Filter1, true);
+    p.setParam (P::Quality, 1); p.setParam (P::filter (0, P::FltCutoff), 0.123f); p.setParam (P::osc (0, P::OscLevel), 0.123f);
+    p.initialise();
+    CHECK (p.patch().name == "Init"); CHECK (p.parameter (P::Quality).getValue() == 1);
+    CHECK (p.parameter (P::filter (0, P::FltCutoff)).getValue() == 0.123f); CHECK (p.parameter (P::osc (0, P::OscLevel)).getValue() != 0.123f);
+
+    // An armed hybrid does not outlive the page.
+    e.content.browse (true); b.hybrid(); e.content.browse (false);
+    b.step (1); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (p.patch().name == b.entry (b.currentRow()).name.toStdString());
+
+    // The preset of a module is not a sound.
+    const auto f = state::moduleFolder (module::Env1).getChildFile ("Slow.houle");
+    REQUIRE (state::saveModule (f, p.sound(), module::Env1).wasOk());
+    b.importFiles ({ f }); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("module"));
+    REQUIRE (state::presetFolder().createDirectory()); REQUIRE (f.copyFileTo (state::presetFolder().getChildFile ("Slow.houle")));
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    const auto now = p.sound().values;
+    b.load ("Slow.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("module")); CHECK (p.sound().values == now);
+    // Mixing with a damaged file says that it is damaged.
+    REQUIRE (state::presetFolder().getChildFile ("Bad.houle").replaceWithText ("x"));
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.hybrid(); b.load ("Bad.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
 }
 
 TEST_CASE ("The browser", "[quick]")

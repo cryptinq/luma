@@ -22,6 +22,7 @@ public:
     void category (const juce::String&); // "" for all
     int count() const { return int (shown.size()); }
     const state::Entry& entry (int row) const { return all[size_t (shown[size_t (row)])]; }
+    int currentRow() const;              // of the present sound, -1 when it is not in the list
     bool busy() const { return working > 0; }
     const juce::String& message() const { return said; }
 
@@ -49,12 +50,12 @@ private:
     void tick() override;
     void filter();
     void say (const juce::String& s) { said = s; repaint(); }
-    void make (std::function<Sound()>, const juce::String& after); // on another thread, then loaded
+    void make (std::function<Sound (juce::String&)>, const juce::String& after); // on another thread, then loaded. The string: something to say about it
+    void arm (bool); // the next preset chosen is mixed with this sound
     void arrange();
     void entryMenu (int row);
     void exportMenu();
     void clipMenu();
-    int currentRow() const;
     void restartPreview();
 
     std::function<void()> close;
@@ -62,7 +63,7 @@ private:
     std::vector<int> shown;
     juce::StringArray places, categories;
     juce::String inPlace, inCategory, current, said;
-    int working = 0, asked = 0, clip = -1; // clip -1: the one that suits the preset
+    int working = 0, scanning = 0, pending = 0, asked = 0, clip = -1; // clip -1: the one that suits the preset
     int version = -1;
     bool mixing = false, saving = false, quiet = false, scanned = false;
     std::shared_ptr<const Sound> before;

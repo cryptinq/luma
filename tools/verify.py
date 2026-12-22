@@ -95,7 +95,7 @@ def screen(cmd):
 
 def run(cmd, timeout=3600, env=None, cwd=ROOT):
     try:
-        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**os.environ, **(env or {})}, timeout=timeout,
+        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**{k: v for k, v in os.environ.items() if k != "HOULE_SEED"}, **(env or {})}, timeout=timeout,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         return p.returncode, p.stdout
     except subprocess.TimeoutExpired as e:

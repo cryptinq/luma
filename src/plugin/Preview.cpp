@@ -51,7 +51,7 @@ int Preview::add (MidiEvent* e, int count, int room, int n, double rate, double 
         for (auto& h : held) if (h.key >= 0) end (h, 0);
         clip = wanted.load (std::memory_order_relaxed); beat = 0; next = 0;
     }
-    if (clip < 0 || clip >= int (clips().size()) || ! (rate > 0 && bpm > 0)) return count;
+    if (clip < 0 || clip >= int (clips().size()) || ! (rate > 0 && bpm > 1 && bpm < 10000)) return count;
     const auto& c = clips()[size_t (clip)];
     const double each = bpm / (60 * rate), length = n * each, hair = each * 1e-3; // in quarter notes; what falls on the edge is for the next block
     for (auto& h : held) if (h.key >= 0) { if (h.left < length) end (h, std::min (n - 1, int (h.left / each + 1e-3))); else h.left -= length; }

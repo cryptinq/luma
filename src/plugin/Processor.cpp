@@ -482,7 +482,7 @@ void Processor::initialise()
 {
     Sound s;
     for (auto& p : registry()) s.values.push_back (p.defaultNorm());
-    load (s);
+    loadPreset (s); // a preset like the others: what is locked stays
 }
 }
 

@@ -48,7 +48,14 @@ std::vector<Entry> scan()
 juce::Result load (const Entry& e, Sound& s, juce::StringArray& missing)
 {
     missing.clear();
-    if (e.factory < 0) return loadPreset (e.file, s, missing);
+    if (e.factory < 0)
+    {
+        Sound x;
+        if (const auto r = loadPreset (e.file, x, missing); r.failed()) return r;
+        if (x.patch.about.category == moduleMark) return isModule (e.name);
+        s = std::move (x);
+        return juce::Result::ok();
+    }
     s = factory::preset (size_t (e.factory));
     return juce::Result::ok();
 }
@@ -88,15 +95,23 @@ static juce::File placeOf (const juce::String& entry, const juce::String& pack)
     if (parts.isEmpty() || entry.startsWithChar ('/') || entry.containsChar (':')) return {};
     for (auto& p : parts) if (p == ".." || p == "." || p.startsWithChar ('.') || p == "__MACOSX") return {};
     for (auto& p : parts) p = juce::File::createLegalFileName (p).trimCharactersAtEnd (". ");
+    if (parts.size() > 2 && parts[0].equalsIgnoreCase (HOULE_NAME)) parts.remove (0); // our whole folder, zipped by hand
     const juce::String name = parts[parts.size() - 1];
     const bool preset = name.endsWithIgnoreCase ("." HOULE_PRESET_EXTENSION);
     if (! preset && ! juce::File::createFileWithoutCheckingPath ("/" + name).hasFileExtension (contents)) return {};
     // One of ours says where things go. In any other, presets and sounds go under the name of the pack.
-    const bool ours = parts.size() > 1 && (preset ? parts[0] == "Presets" : parts[0] == "Wavetables" || parts[0] == "Noises");
+    const bool ours = parts.size() > 1 && (preset ? parts[0] == "Presets" || parts[0] == "Modules" : parts[0] == "Wavetables" || parts[0] == "Noises");
     if (! ours) { parts.insert (0, pack); parts.insert (0, preset ? "Presets" : "Wavetables"); }
     auto f = userFolder();
     for (auto& p : parts) f = f.getChildFile (p);
     return f.isAChildOf (userFolder()) ? f : juce::File();
+}
+// False when it is damaged, when the disk is full, or when nobody waits any more.
+static bool copy (juce::InputStream& in, juce::OutputStream& out, juce::int64 size)
+{
+    constexpr juce::int64 grain = 1 << 20;
+    for (; size > 0 && ! stopAsked(); size -= grain) if (const auto n = std::min (size, grain); out.writeFromInputStream (in, n) != n) return false;
+    return ! stopAsked();
 }
 Imported importPack (const juce::File& file)
 {
@@ -122,7 +137,7 @@ Imported importPack (const juce::File& file)
         {
             juce::FileOutputStream out (temp.getFile());
             // The size announced is the most that is read: a bomb stops there.
-            if (! out.openedOk() || out.writeFromInputStream (*in, e->uncompressedSize) != e->uncompressedSize || (out.flush(), out.getStatus().failed())) { r.error = juce::String (e->filename) + " is damaged, or the disk is full. " + juce::String (r.added) + " files were imported before it."; return r; }
+            if (! out.openedOk() || ! copy (*in, out, e->uncompressedSize) || (out.flush(), out.getStatus().failed())) { r.error = juce::String (e->filename) + " is damaged, or the disk is full. " + juce::String (r.added) + " files were imported before it."; return r; }
         }
         if (to.exists()) { r.kept += ! to.hasIdenticalContentTo (temp.getFile()); continue; }
         if (temp.overwriteTargetFileWithTemporary()) ++r.added;
@@ -138,6 +153,7 @@ juce::Result exportPack (const juce::File& file, const std::vector<Entry>& entri
     for (auto& e : entries)
     {
         if (e.factory >= 0) continue; // everybody has them
+        if (stopAsked()) return juce::Result::fail ({});
         Sound s;
         juce::StringArray missing;
         if (const auto r = load (e, s, missing); r.failed()) return r;

@@ -5,7 +5,7 @@
 
 namespace houle::state
 {
-static const char* const mark = "Module"; // the category of these files, so that they are not taken for sounds
+static const char* const mark = moduleMark;
 
 juce::File moduleFolder (int m, int type)
 {
@@ -24,8 +24,9 @@ static Sound nothing()
     s.patch.about.category = mark;
     return s;
 }
-// The module goes to the first place of its kind.
-static int placeOf (int m) { using namespace module; return m <= OscC ? int (OscA) : m == Sub || m == Noise ? m : m < Env1 ? int (Filter1) : m < Lfo1 ? int (Env1) : m < Fx1 ? int (Lfo1) : int (Fx1); }
+// The module goes to the first place of its kind. An oscillator stays where it was: what modulates it is
+// told by its place, as when it is copied.
+static int placeOf (int m) { using namespace module; return m <= OscC || m == Sub || m == Noise ? m : m < Env1 ? int (Filter1) : m < Lfo1 ? int (Env1) : m < Fx1 ? int (Lfo1) : int (Fx1); }
 
 juce::Result saveModule (const juce::File& f, const Sound& from, int m)
 {
@@ -35,7 +36,7 @@ juce::Result saveModule (const juce::File& f, const Sound& from, int m)
     const int to = placeOf (m);
     s.patch.name = f.getFileNameWithoutExtension().toStdString();
     for (int i = 0; i < size (m); ++i) s.values[size_t (first (to) + i)] = c.values[size_t (i)];
-    if (m <= OscC) { s.patch.tables[0] = c.table; for (size_t k = 0; k < 2; ++k) s.patch.remaps[k] = c.curves[k]; }
+    if (m <= OscC) { s.patch.tables[size_t (m)] = c.table; for (size_t k = 0; k < 2; ++k) s.patch.remaps[size_t (m) * 2 + k] = c.curves[k]; s.patch.about.tags = { name (m) }; }
     if (m == Noise) s.patch.noise = c.noise;
     if (m >= Fx1) { s.patch.fx.slots[0] = c.effect; s.patch.fx.racks[0] = { 0 }; }
     else if (m >= Lfo1) s.patch.lfos[0] = c.curves[0];
@@ -56,6 +57,7 @@ juce::Result loadModule (const juce::File& f, module::Copy& c, juce::StringArray
     int m = -1;
     for (int k : { int (OscA), int (Sub), int (Noise), int (Filter1), int (Env1), int (Lfo1) }) if (is (k)) m = k;
     if (m < 0) m = s.patch.fx.racks[0].empty() ? int (OscA) : int (Fx1) + s.patch.fx.racks[0][0];
+    if (m == OscA) for (int o : { int (OscB), int (OscC) }) if (s.patch.about.tags == std::vector<std::string> { name (o) }) m = o;
     c = copy (s, m);
     c.lines.clear();
     return juce::Result::ok();

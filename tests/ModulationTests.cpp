@@ -3,6 +3,7 @@
 #include "engine/Patch.h"
 #include "params/Registry.h"
 #include "plugin/Processor.h"
+#include "state/Factory.h"
 #include "state/State.h"
 #include <map>
 #include <random>
@@ -410,8 +411,9 @@ TEST_CASE ("Editing while the audio runs on its own thread", "[quick]")
     std::mt19937 g (1);
     for (int i = 0; i < 400; ++i)
     {
-        switch (g() % 6)
+        switch (g() % 7)
         {
+            case 6: p.loadPreset (factory::preset (g() % factory::presets().size())); break;
             case 0: p.addRoute (1 + int (g() % 20), P::osc (0, P::OscPosition), 0.3f); break;
             case 1: p.edit ([&] (Patch& s) { s.lfos[g() % 10].points[0].y = float (g() % 100) / 100; }); break;
             case 2: p.edit ([&] (Patch& s) { s.tables[0] = Wavetable::create ("t", std::vector<float> (size_t (kFrameSize) * (1 + g() % 3), 0.2f)); }); break;

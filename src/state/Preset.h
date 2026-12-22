@@ -18,4 +18,8 @@ bool readHead (const juce::File&, PresetHead&);
 juce::Result savePreset (const juce::File&, const Sound&, bool embed);
 // An error says what to do; `missing` names what the preset asks for and cannot find: it plays without.
 juce::Result loadPreset (const juce::File&, Sound&, juce::StringArray& missing);
+
+// The category of the presets of a module or of a rack, so that they are not taken for sounds.
+inline constexpr const char* moduleMark = "Module";
+inline juce::Result isModule (const juce::String& name) { return juce::Result::fail ("\"" + name + "\" is the preset of a module: load it from the menu of that module."); }
 }

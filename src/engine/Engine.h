@@ -72,6 +72,7 @@ private:
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
     void swapSound() noexcept;
+    bool asked() const noexcept { return swapsHeld.load() > 0 || swapsAsked.load() != swapsDone; } // another sound is being written, or waits
     void beginStep() noexcept;
     void endStep() noexcept;
     void cutStep() noexcept;                       // an event: everything goes back to where it is now

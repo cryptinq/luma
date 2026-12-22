@@ -56,9 +56,10 @@ void Racks::prepare (double r)
 
 void Racks::reset() noexcept
 {
-    plan = plans.adopt();
-    changing = plan != nullptr;
+    if (const auto* p = plans.adopt()) { next = *p; waiting = true; }
+    ready = true;
     count = 0; // what was running is forgotten, not faded
+    if (! waiting) { next = plan; waiting = true; }
     rest();
 }
 
@@ -66,15 +67,15 @@ void Racks::take() noexcept
 {
     std::array<float, kFxSlots> presence {}, feed {};
     std::array<int, kFxSlots> was {};
-    for (int k = 0; k < plan->count; ++k)
+    for (int k = 0; k < plan.count; ++k)
     {
         was[size_t (k)] = -1;
-        for (int j = 0; j < count; ++j) if (run[size_t (j)].effect == plan->nodes[size_t (k)].effect) { was[size_t (k)] = j; presence[size_t (k)] = run[size_t (j)].presence; feed[size_t (k)] = run[size_t (j)].feed; }
+        for (int j = 0; j < count; ++j) if (run[size_t (j)].effect == plan.nodes[size_t (k)].effect) { was[size_t (k)] = j; presence[size_t (k)] = run[size_t (j)].presence; feed[size_t (k)] = run[size_t (j)].feed; }
     }
-    count = plan->count;
+    count = plan.count;
     for (int k = 0; k < count; ++k)
     {
-        run[size_t (k)] = plan->nodes[size_t (k)];
+        run[size_t (k)] = plan.nodes[size_t (k)];
         run[size_t (k)].norms.fill (-1);
         run[size_t (k)].presence = presence[size_t (k)];
         run[size_t (k)].feed = feed[size_t (k)];
@@ -89,20 +90,20 @@ void Racks::compare() noexcept
 {
     static_assert (kFxSlots <= 32);
     uint8_t best[kFxSlots + 1][kFxSlots + 1] {};
-    const auto same = [&] (int i, int j) { const auto &a = run[size_t (i)], &b = plan->nodes[size_t (j)]; return a.effect == b.effect && a.rack == b.rack; };
+    const auto same = [&] (int i, int j) { const auto &a = run[size_t (i)], &b = plan.nodes[size_t (j)]; return a.effect == b.effect && a.rack == b.rack; };
     for (int i = count; --i >= 0;)
-        for (int j = plan->count; --j >= 0;)
+        for (int j = plan.count; --j >= 0;)
             best[i][j] = same (i, j) ? uint8_t (best[i + 1][j + 1] + 1) : std::max (best[i + 1][j], best[i][j + 1]);
     for (int i = 0; i < count; ++i) run[size_t (i)].stays = false;
-    for (int i = 0, j = 0; i < count && j < plan->count;)
+    for (int i = 0, j = 0; i < count && j < plan.count;)
     {
         if (same (i, j)) { run[size_t (i)].stays = true; ++i; ++j; }
         else if (best[i + 1][j] >= best[i][j + 1]) ++i;
         else ++j;
     }
     for (int i = 0; i < count; ++i) // redrawn curves do not wait
-        for (int j = 0; j < plan->count; ++j)
-            if (run[size_t (i)].effect == plan->nodes[size_t (j)].effect) run[size_t (i)].curves = plan->nodes[size_t (j)].curves;
+        for (int j = 0; j < plan.count; ++j)
+            if (run[size_t (i)].effect == plan.nodes[size_t (j)].effect) run[size_t (i)].curves = plan.nodes[size_t (j)].curves;
 }
 
 void Racks::sleep() noexcept
@@ -118,25 +119,24 @@ bool Racks::heard (int slot) const noexcept
 
 void Racks::rest() noexcept
 {
-    if (ready && plans.changed()) { plan = plans.adopt(); changing = plan != nullptr; }
+    if (ready && waiting) { plan = next; waiting = false; changing = true; }
     if (! changing) return;
     count = std::min (count, kFxSlots);
     take();
     sleep();
-    settled.store (plan->serial, std::memory_order_release);
+    settled.store (plan.serial, std::memory_order_release);
 }
 
 void Racks::step (const float* params, int n, const FxClock& clock) noexcept
 {
-    if (ready && plans.changed())
-        if (const auto* p = plans.adopt()) { plan = p; changing = true; compare(); }
+    if (ready && waiting) { plan = next; waiting = false; changing = true; compare(); }
     if (changing)
     {
         bool still = false;
         for (int k = 0; k < count; ++k) still |= ! run[size_t (k)].stays && run[size_t (k)].presence > 0;
         if (! still) take();
     }
-    else if (const int before = calm; plan && before < int (rate * 0.02) && (calm += n) >= int (rate * 0.02)) settled.store (plan->serial, std::memory_order_release); // its curves have taken over too
+    else if (const int before = calm; before < int (rate * 0.02) && (calm += n) >= int (rate * 0.02)) settled.store (plan.serial, std::memory_order_release); // its curves have taken over too
     const float slope = 1 / float (rate * 0.008);
     for (int k = 0; k < count; ++k)
     {

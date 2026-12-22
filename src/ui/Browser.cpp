@@ -118,7 +118,7 @@ Browser::~Browser() { ui.p.preview.stop(); }
 void Browser::open()
 {
     before = std::make_shared<Sound> (ui.p.sound());
-    saving = mixing = false;
+    saving = false; arm (false);
     say ({});
     rescan();
     arrange();
@@ -127,25 +127,27 @@ void Browser::open()
 void Browser::visibilityChanged()
 {
     if (isVisible()) return;
+    arm (false);
     ui.p.preview.stop();
     play.setButtonText ("PLAY"); play.selected = false;
 }
 void Browser::rescan()
 {
-    ++working;
-    const auto done = [self = juce::Component::SafePointer<Browser> (this)] { if (self) --self->working; };
+    ++working; ++scanning;
+    const auto done = [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; --self->scanning; self->pending = 0; } };
     ui.inBackground ([self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         auto found = std::make_shared<std::vector<state::Entry>> (state::scan());
         return [found, self]
         {
             if (! self) return;
-            --self->working;
+            --self->working; --self->scanning;
             self->all = std::move (*found);
             self->scanned = true;
             self->version = -1;
             self->tick();
             self->filter();
+            if (const int by = std::exchange (self->pending, 0)) self->step (by); // asked for before the list was there
         };
     }, done);
 }
@@ -193,7 +195,7 @@ int Browser::currentRow() const
 void Browser::tick()
 {
     // The sound may also come from the project, or from a step of undo.
-    if (version == ui.p.version()) return;
+    if (version == ui.p.version() || (scanning > 0 && current.isNotEmpty())) return; // a preset just saved is not in the list yet
     version = ui.p.version();
     const auto n = text (ui.patch().name);
     const auto* now = [&]() -> const state::Entry* { for (auto& e : all) if (e.id == current) return &e; return nullptr; }();
@@ -208,23 +210,31 @@ void Browser::tick()
 }
 
 // --- Loading
-void Browser::make (std::function<Sound()> work, const juce::String& after)
+void Browser::arm (bool on) { mixing = on; buttons[2]->selected = on; buttons[2]->repaint(); }
+static juce::String without (const juce::String& name, const juce::StringArray& missing)
+{
+    if (missing.isEmpty()) return {};
+    const bool mine = std::any_of (missing.begin(), missing.end(), [] (auto& m) { return ! m.contains (state::notInThisVersion); });
+    return "\"" + name + "\" plays without " + missing.joinIntoString (", ") + (mine ? ": put it back in " + state::userFolder().getFullPathName() : juce::String());
+}
+void Browser::make (std::function<Sound (juce::String&)> work, const juce::String& after)
 {
     ++working;
     say ("Working...");
     ui.inBackground ([work, after, id = ++asked, self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
-        auto s = std::make_shared<Sound> (work());
-        return [s, after, id, self]
+        juce::String word;
+        auto s = std::make_shared<Sound> (work (word));
+        return [s, word, after, id, self]
         {
             if (! self) return;
             --self->working;
             if (id != self->asked) return;
-            if (s->values.empty()) { self->say ("Nothing to make a sound from: the list is empty"); return; }
+            if (s->values.empty()) { self->say (word.isNotEmpty() ? word : juce::String ("Nothing to make a sound from: the list is empty")); return; }
             self->current = {};
             self->ui.p.loadPreset (*s);
             self->restartPreview();
-            self->say (after);
+            self->say (word.isNotEmpty() ? word : after);
         };
     }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
 }
@@ -232,14 +242,16 @@ void Browser::load (const juce::String& id)
 {
     const auto it = std::find_if (all.begin(), all.end(), [&] (auto& e) { return e.id == id; });
     if (it == all.end()) return;
-    if (std::exchange (mixing, false))
+    if (mixing)
     {
-        buttons[2]->selected = false; buttons[2]->repaint();
-        make ([e = *it, now = ui.p.sound(), seed = juce::Random::getSystemRandom().nextInt64()]
+        arm (false);
+        make ([e = *it, now = ui.p.sound(), seed = juce::Random::getSystemRandom().nextInt64()] (juce::String& word)
         {
             Sound other;
             juce::StringArray missing;
-            return state::load (e, other, missing).wasOk() ? mix::hybrid (now, other, juce::uint64 (seed)) : Sound();
+            if (const auto r = state::load (e, other, missing); r.failed()) { word = r.getErrorMessage(); return Sound(); }
+            word = without (e.name, missing);
+            return mix::hybrid (now, other, juce::uint64 (seed));
         }, "Half of " + text (ui.patch().name) + ", half of " + it->name);
         return;
     }
@@ -259,7 +271,7 @@ void Browser::load (const juce::String& id)
             s->patch.name = e.name.toStdString(); // a renamed file has a new name
             self->ui.p.loadPreset (*s);
             self->restartPreview();
-            self->say (missing.isEmpty() ? juce::String() : "\"" + e.name + "\" plays without " + missing.joinIntoString (", ") + ": put it back in " + state::userFolder().getFullPathName());
+            self->say (without (e.name, missing));
         };
     }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
     const juce::ScopedValueSetter<bool> q (quiet, true);
@@ -267,28 +279,34 @@ void Browser::load (const juce::String& id)
 }
 void Browser::step (int by)
 {
-    if (! scanned) { rescan(); return; }
+    if (! scanned) { pending += by; if (scanning == 0) rescan(); return; }
     if (count() == 0) return;
     const int r = currentRow();
-    load (entry (r < 0 ? (by > 0 ? 0 : count() - 1) : (r + by + count()) % count()).id);
+    load (entry (r < 0 ? (by > 0 ? (by - 1) % count() : count() - 1 - (-by - 1) % count()) : ((r + by) % count() + count()) % count()).id);
 }
 void Browser::random()
 {
     std::vector<state::Entry> some;
     auto& dice = juce::Random::getSystemRandom();
     for (int i = 0; i < 4 && count() > 0; ++i) some.push_back (entry (dice.nextInt (count())));
-    make ([some, seed = dice.nextInt64()]
+    make ([some, seed = dice.nextInt64()] (juce::String& word)
     {
         std::vector<Sound> sounds;
-        for (auto& e : some) { Sound s; juce::StringArray missing; if (state::load (e, s, missing).wasOk()) sounds.push_back (std::move (s)); }
+        for (auto& e : some) 
+        {
+            Sound s;
+            juce::StringArray missing;
+            const auto r = state::load (e, s, missing);
+            if (r.wasOk()) sounds.push_back (std::move (s));
+            if (const auto w = r.failed() ? r.getErrorMessage() : without (e.name, missing); w.isNotEmpty()) word = w;
+        }
         return mix::random (sounds, juce::uint64 (seed));
     }, {});
 }
-void Browser::vary() { make ([now = ui.p.sound(), seed = juce::Random::getSystemRandom().nextInt64()] { return mix::vary (now, 0.4f, juce::uint64 (seed)); }, {}); }
+void Browser::vary() { make ([now = ui.p.sound(), seed = juce::Random::getSystemRandom().nextInt64()] (juce::String&) { return mix::vary (now, 0.4f, juce::uint64 (seed)); }, {}); }
 void Browser::hybrid()
 {
-    mixing = ! mixing;
-    buttons[2]->selected = mixing; buttons[2]->repaint();
+    arm (! mixing);
     say (mixing ? "Choose the preset to mix with the present sound" : "");
 }
 void Browser::revert() { if (before) { ++asked; ui.p.load (*before); restartPreview(); say ({}); } }
@@ -336,6 +354,7 @@ bool Browser::save (bool replace)
 {
     const auto n = juce::File::createLegalFileName (name.getText().trim()).trimCharactersAtEnd (". ");
     if (n.isEmpty()) { say ("The preset needs a name"); return true; }
+    if (kind.getText().trim() == state::moduleMark) { say ("\"Module\" is kept for the presets of a module: choose another category"); return true; }
     auto to = state::presetFolder();
     for (auto& part : juce::StringArray::fromTokens (folder.getText().replaceCharacter ('\\', '/'), "/", ""))
         if (const auto x = juce::File::createLegalFileName (part).trimCharactersAtStart (". ").trimCharactersAtEnd (". "); x.isNotEmpty()) to = to.getChildFile (x);
@@ -381,12 +400,14 @@ void Browser::importFiles (const juce::Array<juce::File>& files)
             Sound s;
             juce::StringArray missing;
             if (const auto r = state::loadPreset (f, s, missing); r.failed()) { errors.add (r.getErrorMessage()); continue; }
+            if (s.patch.about.category == state::moduleMark) { errors.add (state::isModule (f.getFileNameWithoutExtension()).getErrorMessage()); continue; }
             const auto to = state::presetFolder().getChildFile ("Imported").getChildFile (f.getFileName());
             if (to.exists()) { kept += ! to.hasIdenticalContentTo (f); continue; }
             if (to.getParentDirectory().createDirectory().wasOk() && f.copyFileTo (to)) ++added; else errors.add (to.getFullPathName() + " could not be written.");
         }
         auto m = errors.joinIntoString (" ");
         if (m.isEmpty()) m = juce::String (added) + (added == 1 ? " file imported" : " files imported") + (kept > 0 ? ", " + juce::String (kept) + " left out: others of the same name are there" : juce::String());
+        else if (added > 0) m = juce::String (added) + (added == 1 ? " file imported. " : " files imported. ") + m;
         return [m, self] { if (self) { --self->working; self->say (m); self->rescan(); } };
     }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
 }

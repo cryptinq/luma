@@ -344,7 +344,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             if (o < 0 || o >= P::numOscs) continue;
             const auto ours = v["factory"].toString(), file = v["file"].toString();
             auto t = ours.isNotEmpty() ? factory::table (ours.toStdString()) : loadTable (fileAt (file)).table;
-            if (t) p.tables[size_t (o)] = std::move (t); else missing.add ("the wavetable " + (ours.isNotEmpty() ? ours : file));
+            if (t) p.tables[size_t (o)] = std::move (t); else missing.add ("the wavetable " + (ours.isNotEmpty() ? ours + notInThisVersion : file));
         }
     p.velocity = toShape (root["velocityCurve"], Route::straight());
     p.note = toShape (root["noteCurve"], Route::straight());
