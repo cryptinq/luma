@@ -21,10 +21,12 @@ juce::File tableFolder();
 // The images as they are when the file says their size ("clm " block) or is made of images of 2048
 // samples; otherwise by its average pitch. A picture gives one image for each of its lines.
 LoadedTable loadTable (const juce::File&);
-bool isPlainTable (const juce::File&);       // it can be read without any analysis
-LoadedTable importTable (const juce::File&, table::Import, double size = kFrameSize);
+int plainImages (const juce::File&);         // how many images, when it can be read without any analysis; otherwise 0. Quick: nothing is decoded
+// size: for Fixed, in samples or as a note, which is then that of this file.
+LoadedTable importTable (const juce::File&, table::Import, const juce::String& size = {});
 LoadedTable importCycles (const juce::Array<juce::File>&); // each file is one image
 bool saveTable (const juce::File&, const table::Frames&);
+juce::File withWav (const juce::File&);      // "Pad 1.5" becomes "Pad 1.5.wav"
 
 // The sound itself becomes a table: one oscillator with its warps, along its position, or everything
 // (-1), turn after turn of a held low note.

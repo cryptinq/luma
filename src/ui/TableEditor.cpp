@@ -51,7 +51,7 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
         for (int i = 0; i <= ed.gridY; ++i) g.drawHorizontalLine (int (a.getY() + a.getHeight() * float (i) / float (ed.gridY)), a.getX(), a.getRight());
         g.setColour (theme::dim.withAlpha (0.6f)); g.drawHorizontalLine (int (a.getCentreY()), a.getX(), a.getRight());
         if (! ed.shown) return;
-        const float* x = ed.drawing ? ed.work.data() : ed.shown->frame (ed.selected);
+        const float* x = ed.drawer ? ed.work.data() : ed.shown->frame (ed.selected);
         juce::Path p;
         bool first = true;
         const int points = std::max (2, int (a.getWidth()));
@@ -73,12 +73,12 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu() || ! ed.shown) return;
-        ed.begin();
+        if (! ed.begin (*this)) return;
         before = ed.work; from = lastX = sampleAt (e.position.x); fromY = lastY = levelAt (e.position.y, true);
         stroke (e);
     }
-    void mouseDrag (const juce::MouseEvent& e) override { if (ed.drawing) stroke (e); }
-    void mouseUp (const juce::MouseEvent&) override { if (ed.drawing) ed.end(); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (ed.drawer == this) stroke (e); }
+    void mouseUp (const juce::MouseEvent&) override { if (ed.drawer == this) ed.end(); }
     void stroke (const juce::MouseEvent& e)
     {
         const float x = sampleAt (e.position.x), y = levelAt (e.position.y, ed.tool == Free || e.mods.isAltDown());
@@ -123,7 +123,7 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
     static constexpr float range = 72;
     float toY (float amplitude) const { return juce::jlimit (0.0f, 1.0f, 1 + juce::Decibels::gainToDecibels (amplitude, -200.0f) / range); }
     int harmonicAt (float x) const { return juce::jlimit (1, count, 1 + int (x / float (getWidth()) * float (count))); }
-    void refresh() { if (ed.shown) s = table::analyse (ed.drawing ? ed.work.data() : ed.shown->frame (ed.selected)); repaint(); }
+    void refresh() { if (ed.shown) s = table::analyse (ed.drawer ? ed.work.data() : ed.shown->frame (ed.selected)); repaint(); }
     void paint (juce::Graphics& g) override
     {
         g.setColour (theme::well); g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
@@ -137,7 +137,7 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
             const float a = s.amplitude[size_t (i)], x = float (i - 1) * w, wide = std::max (0.7f, w - (w > 3 ? 1.0f : 0.0f));
             g.setColour ((i % 8 == 1 ? theme::wave : theme::wave.withMultipliedBrightness (0.75f)).withMultipliedAlpha (! phase || a > 1e-3f ? 1.0f : 0.35f));
             if (phase && a < 1e-5f) continue;
-            if (phase) { const float v = s.phase[size_t (i)] / juce::MathConstants<float>::pi * (mid - 2); g.fillRect (x, v > 0 ? mid - v : mid, wide, std::max (1.0f, std::fabs (v))); }
+            if (phase) { const float turn = s.phase[size_t (i)] / juce::MathConstants<float>::pi, v = (turn < -0.995f ? 1 : turn) /* half a turn either way is the same */ * (mid - 2); g.fillRect (x, v > 0 ? mid - v : mid, wide, std::max (1.0f, std::fabs (v))); }
             else { const float v = toY (a) * (h - 2); g.fillRect (x, h - v, wide, v); }
         }
         g.setColour (theme::dim); g.setFont (theme::value (10));
@@ -148,13 +148,14 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (! ed.shown) return;
-        last = harmonicAt (e.position.x);
-        if (e.mods.isPopupMenu()) { ed.showHarmonics (last, *this); return; }
-        ed.begin();
+        const int here = harmonicAt (e.position.x);
+        if (e.mods.isPopupMenu()) { ed.showHarmonics (here, *this); return; }
+        if (! ed.begin (*this)) return;
+        last = here;
         stroke (e);
     }
-    void mouseDrag (const juce::MouseEvent& e) override { if (ed.drawing) stroke (e); }
-    void mouseUp (const juce::MouseEvent&) override { if (ed.drawing) ed.end(); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (ed.drawer == this) stroke (e); }
+    void mouseUp (const juce::MouseEvent&) override { if (ed.drawer == this) ed.end(); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (w.deltaY != 0) { count = juce::jlimit (32, 1024, w.deltaY > 0 ? count / 2 : count * 2); ed.amplitudes->count = ed.phases->count = count; ed.amplitudes->repaint(); ed.phases->repaint(); } }
     void stroke (const juce::MouseEvent& e)
     {
@@ -167,7 +168,10 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
             else s.amplitude[size_t (i)] = e.mods.isCommandDown() || up < 0.01f ? 0 : juce::Decibels::decibelsToGain ((up - 1) * range);
         }
         last = here;
-        table::synthesise (s, ed.work.data()); // what is drawn stays as it is asked, even above full level: "Normalise" is one click away
+        table::synthesise (s, ed.work.data());
+        // It is heard as it is drawn, and a sweep across the top would add up to 60 dB.
+        float peak = 0; for (float v : ed.work) peak = std::max (peak, std::fabs (v));
+        if (peak > 2) for (float& v : ed.work) v *= 2 / peak;
         ed.canvas->repaint(); (phase ? ed.amplitudes : ed.phases)->repaint(); repaint();
         ed.publish (false);
     }
@@ -199,7 +203,7 @@ struct TableEditor::Strip final : juce::Component, juce::SettableTooltipClient
             const bool in = k >= range.first && k <= range.last;
             g.setColour (in ? theme::line : theme::well); g.fillRoundedRectangle (b, 3);
             if (k == ed.selected) { g.setColour (theme::action); g.drawRoundedRectangle (b.reduced (0.5f), 3, 1.5f); }
-            const float* x = ed.drawing && k == ed.selected ? ed.work.data() : ed.shown->frame (k);
+            const float* x = ed.drawer && k == ed.selected ? ed.work.data() : ed.shown->frame (k);
             juce::Path p;
             const float h = b.getHeight() - 14;
             for (int i = 0; i <= 44; ++i) { const juce::Point<float> q (b.getX() + 2 + float (i), 2 + h / 2 - juce::jlimit (-1.0f, 1.0f, x[std::min (N - 1, i * N / 44)]) * (h / 2 - 1)); i ? p.lineTo (q) : p.startNewSubPath (q); }
@@ -231,9 +235,8 @@ struct TableEditor::Strip final : juce::Component, juce::SettableTooltipClient
         {
             const auto r = ed.chosen();
             if (to >= r.first && to <= r.last + 1) { repaint(); return; }
-            ed.change ([&] (table::Frames& f) { table::move (f, r, to); });
             const int now = to > r.last ? to - (r.last - r.first + 1) : to;
-            ed.choose (now); ed.choose (now + r.last - r.first, true);
+            ed.changeThen ([&] (table::Frames& f) { table::move (f, r, to); }, now, now + r.last - r.first);
         }
         else if (held) ed.choose (imageAt (e.position.x));
         held = false;
@@ -288,13 +291,18 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
     formula.onEscapeKey = [this] { grabKeyboardFocus(); };
     formula.onTextChange = [this]
     {
-        if (const double s = typedSize(); s > 0) say ("Sounds will be cut every " + juce::String (s, s == std::floor (s) ? 0 : 1) + " samples (IMPORT, Constant size, typed)");
+        const auto t = formula.getText().trim();
+        const juce::String then = awaiting.isEmpty() ? "IMPORT, Constant size, typed" : "Enter: import " + awaiting[0].getFileName();
+        if (const double s = typedSize(); s > 0) say ((juce::CharacterFunctions::isLetter (t[0]) ? "Sounds will be cut in turns of the note " + t : "Sounds will be cut every " + juce::String (s, s == std::floor (s) ? 0 : 1) + " samples") + " (" + then + ")");
+        else if (! awaiting.isEmpty()) say ("The size of an image, in samples or as a note such as A1, then Enter");
         else say ({});
     };
 }
-TableEditor::~TableEditor() = default;
+TableEditor::~TableEditor() = default; // a gesture under way ends with its own object
 void TableEditor::open (int o)
 {
+    stop();
+    awaiting.clear();
     osc = o; selected = anchor = 0; shown = nullptr;
     if (const auto& t = ui.patch().tables[size_t (osc)]) selected = anchor = juce::roundToInt (ui.p.parameter (P::osc (osc, P::OscPosition)).getValue() * float (t->frames() - 1));
     say ({});
@@ -307,7 +315,8 @@ void TableEditor::tick()
     if (! isVisible()) return;
     if (waiting) publish (false);
     const auto t = ui.patch().tables[size_t (osc)];
-    if (t == shown || drawing) return;
+    if (drawer && t != drawnOn) { gesture.reset(); drawer = nullptr; waiting = false; } // it has come from elsewhere: what was drawn is not for this one
+    if (t == shown || drawer) return;
     shown = t;
     selected = std::min (selected, shown ? shown->frames() - 1 : 0); anchor = std::min (anchor, shown ? shown->frames() - 1 : 0);
     strip->setSize (std::max (1, strip->count() * Strip::step), stripView.getHeight() - 9);
@@ -317,17 +326,27 @@ void TableEditor::tick()
 void TableEditor::take (std::shared_ptr<const Wavetable> t)
 {
     if (! t) return;
+    stop();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = std::move (t); });
     tick();
 }
 void TableEditor::change (const std::function<void (table::Frames&)>& f)
 {
+    stop();
     const auto now = ui.patch().tables[size_t (osc)];
     if (! now) return;
     auto x = now->source();
     f (x);
     if (x.empty() || x == now->source()) return;
     take (Wavetable::create (edited (now->name()), x, now.get()));
+}
+void TableEditor::changeThen (const std::function<void (table::Frames&)>& f, int first, int last)
+{
+    stop();
+    const Gesture one (ui, {});
+    change (f);
+    choose (first);
+    if (last >= 0) choose (last, true);
 }
 void TableEditor::process (table::Process p, bool all)
 {
@@ -339,6 +358,7 @@ void TableEditor::harmonics (table::Harmonics h, int from)
 }
 void TableEditor::choose (int k, bool extend)
 {
+    stop();
     if (! shown) return;
     selected = juce::jlimit (0, shown->frames() - 1, k);
     if (! extend) anchor = selected;
@@ -353,19 +373,22 @@ void TableEditor::pasteImages()
 {
     if (clipboard().empty() || ! shown) return;
     const int at = chosen().last + 1, before = shown->frames();
-    change ([&] (table::Frames& f) { table::insert (f, at, clipboard()); });
-    if (shown->frames() == before) { say ("The table is full: 256 images at most"); return; }
-    choose (at); choose (at + shown->frames() - before - 1, true);
+    if (before == kMaxFrames) { say ("The table is full: 256 images at most"); return; }
+    changeThen ([&] (table::Frames& f) { table::insert (f, at, clipboard()); }, at, std::min (kMaxFrames, before + table::count (clipboard())) - before + at - 1);
 }
 
 // --- With the mouse
-void TableEditor::begin()
+bool TableEditor::begin (juce::Component& by)
 {
-    if (! shown) return;
+    if (drawer) return false;
+    tick();
+    if (! shown) return false;
     grabKeyboardFocus();
-    ui.p.beginEdit();
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> {});
     work.assign (shown->frame (selected), shown->frame (selected) + N);
-    drawing = true;
+    drawnOn = shown;
+    drawer = &by;
+    return true;
 }
 void TableEditor::drawn (int, int) { canvas->repaint(); amplitudes->refresh(); phases->refresh(); publish (false); }
 void TableEditor::publish (bool now)
@@ -373,20 +396,22 @@ void TableEditor::publish (bool now)
     // Heard while it is drawn, a few times a second: each change of table is a short silence.
     const auto time = juce::Time::getMillisecondCounter();
     waiting = ! now && time - published < 160;
-    if (waiting || ! drawing) return;
+    if (waiting || ! drawer) return;
     published = time;
     const auto old = ui.p.patch().tables[size_t (osc)];
+    if (old != drawnOn) return; // tick() ends the gesture
     auto x = old->source();
     std::copy (work.begin(), work.end(), table::frame (x, std::min (selected, table::count (x) - 1)));
     auto t = Wavetable::create (edited (old->name()), x, old.get());
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = t; });
+    drawnOn = t;
     strip->repaint (selected * Strip::step, 0, Strip::step, strip->getHeight());
 }
 void TableEditor::end()
 {
     publish (true);
-    ui.p.endEdit();
-    drawing = waiting = false;
+    gesture.reset();
+    drawer = nullptr; waiting = false;
     tick();
 }
 
@@ -401,12 +426,38 @@ void TableEditor::say (const juce::String& s, int at)
 bool TableEditor::applyFormula (const juce::String& text)
 {
     if (formula.getText() != text) formula.setText (text, false);
-    if (table::sizeFromText (text.toStdString()) > 0) return true; // the size of the next import: said below the field
+    if (table::sizeFromText (text.toStdString()) > 0) // the size of an import: said below the field
+    {
+        if (! awaiting.isEmpty()) import (std::exchange (awaiting, {}), table::Import::Fixed);
+        return true;
+    }
     const Formula f (text.toStdString());
     if (! f.ok()) { say (juce::String (f.error) + ", at character " + juce::String (f.at + 1), f.at); return false; }
     say ({});
     const auto seed = juce::uint64 (juce::Random::getSystemRandom().nextInt64());
-    change ([&] (table::Frames& x) { table::apply (x, f, selected, seed); });
+    stop();
+    const auto from = ui.patch().tables[size_t (osc)];
+    if (! from) return true;
+    const double work = double (f.length()) * N * (f.wholeTable() ? from->frames() == 1 ? kMaxFrames : from->frames() : 1);
+    if (work < 4e6) { changeThen ([&] (table::Frames& x) { table::apply (x, f, selected, seed); }, chosen().first, chosen().last); return true; }
+    // Longer than a frame or two: elsewhere, and only if nothing else has changed the table meanwhile.
+    say ("Computing...");
+    ui.inBackground ([from, f, seed, o = osc, at = selected, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    {
+        auto x = from->source();
+        table::apply (x, f, at, seed);
+        return [t = Wavetable::create (edited (from->name()), x, from.get()), from, o, id, self]
+        {
+            if (self == nullptr || id != self->loading) return;
+            self->stop();
+            if (self->osc != o || self->ui.patch().tables[size_t (o)] != from) { self->say ("The table has changed in the meantime: apply the formula again"); return; }
+            const Gesture one (self->ui, {});
+            const auto r = self->chosen();
+            self->take (t);
+            self->choose (r.first); self->choose (r.last, true);
+            self->say ({});
+        };
+    }, failed());
     return true;
 }
 void TableEditor::showFormulas()
@@ -431,11 +482,19 @@ void TableEditor::showFormulas()
         // Its text is also its name: nothing to type, and nothing to look up.
         const auto line = now.substring (0, 60) + "\t" + now;
         const auto old = formulaFile().loadFileAsString();
-        if (old.contains (line)) return;
+        if (juce::StringArray::fromLines (old).contains (line)) { say ("This formula is already kept"); return; }
         if (! formulaFile().getParentDirectory().createDirectory() || ! formulaFile().replaceWithText (old + line + "\n")) say ("The formulas could not be saved");
     });
     ui.showMenu (m, *buttons[9]);
 }
+
+void TableEditor::removeChosen()
+{
+    const auto r = chosen();
+    if (shown && shown->frames() > r.last - r.first + 1) changeThen ([r] (table::Frames& f) { table::remove (f, r); }, r.first);
+    else say ("A table keeps one image at least");
+}
+std::function<void()> TableEditor::failed() { return [self = juce::Component::SafePointer<TableEditor> (this)] { if (self) self->say ("There is not enough memory for this"); }; }
 
 // --- Menus
 void TableEditor::showImages()
@@ -443,21 +502,21 @@ void TableEditor::showImages()
     juce::PopupMenu m, thin;
     const int n = shown ? shown->frames() : 1;
     const auto r = chosen();
-    m.addItem ("Insert an empty image", n < kMaxFrames, false, [this] { change ([&] (table::Frames& f) { table::insert (f, selected + 1, table::Frames (size_t (N), 0.0f)); }); choose (selected + 1); });
-    m.addItem ("Insert a copy", n < kMaxFrames, false, [this] { change ([&] (table::Frames& f) { table::insert (f, selected + 1, table::Frames (table::frame (f, selected), table::frame (f, selected) + N)); }); choose (selected + 1); });
+    m.addItem ("Insert an empty image", n < kMaxFrames, false, [this] { const int at = selected + 1; changeThen ([at] (table::Frames& f) { table::insert (f, at, table::Frames (size_t (N), 0.0f)); }, at); });
+    m.addItem ("Insert a copy", n < kMaxFrames, false, [this] { const int at = selected; changeThen ([at] (table::Frames& f) { table::insert (f, at + 1, table::Frames (table::frame (f, at), table::frame (f, at) + N)); }, at + 1); });
     m.addSeparator();
     m.addItem ("Copy", [this] { copyImages(); });
     m.addItem ("Paste after", ! clipboard().empty() && n < kMaxFrames, false, [this] { pasteImages(); });
     m.addItem ("Paste over", ! clipboard().empty(), false, [this] { change ([&] (table::Frames& f) { const int a = chosen().first, k = std::min (table::count (clipboard()), table::count (f) - a); std::copy (clipboard().begin(), clipboard().begin() + k * N, table::frame (f, a)); }); });
     m.addSeparator();
-    m.addItem (r.first == r.last ? "Remove" : "Remove the " + juce::String (r.last - r.first + 1) + " selected", n > 1, false, [this] { change ([&] (table::Frames& f) { table::remove (f, chosen()); }); choose (chosen().first); });
-    m.addItem ("Remove from the first to this one", selected > 0, false, [this] { change ([&] (table::Frames& f) { table::remove (f, { 0, selected }); }); choose (0); });
-    m.addItem ("Remove from this one to the last", n > 1, false, [this] { change ([&] (table::Frames& f) { table::remove (f, { selected, table::count (f) - 1 }); }); choose (selected - 1); });
-    m.addItem ("Keep only the selected", n > 1, false, [this] { change ([&] (table::Frames& f) { table::keep (f, chosen()); }); choose (0); });
-    for (int k : { 128, 64, 32, 16, 8, 4, 2 }) if (k < n) thin.addItem (juce::String (k) + " images", [this, k] { change ([&] (table::Frames& f) { table::reduce (f, k); }); choose (0); });
+    m.addItem (r.first == r.last ? "Remove" : "Remove the " + juce::String (r.last - r.first + 1) + " selected", n > r.last - r.first + 1, false, [this] { removeChosen(); });
+    m.addItem ("Remove from the first to this one", selected > 0 && selected < n - 1, false, [this] { changeThen ([to = selected] (table::Frames& f) { table::remove (f, { 0, to }); }, 0); });
+    m.addItem ("Remove from this one to the last", selected > 0, false, [this] { const int at = selected; changeThen ([at] (table::Frames& f) { table::remove (f, { at, table::count (f) - 1 }); }, at - 1); });
+    m.addItem ("Keep only the selected", n > 1, false, [this] { changeThen ([r = chosen()] (table::Frames& f) { table::keep (f, r); }, 0); });
+    for (int k : { 128, 64, 32, 16, 8, 4, 2 }) if (k < n) thin.addItem (juce::String (k) + " images", [this, k] { changeThen ([k] (table::Frames& f) { table::reduce (f, k); }, 0); });
     m.addSubMenu ("Reduce to", thin, thin.getNumItems() > 0);
     m.addSeparator();
-    m.addItem ("Start again from a saw", [this] { change ([] (table::Frames& f) { f.assign (size_t (N), 0.0f); table::change (f.data(), table::Harmonics::Saw, 1); }); choose (0); });
+    m.addItem ("Start again from a saw", [this] { changeThen ([] (table::Frames& f) { f.assign (size_t (N), 0.0f); table::change (f.data(), table::Harmonics::Saw, 1); }, 0); });
     ui.showMenu (m, *buttons[2]);
 }
 void TableEditor::showProcesses (bool all)
@@ -495,7 +554,7 @@ void TableEditor::showMorph()
     static const char* const names[] = { "Crossfade", "Spectral", "Spectral, fundamental at zero phase", "Spectral, all phases at zero" };
     const bool can = shown && shown->frames() > 1 && shown->frames() < kMaxFrames;
     if (! can) m.addSectionHeader ("Needs 2 to 255 images");
-    for (int i = 0; i < int (table::Morph::Count); ++i) m.addItem (names[i], can, false, [this, i] { const int n = shown->frames(), at = selected; change ([&] (table::Frames& f) { table::morph (f, table::Morph (i)); }); choose (at * 255 / std::max (1, n - 1)); });
+    for (int i = 0; i < int (table::Morph::Count); ++i) m.addItem (names[i], can, false, [this, i] { const int n = shown->frames(), at = selected; changeThen ([i] (table::Frames& f) { table::morph (f, table::Morph (i)); }, at * 255 / std::max (1, n - 1)); });
     ui.showMenu (m, *buttons[5]);
 }
 void TableEditor::showSort()
@@ -525,15 +584,15 @@ void TableEditor::showHarmonics (int h, juce::Component& at)
 void TableEditor::showImport()
 {
     juce::PopupMenu m;
-    const auto ask = [this] (std::function<void (const juce::Array<juce::File>&)> then)
+    const auto ask = [this] (bool several, std::function<void (const juce::Array<juce::File>&)> then)
     {
         chooser = std::make_unique<juce::FileChooser> ("Import", state::tableFolder(), state::tableFiles);
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [then] (const juce::FileChooser& c) { if (! c.getResults().isEmpty()) then (c.getResults()); });
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | (several ? juce::FileBrowserComponent::canSelectMultipleItems : 0), [then] (const juce::FileChooser& c) { if (! c.getResults().isEmpty()) then (c.getResults()); });
     };
-    m.addItem ("Wavetable or picture...", [this, ask] { ask ([this] (auto& f) { import (f, table::Import::Count); }); });
+    m.addItem ("Wavetable, picture, or several files of one turn each...", [this, ask] { ask (true, [this] (auto& f) { askImport (f); }); });
     m.addSectionHeader ("A sound, cut into turns");
     for (int i = 0; i < int (table::Import::Count); ++i)
-        m.addItem (juce::String (table::name (table::Import (i))) + "...", table::Import (i) != table::Import::Fixed || typedSize() > 0, false, [this, i, ask] { ask ([this, i] (auto& f) { import (f, table::Import (i)); }); });
+        m.addItem (juce::String (table::name (table::Import (i))) + "...", [this, i, ask] { ask (false, [this, i] (auto& f) { importAs (f, table::Import (i)); }); });
     ui.showMenu (m, *buttons[0]);
 }
 bool TableEditor::isInterestedInFileDrag (const juce::StringArray& f) { return ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
@@ -541,43 +600,66 @@ void TableEditor::filesDropped (const juce::StringArray& names, int x, int y)
 {
     juce::Array<juce::File> files;
     for (auto& n : names) files.add (juce::File (n));
-    // One file on an image replaces that one only.
-    if (files.size() == 1 && ! files[0].hasFileExtension ("png") && stripView.getBounds().contains (x, y))
+    // A single turn on an image replaces that one only; a whole table replaces the table.
+    if (files.size() == 1 && ! files[0].hasFileExtension ("png") && stripView.getBounds().contains (x, y) && state::plainImages (files[0]) < 2)
+        replaceImage (files[0], strip->imageAt (float (x - stripView.getX() + stripView.getViewPositionX())));
+    else askImport (files);
+}
+void TableEditor::replaceImage (const juce::File& file, int k)
+{
+    say ("Loading...");
+    ui.inBackground ([file, k, o = osc, from = ui.patch().tables[size_t (osc)], id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
-        const auto r = state::importCycles (files);
-        if (! r.table) { say (r.error); return; }
-        const int k = strip->imageAt (float (x - stripView.getX() + stripView.getViewPositionX()));
-        change ([&] (table::Frames& f) { std::copy (r.table->frame (0), r.table->frame (0) + N, table::frame (f, k)); });
-        choose (k);
-        return;
-    }
-    askImport (files);
+        auto r = state::importCycles ({ file });
+        return [r, k, o, from, id, self]
+        {
+            if (self == nullptr || id != self->loading) return;
+            if (! r.table) { self->say (r.error); return; }
+            self->stop();
+            if (self->osc != o || self->ui.patch().tables[size_t (o)] != from) { self->say ("The table has changed in the meantime: drop the file again"); return; }
+            self->changeThen ([&] (table::Frames& f) { std::copy (r.table->frame (0), r.table->frame (0) + N, table::frame (f, k)); }, k);
+            self->say ({});
+        };
+    }, failed());
+}
+void TableEditor::importAs (const juce::Array<juce::File>& files, table::Import how)
+{
+    if (how == table::Import::Fixed && typedSize() <= 0) importTyped (files); else import (files, how);
+}
+void TableEditor::importTyped (const juce::Array<juce::File>& files)
+{
+    awaiting = files;
+    formula.setText ({}, true);
+    formula.onTextChange();
+    if (formula.isShowing()) formula.grabKeyboardFocus();
 }
 void TableEditor::askImport (const juce::Array<juce::File>& files)
 {
-    if (files.size() > 1 || files[0].hasFileExtension ("png")) { import (files, table::Import::Count); return; }
+    if (files.size() > 1 || state::plainImages (files[0]) > 0) { import (files, table::Import::Count); return; }
     juce::PopupMenu m;
-    if (state::isPlainTable (files[0])) { import (files, table::Import::Count); return; }
     m.addSectionHeader ("Import " + files[0].getFileName());
-    for (int i = 0; i < int (table::Import::Count); ++i) m.addItem (table::name (table::Import (i)), table::Import (i) != table::Import::Fixed || typedSize() > 0, false, [this, i, files] { import (files, table::Import (i)); });
+    for (int i = 0; i < int (table::Import::Count); ++i) m.addItem (table::name (table::Import (i)), [this, i, files] { importAs (files, table::Import (i)); });
     ui.showMenu (m, *buttons[0]);
 }
 void TableEditor::import (const juce::Array<juce::File>& files, table::Import how)
 {
+    awaiting.clear();
     say ("Loading...");
-    ui.inBackground ([files, how, size = typedSize(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    ui.inBackground ([files, how, size = typedSize() > 0 ? formula.getText() : juce::String(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how, size);
         return [r, o, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             if (! r.table) { self->say (r.error); return; }
+            self->stop();
+            const Gesture one (self->ui, {});
             self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = r.table; });
             self->tick();
             if (o == self->osc) self->choose (0);
             self->say (r.period > 0 && r.period != N ? "Cut every " + juce::String (r.period, 1) + " samples, " + juce::String (r.table->frames()) + " images" : juce::String());
         };
-    });
+    }, failed());
 }
 void TableEditor::showExport()
 {
@@ -592,7 +674,9 @@ void TableEditor::showExport()
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this, f, all] (const juce::FileChooser& c)
         {
             if (c.getResult() == juce::File()) return;
-            const auto to = c.getResult().withFileExtension ("wav");
+            const auto to = state::withWav (c.getResult());
+            // The dialog has asked about the name that was typed, not about this one.
+            if (to != c.getResult() && to.exists()) { say (to.getFileName() + " already exists: choose it in the list to replace it"); return; }
             if (! state::saveTable (to, *f)) { say ("This file could not be written: " + to.getFullPathName()); return; }
             // The table is now that file, unless it has changed in the meantime.
             const auto now = ui.patch().tables[size_t (osc)];
@@ -613,13 +697,15 @@ void TableEditor::capture (bool whole)
         return [t, o, whole, id, self]
         {
             if (self == nullptr || id != self->loading) return;
-            self->ui.p.beginEdit();
+            self->stop();
+            const Gesture one (self->ui, {});
             self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = t; });
             if (! whole) for (int w = 0; w < 2; ++w) self->ui.p.setParam (P::osc (o, P::warp (w, P::WarpKind)), 0); // they are in the table now
-            self->ui.p.endEdit();
-            self->tick(); self->choose (0); self->say ({});
+            self->tick();
+            if (o == self->osc) self->choose (0);
+            self->say ({});
         };
-    });
+    }, failed());
 }
 
 bool TableEditor::keyPressed (const juce::KeyPress& k)
@@ -628,7 +714,7 @@ bool TableEditor::keyPressed (const juce::KeyPress& k)
     if (k == juce::KeyPress::escapeKey) return close(), true;
     if (k.isKeyCode (juce::KeyPress::leftKey)) return choose (selected - 1, k.getModifiers().isShiftDown()), true;
     if (k.isKeyCode (juce::KeyPress::rightKey)) return choose (selected + 1, k.getModifiers().isShiftDown()), true;
-    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) return change ([&] (table::Frames& f) { table::remove (f, chosen()); }), choose (chosen().first), true;
+    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) return removeChosen(), true;
     if (k == juce::KeyPress ('c', cmd, 0)) return copyImages(), true;
     if (k == juce::KeyPress ('v', cmd, 0)) return pasteImages(), true;
     if (k == juce::KeyPress ('a', cmd, 0)) return anchor = 0, choose (strip->count() - 1, true), true;

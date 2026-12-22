@@ -1,4 +1,5 @@
 #include "state/TableFile.h"
+#include "core/Stop.h"
 #include "plugin/Processor.h"
 #include "state/State.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -13,18 +14,38 @@ juce::File tableFolder() { return userFolder().getChildFile ("Wavetables"); }
 
 namespace
 {
-struct Audio { std::vector<float> x; double rate = 44100; int size = 0; juce::String error; }; // size: of the "clm " block
+struct Audio { std::vector<float> x; double rate = 44100; int size = 0, length = 0; juce::String error; }; // size: of the "clm " block
 
-Audio readAudio (const juce::File& f)
+// Of the "clm " block: near the start, or after the samples. Chunks are followed without reading them.
+int sizeInWav (juce::InputStream& in)
+{
+    std::vector<unsigned char> head (12);
+    if (in.read (head.data(), 12) != 12) return 0;
+    while (! in.isExhausted())
+    {
+        unsigned char h[8];
+        if (in.read (h, 8) != 8) return 0;
+        const auto n = juce::int64 (juce::ByteOrder::littleEndianInt (h + 4));
+        if (std::memcmp (h, "clm ", 4) == 0)
+        {
+            head.insert (head.end(), h, h + 8);
+            head.resize (20 + size_t (std::min<juce::int64> (n, 256)));
+            head.resize (20 + size_t (std::max (0, in.read (head.data() + 20, int (head.size() - 20)))));
+            return table::frameSizeIn (head.data(), head.size());
+        }
+        if (! in.setPosition (in.getPosition() + n + n % 2)) return 0;
+    }
+    return 0;
+}
+Audio readAudio (const juce::File& f, bool decode = true)
 {
     Audio a;
     auto in = f.createInputStream();
     if (! in) { a.error = "This file cannot be opened."; return a; }
     if (f.hasFileExtension ("wav"))
     {
-        // The block is near the start, or after the samples: chunks are followed without reading them.
-        juce::MemoryBlock head;
-        if (f.getSize() < 64 * 1024 * 1024 && f.loadFileAsData (head)) a.size = table::frameSizeIn (static_cast<const unsigned char*> (head.getData()), head.getSize());
+        a.size = sizeInWav (*in);
+        in->setPosition (0);
     }
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
@@ -32,11 +53,16 @@ Audio readAudio (const juce::File& f)
     if (! r || r->lengthInSamples <= 0 || ! (r->sampleRate >= 100 && r->sampleRate <= 1e6) || r->numChannels == 0) { a.error = "This file cannot be read as audio."; return a; }
     const auto longest = juce::int64 (r->sampleRate * 120);
     if (r->lengthInSamples > longest) { a.error = "This file is too long (2 minutes at most)."; return a; }
-    const int n = int (r->lengthInSamples);
+    const int n = a.length = int (r->lengthInSamples);
+    a.rate = r->sampleRate;
+    if (! decode) return a;
     juce::AudioBuffer<float> b (1, n);
     if (! r->read (&b, 0, n, 0, true, false)) { a.error = "This file is damaged."; return a; } // the left side
     a.x.assign (b.getReadPointer (0), b.getReadPointer (0) + n);
-    a.rate = r->sampleRate;
+    // Some programs write numbers up to 32768: a table is not 90 dB louder for that.
+    float peak = 0;
+    for (auto& v : a.x) { if (! std::isfinite (v)) v = 0; peak = std::max (peak, std::fabs (v)); }
+    if (peak > kLoudest) for (auto& v : a.x) v /= peak;
     return a;
 }
 LoadedTable made (const juce::File& f, const table::Imported& i)
@@ -46,6 +72,11 @@ LoadedTable made (const juce::File& f, const table::Imported& i)
 }
 LoadedTable readPicture (const juce::File& f)
 {
+    // A small file can announce a huge picture: its size is read first.
+    juce::FileInputStream head (f);
+    unsigned char start[24];
+    if (! head.openedOk() || head.read (start, 24) != 24 || std::memcmp (start, "\x89PNG", 4) != 0) return { {}, "This picture cannot be read.", 0 };
+    if (juce::int64 (juce::ByteOrder::bigEndianInt (start + 16)) * juce::int64 (juce::ByteOrder::bigEndianInt (start + 20)) > 50000000) return { {}, "This picture is too large (50 million pixels at most).", 0 };
     const auto p = juce::ImageFileFormat::loadFrom (f);
     if (! p.isValid()) return { {}, "This picture cannot be read.", 0 };
     // Large ones are read at the places that count.
@@ -60,10 +91,17 @@ LoadedTable readPicture (const juce::File& f)
         }
     return { Wavetable::create (f.getFileNameWithoutExtension().toStdString(), table::fromPicture (light, w, h)), {}, 0 };
 }
-int plainSize (const Audio& a) { return a.size > 0 ? a.size : a.x.size() % kFrameSize == 0 && a.x.size() <= size_t (kFrameSize) * kMaxFrames ? kFrameSize : 0; }
+int plainSize (const Audio& a) { return a.size > 0 ? a.size : a.length % kFrameSize == 0 && a.length <= kFrameSize * kMaxFrames ? kFrameSize : 0; }
 }
 
-bool isPlainTable (const juce::File& f) { if (f.hasFileExtension ("png")) return true; const auto a = readAudio (f); return a.error.isEmpty() && plainSize (a) > 0; }
+int plainImages (const juce::File& f)
+{
+    if (f.hasFileExtension ("png")) return kMaxFrames;
+    const auto a = readAudio (f, false);
+    const int size = a.error.isEmpty() ? plainSize (a) : 0;
+    return size > 0 ? std::max (1, a.length / size) : 0;
+}
+juce::File withWav (const juce::File& f) { return f.hasFileExtension ("wav") ? f : f.getSiblingFile (f.getFileName() + ".wav"); }
 LoadedTable loadTable (const juce::File& f)
 {
     if (f.hasFileExtension ("png")) return readPicture (f);
@@ -72,17 +110,24 @@ LoadedTable loadTable (const juce::File& f)
     if (const int size = plainSize (a)) return made (f, table::fromAudio (a.x, a.rate, table::Import::Fixed, size));
     return made (f, table::fromAudio (a.x, a.rate, table::Import::Average));
 }
-LoadedTable importTable (const juce::File& f, table::Import how, double size)
+LoadedTable importTable (const juce::File& f, table::Import how, const juce::String& size)
 {
     if (f.hasFileExtension ("png")) return readPicture (f);
     const auto a = readAudio (f);
     if (a.error.isNotEmpty()) return { {}, a.error, 0 };
-    return made (f, table::fromAudio (a.x, a.rate, how, size));
+    return made (f, table::fromAudio (a.x, a.rate, how, size.isEmpty() ? double (kFrameSize) : table::sizeFromText (size.toStdString(), a.rate)));
 }
 LoadedTable importCycles (const juce::Array<juce::File>& files)
 {
     std::vector<std::vector<float>> all;
-    for (auto& f : files) if (auto a = readAudio (f); a.error.isEmpty()) all.push_back (std::move (a.x));
+    for (auto& f : files)
+    {
+        if (f.hasFileExtension ("png")) return { {}, "Pictures are imported one at a time.", 0 };
+        auto a = readAudio (f);
+        if (a.error.isNotEmpty()) return { {}, f.getFileName() + ": " + a.error, 0 };
+        all.push_back (std::move (a.x));
+        if (stopAsked()) return { {}, "Stopped.", 0 };
+    }
     return made (files.isEmpty() ? juce::File() : files[0], table::fromCycles (all));
 }
 bool saveTable (const juce::File& f, const table::Frames& frames)
@@ -97,7 +142,8 @@ std::shared_ptr<const Wavetable> capture (const Sound& sound, int osc)
     // At this rate a turn of note 24 is 2048 samples long.
     constexpr int note = 24, block = 512;
     const double rate = kFrameSize * 440 * std::exp2 ((note - 69) / 12.0);
-    Engine e;
+    const auto engine = std::make_unique<Engine>(); // too large for the stack of a thread
+    auto& e = *engine;
     Patch patch = sound.patch;
     auto values = sound.values;
     const auto& all = registry();
@@ -114,6 +160,7 @@ std::shared_ptr<const Wavetable> capture (const Sound& sound, int osc)
         for (int p : { P::OscOctave, P::OscSemi, P::OscFine, P::OscCoarse, P::OscTuning, P::OscPhase, P::OscPhaseMemory, P::OscUnison, P::OscPosSpread, P::OscPan, P::OscKeyTrack }) usual (P::osc (osc, p));
         for (int p : { P::noise (P::NoiseLevel), P::sub (P::SubLevel) }) put (p, 0);
         for (int f = 0; f < 2; ++f) put (P::filter (f, P::FltOn), 0);
+        for (int k = P::VarySteps; k < P::fxBase; ++k) usual (k); // a voice of its own would be out of tune
         put (P::osc (osc, P::OscOn), 1); put (P::osc (osc, P::OscLevel), 0.7f); put (P::osc (osc, P::OscPhaseRandom), 0);
         for (int p : { int (P::MasterVolume), int (P::Amp) }) usual (p);
     }
@@ -132,14 +179,15 @@ std::shared_ptr<const Wavetable> capture (const Sound& sound, int osc)
     const auto keep = [&] { for (int i = 0; i < kFrameSize; ++i) line.push_back (0.5f * (l[size_t (i)] + r[size_t (i)])); };
     if (osc < 0)
     {
-        for (int k = 0; k < kMaxFrames; ++k) { turn (k == 0); keep(); }
+        for (int k = 0; k < kMaxFrames && ! stopAsked(); ++k) { turn (k == 0); keep(); }
+        line.resize (size_t (kMaxFrames) * kFrameSize);
         out.assign (line.begin(), line.begin() + kMaxFrames * kFrameSize);
     }
     else
     {
         const auto& t = sound.patch.tables[size_t (osc)];
         const int n = t ? t->frames() : 1, at = P::osc (osc, P::OscPosition);
-        for (int k = 0; k < n; ++k)
+        for (int k = 0; k < n && ! stopAsked(); ++k)
         {
             // Two turns for the position to settle, then the one that is kept.
             e.setParam (at, n > 1 ? float (k) / float (n - 1) : 0);

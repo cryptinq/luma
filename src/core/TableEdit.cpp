@@ -1,4 +1,5 @@
 #include "core/TableEdit.h"
+#include "core/Stop.h"
 #include "core/Fft.h"
 #include "core/Math.h"
 #include <numeric>
@@ -355,7 +356,7 @@ void apply (Frames& f, const Formula& formula, int selected, uint64_t seed)
     for (auto& v : noise) v = r.bi();
     const Frames chosen (frame (f, selected), frame (f, selected) + N);
     const auto chosenBins = bins ? analyse (chosen.data()) : Spectrum {};
-    for (int k = all ? 0 : selected; k <= (all ? n - 1 : selected); ++k)
+    for (int k = all ? 0 : selected; k <= (all ? n - 1 : selected) && ! stopAsked(); ++k)
     {
         float* x = frame (f, k);
         Formula::Values v {};

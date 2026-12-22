@@ -60,6 +60,7 @@ Content::Content (Processor& p) : ui (p, *this)
         addAndMakeVisible (c);
     ui.showInMatrix = [this] (int line) { showPage ("MATRIX"); static_cast<MatrixPage*> (pages[2])->show (line); };
     ui.editTable = [this] (int osc) { editTable (osc); };
+    ui.importTyped = [this] (int osc, const juce::Array<juce::File>& f) { editTable (osc); tableEditor->importTyped (f); };
     tableEditor = std::make_unique<TableEditor> (ui, [this] { editTable (-1); });
     addChildComponent (*tableEditor);
     showPage ("OSC");

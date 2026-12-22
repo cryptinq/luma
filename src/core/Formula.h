@@ -17,6 +17,7 @@ public:
     explicit Formula (const std::string& text);
     bool ok() const { return error.empty(); }
     double eval (const Values&) const noexcept;  // never a NaN nor an infinity
+    size_t length() const { return ops.size(); }  // its cost, for one value
     bool uses (Variable v) const { return used & (1u << v); }
     bool wholeTable() const { return uses (Y) || uses (Z) || assigned; } // one result for each image
 

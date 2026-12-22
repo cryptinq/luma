@@ -191,7 +191,7 @@ static juce::Array<juce::File> tablesOnDisk()
 void OscPanel::showTables()
 {
     juce::PopupMenu m;
-    m.addItem ("Basic Shapes", true, tableName == "Basic Shapes", [this] { ++loading; ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = Wavetable::basicShapes(); }); });
+    m.addItem ("Basic Shapes", true, tableName == "Basic Shapes", [this] { useBasicShapes(); });
     // The folders of the disk are those of the menu.
     const std::function<void (const juce::File&, juce::PopupMenu&)> add = [&] (const juce::File& folder, juce::PopupMenu& to)
     {
@@ -206,24 +206,33 @@ void OscPanel::showTables()
     m.addItem ("Load a file...", [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("Load a wavetable", state::tableFolder(), state::tableFiles);
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) loadTable ({ c.getResult() }); });
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) offer ({ c.getResult() }); });
     });
     m.addItem ("Open the folder", [] { state::tableFolder().createDirectory(); state::tableFolder().revealToUser(); });
     m.addItem ("Edit...", [this] { if (ui.editTable) ui.editTable (osc); });
     ui.showMenu (m, table);
 }
+void OscPanel::useBasicShapes()
+{
+    ++loading;
+    asked = juce::File(); askedIn = Wavetable::basicShapes();
+    ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
+}
 void OscPanel::stepTable (int by)
 {
     const auto files = tablesOnDisk();
     int at = 0; // 0: the basic shapes, then the files
-    for (int i = 0; i < files.size(); ++i) if (files[i].getFileNameWithoutExtension() == tableName) at = i + 1;
+    // From the last one asked for, even when it is still on its way or cannot be read; by its name when
+    // the table has come from elsewhere since.
+    if (askedIn && askedIn == ui.p.patch().tables[size_t (osc)]) at = files.indexOf (asked) + 1;
+    else { const auto now = tableName.replace (" (edited)", ""); for (int i = files.size(); i-- > 0;) if (files[i].getFileNameWithoutExtension() == now) at = i + 1; }
     at = (at + by + files.size() + 1) % (files.size() + 1);
-    if (at > 0) loadTable ({ files[at - 1] });
-    else { ++loading; ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = Wavetable::basicShapes(); }); }
+    if (at > 0) loadTable ({ files[at - 1] }); else useBasicShapes();
 }
 void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import how)
 {
     table.setButtonText ("Loading...");
+    asked = files[0]; askedIn = ui.p.patch().tables[size_t (osc)];
     ui.inBackground ([files, how, id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how);
@@ -231,23 +240,28 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
         {
             if (self == nullptr || id != self->loading) return;
             self->tableName = {}; // shows the name again, whatever happened
-            if (r.table) { self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
+            if (r.table) { self->askedIn = r.table; self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
             self->tick();
             juce::PopupMenu m; m.addSectionHeader (r.error);
             self->ui.showMenu (m, self->table);
         };
-    });
+    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) self->tableName = {}; });
 }
 bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
 void OscPanel::filesDropped (const juce::StringArray& names, int, int)
 {
     juce::Array<juce::File> files;
     for (auto& n : names) files.add (juce::File (n));
-    if (files.size() > 1 || state::isPlainTable (files[0])) { loadTable (files); return; }
+    offer (files);
+}
+void OscPanel::offer (const juce::Array<juce::File>& files)
+{
+    if (files.size() > 1 || state::plainImages (files[0]) > 0) { loadTable (files); return; }
     juce::PopupMenu m;
     m.addSectionHeader ("Import " + files[0].getFileName());
-    for (int i = 0; i < int (table::Import::Count); ++i) if (table::Import (i) != table::Import::Fixed) m.addItem (table::name (table::Import (i)), [this, i, files] { loadTable (files, table::Import (i)); });
-    m.addItem ("Constant size, typed (in the editor)", [this] { if (ui.editTable) ui.editTable (osc); });
+    for (int i = 0; i < int (table::Import::Count); ++i)
+        if (table::Import (i) == table::Import::Fixed) m.addItem (juce::String (table::name (table::Import (i))) + "...", [this, files] { if (ui.importTyped) ui.importTyped (osc, files); });
+        else m.addItem (table::name (table::Import (i)), [this, i, files] { loadTable (files, table::Import (i)); });
     ui.showMenu (m, table);
 }
 void OscPanel::paint (juce::Graphics& g)

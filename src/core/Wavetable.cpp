@@ -1,4 +1,5 @@
 #include "core/Wavetable.h"
+#include "core/Stop.h"
 #include "core/Fft.h"
 #include "core/Math.h"
 #include <cstring>
@@ -52,7 +53,7 @@ std::shared_ptr<const Wavetable> Wavetable::create (std::string name, const std:
         for (size_t i = 0; i < one.size(); ++i)
         {
             const size_t at = size_t (k) * kFrameSize + i;
-            one[i] = at < samples.size() && std::isfinite (samples[at]) ? samples[at] : 0.0f;
+            one[i] = at < samples.size() && std::isfinite (samples[at]) ? clamp (samples[at], -kLoudest, kLoudest) : 0.0f; // so that nothing overflows further on
         }
         const auto key = mark (one.data());
         if (const auto it = known.find (key); it != known.end() && std::memcmp (it->second.raw->data(), one.data(), one.size() * sizeof (float)) == 0) { t->images.push_back (it->second); continue; }

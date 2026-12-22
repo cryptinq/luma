@@ -1,4 +1,5 @@
 #include "core/Sample.h"
+#include "core/Stop.h"
 #include "core/Fft.h"
 #include <array>
 #include <functional>
@@ -13,7 +14,7 @@ std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std
     s->round = circular;
     if (right.size() != left.size()) right = left;
     if (left.empty()) { left.assign (1, 0.0f); right = left; }
-    for (auto* c : { &left, &right }) for (auto& x : *c) if (! std::isfinite (x)) x = 0;
+    for (auto* c : { &left, &right }) for (auto& x : *c) x = std::isfinite (x) ? clamp (x, -kLoudest, kLoudest) : 0.0f;
 
     // Half-band low-pass for each halving: flat to 0.21 of the rate, -90 dB from 0.29.
     constexpr int half = 31;

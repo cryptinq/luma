@@ -1,4 +1,5 @@
 #include "core/TableImport.h"
+#include "core/Stop.h"
 #include "core/Fft.h"
 #include "core/Math.h"
 #include <cstring>
@@ -105,7 +106,7 @@ double averagePeriod (const std::vector<float>& x, double rate)
 {
     std::vector<double> all;
     const int n = int (x.size()), w = windowFor (rate, x.size());
-    for (int i = 0; i < 48; ++i) if (const double p = period (x, int (std::int64_t (n - w) * i / 47), w, rate); p > 0) all.push_back (p);
+    for (int i = 0; i < 48 && ! stopAsked(); ++i) if (const double p = period (x, int (std::int64_t (n - w) * i / 47), w, rate); p > 0) all.push_back (p);
     if (all.empty()) return 0;
     std::sort (all.begin(), all.end());
     const double middle = all[all.size() / 2];
@@ -126,7 +127,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
         // Short looks at the sound: band k becomes harmonic k.
         const int m = 256 << (int (how) - int (Import::Fft256)), count = clamp (int (std::ceil (n / (m / 2))), 1, kMaxFrames);
         const Fft small { size_t (m) }, whole { size_t (N) };
-        for (int k = 0; k < count; ++k)
+        for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double start = count > 1 ? (n - m) * k / (count - 1) : (n - m) / 2;
             std::vector<Fft::C> s (size_t (m), 0), t (size_t (N), 0);
@@ -163,7 +164,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
         const int count = clamp (int (n / r.period), 1, kMaxFrames);
         r.frames.assign (size_t (count) * N, 0.0f);
         double local = r.period;
-        for (int k = 0; k < count; ++k)
+        for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double centre = count > 1 ? n * k / (count - 1) : n / 2;
             if (const double p = periodAt (x, int (centre), rate); p > 0 && std::fabs (p / r.period - 1) < 0.4) local = p;
@@ -190,7 +191,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     // Turn after turn, each as long as the pitch says there.
     const int hop = std::max ({ 64, int (rate * 0.01), int (n / 500) }), looks = int (n) / hop + 2;
     std::vector<double> map (size_t (looks), 0.0);
-    for (int i = 0; i < looks; ++i) map[size_t (i)] = periodAt (x, std::min (int (n) - 1, i * hop), rate);
+    for (int i = 0; i < looks && ! stopAsked(); ++i) map[size_t (i)] = periodAt (x, std::min (int (n) - 1, i * hop), rate);
     double last = r.period;
     for (auto& p : map) { if (p <= 0 || p > r.period * 3 || p < r.period / 3) p = last; last = p; }
     std::vector<std::pair<double, double>> cuts;

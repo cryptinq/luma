@@ -109,4 +109,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **WAV sans bloc `clm `** : lu tel quel si sa longueur est un multiple de 2048 échantillons et tient en 256 images. Sinon, l'import propose ses modes.
 - **Capture** : à la note où un tour dure 2048 échantillons. L'oscillateur seul est pris sans modulation ni accord, une image par position ; ses warps passent alors à Off, puisqu'ils sont dans la table.
 - **Nom** : une table modifiée porte « (edited) » jusqu'à son export.
-- **Chargements** : le travail se fait sur un autre thread, son résultat est appliqué à l'image suivante de l'interface (`Ui::inBackground`).
+- **Chargements** : le travail se fait sur un autre thread, son résultat est appliqué à l'image suivante de l'interface (`Ui::inBackground`). Fermer l'éditeur demande à ces travaux de s'arrêter (`stopAsked()`) et attend leur fin : l'hôte peut ensuite décharger le plugin.
+- **Niveau des tables** : un échantillon est borné à ±16 (+24 dB). Un fichier qui dépasse est ramené à ±1 en entier. En dessous, rien n'est touché, au bit près. Dans l'éditeur, une image tracée par ses harmoniques est ramenée à +6 dB au plus, car on l'entend pendant qu'on la dessine.
+- **Un dessin est seul** : toute autre action (touche, chargement fini, capture) le termine d'abord. Si la table change d'ailleurs, le dessin est abandonné.
+- **Taille tapée en note** : elle vaut pour la fréquence d'échantillonnage du fichier importé.

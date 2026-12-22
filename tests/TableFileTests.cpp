@@ -88,7 +88,7 @@ TEST_CASE ("wavetable_roundtrip", "[quick]")
         const auto x = count == 256 ? f : anyFrames (count, uint32_t (count));
         const auto file = folder["Edited.wav"];
         REQUIRE (state::saveTable (file, x));
-        CHECK (state::isPlainTable (file));
+        CHECK (state::plainImages (file) == count);
         const auto back = state::loadTable (file);
         REQUIRE (back.table);
         const auto y = back.table->source();
@@ -288,6 +288,7 @@ TEST_CASE ("Wavetable editor and oscillator: files are loaded in the background"
     auto& strip = o.find ("Images of the table");
     const auto place = o.t.getLocalPoint (&strip, juce::Point<int> (52 * 2 + 10, 10));
     o.t.filesDropped ({ folder["One.wav"].getFullPathName() }, place.x, place.y);
+    CHECK (wait ([&] { return o.now() != x; }));
     CHECK (o.now().size() == x.size()); CHECK (std::equal (x.begin(), x.begin() + 2 * N, o.now().begin())); CHECK (table::frame (*std::make_unique<Frames> (o.now()), 2)[5] != x[size_t (2 * N + 5)]);
 
     // On the oscillator itself. A damaged file says so and changes nothing.
@@ -303,4 +304,261 @@ TEST_CASE ("Wavetable editor and oscillator: files are loaded in the background"
     CHECK (name->getButtonText() == "Loading...");
     CHECK (wait ([&] { return name->getButtonText() == "Four"; }));
     CHECK (o.now() == x);
+}
+
+namespace
+{
+void press (juce::Component& c, juce::Point<float> at)
+{
+    const auto now = juce::Time::getCurrentTime();
+    c.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, now, at, now, 1, false));
+}
+void release (juce::Component& c, juce::Point<float> at)
+{
+    const auto now = juce::Time::getCurrentTime();
+    c.mouseUp (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, now, at, now, 1, true));
+}
+void drag (juce::Component& c, juce::Point<float> at)
+{
+    const auto now = juce::Time::getCurrentTime();
+    c.mouseDrag (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, now, at, now, 1, true));
+}
+bool wait (Open& o, const std::function<bool()>& done) { for (int i = 0; i < 1000 && ! done(); ++i) { juce::Thread::sleep (10); o.editor.frame(); } return done(); }
+// A WAV of 32-bit numbers, whatever they are worth.
+void floatWav (const juce::File& f, const std::vector<float>& x, int rate)
+{
+    auto b = table::toWav (x);
+    const auto put = [&] (size_t at, int v) { for (int i = 0; i < 4; ++i) b[at + size_t (i)] = (unsigned char) (v >> (8 * i)); };
+    for (size_t i = 0; i + 8 < b.size() && i < 200; ++i)
+    {
+        if (std::memcmp (&b[i], "fmt ", 4) == 0) { put (i + 12, rate); put (i + 16, rate * 4); }
+        if (std::memcmp (&b[i], "clm ", 4) == 0) b[i] = 'x';
+    }
+    REQUIRE (f.replaceWithData (b.data(), b.size()));
+}
+std::vector<float> tone (double hz, double rate, int n) { std::vector<float> x; for (int i = 0; i < n; ++i) { double y = 0; for (int h = 1; h < 12; ++h) y += std::sin (6.283185307 * h * hz * i / rate) / h; x.push_back (float (y * 0.4)); } return x; }
+}
+
+TEST_CASE ("A table of absurd numbers is played without a NaN, and leaves nothing behind", "[quick]")
+{
+    const Folder folder;
+    Processor p;
+    p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> b (2, 512);
+    const auto play = [&] { float peak = 0; for (int i = 0; i < 100; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, 1.0f), 0); p.processBlock (b, m); for (int c = 0; c < 2; ++c) for (int k = 0; k < 512; ++k) { const float v = b.getSample (c, k); if (! std::isfinite (v)) return std::numeric_limits<float>::infinity(); peak = std::max (peak, std::fabs (v)); } } return peak; };
+    std::vector<float> wild (size_t (N) * 4), loud = wild;
+    for (size_t i = 0; i < wild.size(); ++i) { wild[i] = i % 3 ? 3e38f : -3e38f; loud[i] = 32768 * std::sin (6.2831853f * float (i % N) / N); }
+    // Whatever way it comes in: from a saved project, or from a file.
+    p.edit ([&] (Patch& s) { s.tables[0] = Wavetable::create ("wild", wild); });
+    CHECK (play() < 100);
+    floatWav (folder["wild.wav"], wild, 44100); floatWav (folder["loud.wav"], loud, 44100);
+    for (const char* f : { "wild.wav", "loud.wav" })
+    {
+        const auto t = state::loadTable (folder[f]);
+        REQUIRE (t.table);
+        float peak = 0; for (float v : t.table->source()) peak = std::max (peak, std::fabs (v));
+        CHECK (peak == Catch::Approx (1));
+        p.edit ([&] (Patch& s) { s.tables[0] = t.table; });
+        CHECK (play() < 10);
+    }
+    p.edit ([&] (Patch& s) { s.tables[0] = Wavetable::basicShapes(); });
+    const float after = play();
+    CHECK (after < 4); CHECK (after > 0.01f);
+    // The same for a noise.
+    p.edit ([&] (Patch& s) { s.noise = Sample::create ("wild", 48000, wild, wild); });
+    p.setParam (P::noise (P::NoiseOn), 1);
+    CHECK (std::isfinite (play()));
+}
+
+TEST_CASE ("A size typed as a note is that of the file, whatever its rate", "[quick]")
+{
+    const Folder folder;
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        CAPTURE (rate);
+        const double turn = table::sizeFromText ("A1", rate);
+        floatWav (folder["a1.wav"], tone (rate / turn, rate, rate), rate);
+        const auto t = state::importTable (folder["a1.wav"], table::Import::Fixed, "A1");
+        REQUIRE (t.table);
+        CHECK (t.period == Catch::Approx (turn));
+        // Every image is the same turn: the last but one like the first.
+        const float *a = t.table->frame (0), *z = t.table->frame (t.table->frames() - 3);
+        double worst = 0; for (int i = 0; i < N; ++i) worst = std::max (worst, double (std::fabs (a[i] - z[i])));
+        CHECK (worst < 0.05);
+    }
+}
+
+TEST_CASE ("Wavetable editor: nothing else happens under a drawing", "[quick]")
+{
+    const Folder folder;
+    const auto x = anyFrames (4);
+    REQUIRE (state::saveTable (folder["Four.wav"], x));
+    Open o;
+    auto& wave = o.find ("Image, drawn"); auto& bars = o.find ("Levels of the harmonics");
+    const auto start = o.now();
+    const auto same = [&] (const Frames& a, const Frames& b, int k) { return std::equal (a.begin() + k * N, a.begin() + (k + 1) * N, b.begin() + k * N); };
+
+    // Another image is chosen: the drawing stays on its own.
+    o.t.choose (2);
+    press (wave, { 50, 30 }); drag (wave, { 200, 90 });
+    CHECK (o.t.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    drag (wave, { 300, 90 }); release (wave, { 300, 90 });
+    CHECK (! same (start, o.now(), 2)); CHECK (same (start, o.now(), 3));
+    while (o.p.undo()) {}
+    REQUIRE (o.now() == start); o.editor.frame();
+
+    // It is removed.
+    o.t.choose (2);
+    press (wave, { 50, 30 }); drag (wave, { 200, 90 });
+    CHECK (o.t.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey)));
+    release (wave, { 300, 90 });
+    { const auto now = o.now(); REQUIRE (now.size() == start.size() - size_t (N)); CHECK (std::equal (start.begin() + 3 * N, start.end(), now.begin() + 2 * N)); }
+    while (o.p.undo()) {}
+    REQUIRE (o.now() == start); o.editor.frame();
+
+    // Another table arrives, asked for here or by someone else.
+    o.t.choose (0);
+    o.t.import ({ folder["Four.wav"] }, table::Import::Count);
+    press (wave, { 50, 30 });
+    CHECK (wait (o, [&] { return o.now() == x; }));
+    drag (wave, { 200, 90 }); release (wave, { 200, 90 });
+    CHECK (o.now() == x);
+    press (wave, { 50, 30 });
+    o.p.edit ([&] (Patch& p) { p.tables[0] = Wavetable::basicShapes(); });
+    drag (wave, { 200, 90 }); o.editor.frame(); release (wave, { 200, 90 });
+    CHECK (o.now() == start);
+    o.p.setParam (P::Amp, 0.5f); CHECK (o.p.undo()); CHECK (o.p.redo());
+
+    // Two fingers: the second one draws nothing, and the first one ends its own gesture.
+    press (wave, { 50, 30 }); press (bars, { 50, 30 }); drag (bars, { 60, 5 }); release (bars, { 60, 5 }); release (wave, { 50, 30 });
+    CHECK (o.p.undo()); CHECK (o.p.redo());
+
+    // The window closes under the mouse: the steps of undo go on.
+    press (wave, { 90, 30 });
+    o.window.reset();
+    o.p.setParam (P::Amp, 0.25f);
+    CHECK (o.p.undo()); CHECK (o.p.parameter (P::Amp).getValue() == Catch::Approx (0.5));
+}
+
+TEST_CASE ("Wavetable editor: one step for each action, and one image at least", "[quick]")
+{
+    Open o;
+    const auto start = o.now();
+    o.t.choose (1);
+    const auto before = o.p.parameter (P::osc (0, P::OscPosition)).getValue();
+    o.t.copyImages(); o.t.pasteImages();
+    CHECK (o.now().size() == start.size() + N); CHECK (o.t.chosen().first == 2);
+    REQUIRE (o.p.undo()); CHECK (o.now() == start); CHECK (o.p.parameter (P::osc (0, P::OscPosition)).getValue() == before);
+    o.editor.frame();
+    // All of them, or the only one: refused, and said.
+    o.t.choose (0); o.t.choose (100, true);
+    CHECK (o.t.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey))); CHECK (o.now() == start); CHECK (o.t.message().isNotEmpty());
+    // A single image that becomes 256: the one shown is the one heard.
+    o.p.edit ([&] (Patch& p) { p.tables[0] = Wavetable::create ("one", Frames (start.begin(), start.begin() + N)); });
+    o.p.setParam (P::osc (0, P::OscPosition), 0.7f); o.editor.frame();
+    CHECK (o.t.applyFormula ("z = sin(pi*x) * y"));
+    CHECK (wait (o, [&] { return o.now().size() == size_t (N) * 256; })); o.editor.frame();
+    CHECK (o.p.parameter (P::osc (0, P::OscPosition)).getValue() == Catch::Approx (float (o.t.chosen().first) / 255));
+    // The arrows choose images, even when the strip can scroll.
+    auto& strip = o.find ("Images of the table");
+    auto* view = strip.findParentComponentOfClass<juce::Viewport>();
+    REQUIRE (view != nullptr); CHECK (! view->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    // A sweep across the top of the bars is not a blast.
+    auto& bars = o.find ("Levels of the harmonics");
+    mouse (bars, { 1, 1 }, { float (bars.getWidth()) - 2, 1 });
+    float peak = 0; const auto now = o.now(); for (int i = 0; i < N; ++i) peak = std::max (peak, std::fabs (now[size_t (o.t.chosen().first * N + i)]));
+    CHECK (peak <= 2.001f); CHECK (peak > 0.5f);
+    // A long formula leaves the window alive, and does not land on a table that has changed since.
+    juce::String heavy = "z = x"; for (int i = 0; i < 130; ++i) heavy << " + sin(y*" << i << ")";
+    CHECK (o.t.applyFormula (heavy)); CHECK (o.t.message() == "Computing...");
+    o.p.edit ([&] (Patch& p) { p.tables[0] = Wavetable::basicShapes(); });
+    CHECK (wait (o, [&] { return o.t.message() != "Computing..."; }));
+    CHECK (o.now() == start); CHECK (o.t.message().contains ("meantime"));
+}
+
+TEST_CASE ("Capture: the variation of the voices does not enter it", "[quick]")
+{
+    Processor p;
+    const auto plain = state::capture (p.sound(), 0)->source();
+    const auto set = [&] (int id, float v) { p.setParam (id, p.parameter (id).info().toNorm (v)); };
+    set (P::vary (0, P::VaryTune), 50); set (P::vary (0, P::VaryPan), 0.5f); set (P::vary (0, P::VaryTime), 0.5f);
+    CHECK (state::capture (p.sound(), 0)->source() == plain);
+}
+
+TEST_CASE ("Work in the background ends before the editor, and lack of memory is only a message", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 60), 44100);
+    std::atomic<int> running { 0 };
+    {
+        Open o;
+        o.t.import ({ folder["long.wav"] }, table::Import::Estimate);
+        o.t.capture (true);
+        o.editor.content.ui.inBackground ([&running]() -> std::function<void()> { ++running; juce::Thread::sleep (100); --running; return {}; }, [] {});
+        bool failed = false;
+        o.editor.content.ui.inBackground ([]() -> std::function<void()> { throw std::bad_alloc(); }, [&] { failed = true; });
+        CHECK (wait (o, [&] { return failed; }));
+        const auto t = juce::Time::getMillisecondCounter();
+        o.window.reset();
+        CHECK (juce::Time::getMillisecondCounter() - t < 5000);
+        CHECK (running == 0);
+    }
+}
+
+TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
+{
+    const Folder folder;
+    struct User { User (const juce::File& f) : old (juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {})) { set (f.getFullPathName()); } ~User() { set (old); } static void set (const juce::String& s) {
+#if JUCE_WINDOWS
+        _putenv_s ("HOULE_USER_DIR", s.toRawUTF8());
+#else
+        if (s.isEmpty()) unsetenv ("HOULE_USER_DIR"); else setenv ("HOULE_USER_DIR", s.toRawUTF8(), 1);
+#endif
+    } juce::String old; } user (folder.at);
+    const auto put = [&] (const char* name, uint32_t seed) { const auto f = state::tableFolder().getChildFile (name); REQUIRE (state::saveTable (f, anyFrames (1, seed))); return anyFrames (1, seed); };
+    const auto a = put ("A/Same.wav", 1), b = put ("B/Same.wav", 2);
+    REQUIRE (state::tableFolder().getChildFile ("C/Bad.wav").create().wasOk()); REQUIRE (state::tableFolder().getChildFile ("C/Bad.wav").replaceWithText ("nothing"));
+    const auto d = put ("D/Last.wav", 3);
+    Open o;
+    const auto basic = o.now();
+    o.editor.content.editTable (-1);
+    auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
+    auto* name = part<juce::Button> (*panel, "Wavetable"); REQUIRE (name != nullptr);
+    const auto go = [&] (int by) { panel->stepTable (by); wait (o, [&] { return name->getButtonText() != "Loading..."; }); o.editor.frame(); return o.now(); };
+    CHECK (go (1) == a); CHECK (go (1) == b);
+    CHECK (go (1) == b); // the damaged one: said, and nothing changes
+    CHECK (go (1) == d); CHECK (go (1) == basic);
+    CHECK (go (-1) == d); CHECK (go (-1) == d); CHECK (go (-1) == b); CHECK (go (-1) == a); CHECK (go (-1) == basic);
+    // Quicker than the files: each click counts.
+    panel->stepTable (1); panel->stepTable (1); CHECK (wait (o, [&] { return o.now() == b; }));
+}
+
+TEST_CASE ("A sound dropped on an oscillator is cut at the size typed next", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["tone.wav"], tone (100, 48000, 24000), 48000); // 480 samples each turn
+    Open o;
+    o.editor.content.ui.importTyped (0, { folder["tone.wav"] });
+    CHECK (o.t.isVisible()); CHECK (o.t.message().contains ("size"));
+    CHECK (o.t.applyFormula ("480"));
+    CHECK (wait (o, [&] { return o.p.patch().tables[0]->name() == "tone"; }));
+    CHECK (o.p.patch().tables[0]->frames() == 50);
+}
+
+TEST_CASE ("Table files: several at once, pictures too large, names with a dot", "[quick]")
+{
+    const Folder folder;
+    REQUIRE (state::saveTable (folder["a.wav"], anyFrames (1))); REQUIRE (folder["bad.wav"].replaceWithText ("nothing"));
+    CHECK (state::importCycles ({ folder["a.wav"], folder["a.wav"] }).table->frames() == 2);
+    CHECK (state::importCycles ({ folder["a.wav"], folder["bad.wav"] }).error.contains ("bad.wav"));
+    juce::Image i (juce::Image::RGB, 8, 8, true);
+    juce::MemoryOutputStream m; REQUIRE (juce::PNGImageFormat().writeImageToStream (i, m));
+    auto data = m.getMemoryBlock();
+    REQUIRE (folder["p.png"].replaceWithData (data.getData(), data.getSize()));
+    CHECK (state::loadTable (folder["p.png"]).table);
+    CHECK (state::importCycles ({ folder["a.wav"], folder["p.png"] }).error.isNotEmpty());
+    for (size_t at : { 16u, 20u }) data[at + 1] = 1; // 65544 on each side
+    REQUIRE (folder["p.png"].replaceWithData (data.getData(), data.getSize()));
+    CHECK (state::loadTable (folder["p.png"]).error.contains ("large"));
+    CHECK (state::withWav (folder["Pad 1.5"]).getFileName() == "Pad 1.5.wav"); CHECK (state::withWav (folder["x.wav"]) == folder["x.wav"]);
 }

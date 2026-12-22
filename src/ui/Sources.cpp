@@ -216,7 +216,7 @@ void NoisePanel::load (const juce::File& f)
             m.addSectionHeader (error);
             self->ui.showMenu (m, self->name);
         };
-    });
+    }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; });
 }
 bool NoisePanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void NoisePanel::filesDropped (const juce::StringArray& f, int, int) { load (juce::File (f[0])); }

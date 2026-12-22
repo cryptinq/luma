@@ -27,6 +27,7 @@ public:
     void pasteImages();
     bool applyFormula (const juce::String&); // false when it cannot be read: the message says where
     void import (const juce::Array<juce::File>&, table::Import);
+    void importTyped (const juce::Array<juce::File>&); // once the size of an image has been typed
     void capture (bool whole);
     const juce::String& message() const { return said; }
     double typedSize() const;                // of an image, when the formula field holds a number or a note
@@ -36,6 +37,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
+    void visibilityChanged() override { if (! isVisible()) stop(); }
 
     int gridX = 16, gridY = 8;
     Tool tool = Free;
@@ -46,7 +48,13 @@ private:
     struct Strip;
     void tick() override;
     void take (std::shared_ptr<const Wavetable>);
-    void begin();                            // a gesture of the mouse
+    bool begin (juce::Component&);           // a gesture of the mouse; no when another finger is drawing
+    void stop() { if (drawer) end(); }       // before anything else changes the table or the image
+    void changeThen (const std::function<void (table::Frames&)>&, int first, int last = -1); // and chooses these: one step
+    void removeChosen();
+    void importAs (const juce::Array<juce::File>&, table::Import);
+    std::function<void()> failed();          // says that memory is short
+    void replaceImage (const juce::File&, int image);
     void drawn (int from, int to);           // samples just changed in `work`
     void publish (bool now);
     void end();
@@ -59,7 +67,11 @@ private:
     int osc = 0, selected = 0, anchor = 0;
     std::shared_ptr<const Wavetable> shown;
     table::Frames work;                      // the image being drawn, while the mouse is down
-    bool drawing = false, waiting = false;
+    std::shared_ptr<const Wavetable> drawnOn; // the table as the drawing left it
+    const juce::Component* drawer = nullptr; // where the mouse is down
+    std::unique_ptr<Gesture> gesture;
+    bool waiting = false;
+    juce::Array<juce::File> awaiting;        // files that wait for a size
     juce::uint32 published = 0;
     int loading = 0;
     juce::String said;
@@ -68,7 +80,7 @@ private:
     std::unique_ptr<Canvas> canvas;
     std::unique_ptr<Bars> amplitudes, phases;
     std::unique_ptr<Strip> strip;
-    juce::Viewport stripView;
+    struct StripView final : juce::Viewport { bool keyPressed (const juce::KeyPress&) override { return false; } } stripView; // the arrows choose images
     juce::TextEditor formula;
     std::unique_ptr<juce::FileChooser> chooser;
 };

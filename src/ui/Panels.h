@@ -57,7 +57,11 @@ private:
     void tick() override;
     void showTuning();
     void showTables();
+    void useBasicShapes();
+    void offer (const juce::Array<juce::File>&); // loads a wavetable at once, asks how to cut anything else
     int loading = 0;
+    juce::File asked;                    // the last one asked for; none: the basic shapes
+    std::shared_ptr<const Wavetable> askedIn; // the table in use since then: another one makes it void
     std::unique_ptr<juce::FileChooser> chooser;
     int osc, tuningMode = -1;
     bool expanded = false;
