@@ -9,7 +9,7 @@ struct Sound;
 // The parts of a sound that can be initialised, copied, pasted and swapped as a whole.
 namespace module
 {
-enum : int { OscA, OscB, OscC, Sub, Noise, Filter1, Filter2, Env1, Lfo1 = Env1 + P::numEnvs, Fx1 = Lfo1 + P::numLfos, Count = Fx1 + kFxSlots };
+enum : int { OscA, OscB, OscC, Sub, Noise, Filter1, Filter2, Env1, Lfo1 = Env1 + P::numEnvs, Arp1 = Lfo1 + P::numLfos, Clip1 = Arp1 + P::numArps, Fx1 = Clip1 + P::numClips, Count = Fx1 + kFxSlots };
 
 struct Copy
 {
@@ -22,6 +22,8 @@ struct Copy
     std::array<Shape, 2> curves;                         // Remap for an oscillator, the shape for an LFO
     Path path;                                           // of an LFO
     std::shared_ptr<const DrawnFilter> drawn;            // of a filter
+    std::shared_ptr<const houle::Clip> clip;
+    std::shared_ptr<const ArpPattern> pattern;
     struct Line { Route route; float amount; int offset; }; // offset: which of its parameters is modulated
     std::vector<Line> lines;
 };

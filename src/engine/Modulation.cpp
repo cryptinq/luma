@@ -20,6 +20,7 @@ static const SourceInfo table[] = {
     { "random1", "Note Random 1", false, true }, { "random2", "Note Random 2", false, true }, { "random_each", "Note Random (each)", false, true },
     { "alternate1", "Note Alternate 1", false, true }, { "alternate2", "Note Alternate 2", false, true },
     { "voice_index", "Voice Index", false, true }, { "active_voices", "Active Voices", false, false }, { "constant", "Constant", false, false },
+    { "arp_expression", "Arp Expression", false, false }, { "clip_expression1", "Clip Expression 1", false, false }, { "clip_expression2", "Clip Expression 2", false, false },
     { "osc_a", "Osc A", true, true }, { "osc_b", "Osc B", true, true }, { "osc_c", "Osc C", true, true }, { "sub", "Sub", true, true }, { "noise", "Noise", true, true },
     { "filter1", "Filter 1", true, true }, { "filter2", "Filter 2", true, true },
 };

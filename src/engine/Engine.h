@@ -11,6 +11,7 @@
 #include "core/Slot.h"
 #include "engine/Events.h"
 #include "engine/Patch.h"
+#include "engine/Player.h"
 #include "engine/Rack.h"
 #include <array>
 #include <atomic>
@@ -67,9 +68,12 @@ public:
     // What a parameter is now: that of an effect depends on the module of its slot. Any thread.
     const ParamInfo& info (int index) const noexcept;
     const Racks& effects() const noexcept { return racks; }
+    Player& player() noexcept { return keys; }  // see what it says of threads
 
     // --- Audio thread
     void process (float* left, float* right, int samples, const MidiEvent* events, int numEvents, const Transport&) noexcept;
+    const MidiEvent* midiOut() const noexcept { return outEvents.data(); } // of the last block
+    int numMidiOut() const noexcept { return numOut; }
 
 private:
     struct Voice;
@@ -77,9 +81,12 @@ private:
     struct Shared;
     struct Key { uint8_t channel, key; bool operator== (const Key&) const = default; };
     void midi (const MidiEvent&) noexcept;
-    void noteOn (int channel, int key, int velocity) noexcept;
-    void noteOff (int channel, int key, int velocity) noexcept;
-    void play (int channel, int key, float velocity, bool tied) noexcept; // tied: another key is held
+    void noteOn (const Player::Note&) noexcept;
+    void noteOff (int channel, int key, float velocity) noexcept;
+    void play (const Player::Note&, bool tied) noexcept; // tied: another key is held
+    void drain (int offset) noexcept;              // what the player has decided
+    void drive() noexcept;                         // the parameters that a clip moves
+    void aim (size_t param, bool snap) noexcept;   // towards its goal
     void prime (Voice&) noexcept;                  // sources and routes as they are now, before the first step
     void setFixedSources (Voice&, bool sameNote = false) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
@@ -137,6 +144,12 @@ private:
     std::array<int, P::Count> moved {};
     int numMoved = 0;
 
+    Player keys;
+    Slot<Score> scoreSlot;
+    std::array<MidiEvent, 2048> outEvents {}; int numOut = 0;
+    std::array<int, kMaxLanes> driven {}; int numDriven = 0;
+    std::array<bool, P::Count> isDriven {};
+    bool keepKeys = false;                         // reset(): the keys are still held
     Slot<ModPlan> planSlot;
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
     struct Heard : Recordings { std::shared_ptr<const Spectrum> spectrum; uint32_t id = 0; }; // with what spectra need, once it is ready

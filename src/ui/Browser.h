@@ -34,6 +34,7 @@ public:
     bool save (bool replace);            // what the form says. False when a preset of that name is there already
     void importFiles (const juce::Array<juce::File>&);
     void togglePreview();
+    bool previewing() const { return wanted; } bool previewing() const { return wanted; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -57,13 +58,15 @@ private:
     void exportMenu();
     void clipMenu();
     void restartPreview();
+    void stopPreview();
+    bool wanted = false, playsClip = false;
 
     std::function<void()> close;
     std::vector<state::Entry> all;
     std::vector<int> shown;
     juce::StringArray places, categories;
     juce::String inPlace, inCategory, current, said;
-    int working = 0, scanning = 0, pending = 0, asked = 0, clip = -1; // clip -1: the one that suits the preset
+    int working = 0, scanning = 0, pending = 0, asked = 0, clip = -1; // what is played: a phrase, -1: what suits the preset, from 100: a clip of the preset
     int version = -1;
     bool mixing = false, saving = false, quiet = false, scanned = false;
     std::shared_ptr<const Sound> before;

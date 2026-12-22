@@ -79,7 +79,7 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
         addParameter (p.release());
     }
     for (auto& c : controllers) c = -1;
-    events.resize (8192); clips();
+    events.resize (8192); phrases();
     keyboard.addListener (this);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
@@ -99,7 +99,7 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); }
+void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); outgoing.clear(); outgoing.ensureSize (32768); outgoingOurs = true; }
 void Processor::setNonRealtime (bool b) noexcept { AudioProcessor::setNonRealtime (b); engine.setOffline (b); }
 double Processor::getTailLengthSeconds() const
 {
@@ -162,6 +162,12 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     if (buffer.getNumChannels() < 2 || n == 0) return;
     count = preview.add (events.data(), count, int (events.size()), n, getSampleRate(), t.bpm);
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, events.data(), count, t);
+    if (engine.numMidiOut() > 0)
+    {
+        // The buffer of the host might have to grow: the first time, it gets a large one, which it keeps.
+        if (std::exchange (outgoingOurs, false)) midi.swapWith (outgoing);
+        for (int i = 0; i < engine.numMidiOut(); ++i) { const auto& e = engine.midiOut()[i]; const uint8_t b[] = { e.status, e.d1, e.d2 }; midi.addEvent (b, 3, juce::jlimit (0, n - 1, e.offset)); }
+    }
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
 }
 

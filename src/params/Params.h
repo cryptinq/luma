@@ -21,7 +21,7 @@ enum Env : int { EnvAttack, EnvHold, EnvDecay, EnvSustain, EnvRelease, EnvCurveA
 constexpr int numEnvs = 4, envBase = matrixBase + numRoutes;
 constexpr int env (int e, int p) { return envBase + e * EnvParams + p; }
 
-enum Lfo : int { LfoMode, LfoSync, LfoRate, LfoDivision, LfoTriplet, LfoDotted, LfoTimesTen, LfoHost, LfoPhase, LfoRise, LfoDelay, LfoSmooth, LfoDirection, LfoMono, LfoType, LfoParams };
+enum Lfo : int { LfoMode, LfoSync, LfoRate, LfoDivision, LfoTriplet, LfoDotted, LfoTimesTen, LfoHost, LfoPhase, LfoRise, LfoDelay, LfoSmooth, LfoDirection, LfoMono, LfoType, LfoSwing, LfoParams };
 constexpr int numLfos = 10, lfoBase = envBase + numEnvs * EnvParams;
 constexpr int lfo (int i, int p) { return lfoBase + i * LfoParams + p; }
 constexpr bool isLfo (int p) { return p >= lfoBase && p < lfoBase + numLfos * LfoParams; }
@@ -92,5 +92,35 @@ constexpr int mixStrip (int m, int p) { return mixStripBase + m * MixParams + p;
 enum : int { BusToMain, BusToMainEffects, BusToOther, BusToDirect, busPlaces }; // where a bus goes after its effects
 constexpr int busOut (int b) { return mixStripBase + numMixes * MixParams + b; }
 
-constexpr int Count = busOut (2);
+// The arpeggiator: twelve slots of settings, then what they share.
+enum Arp : int
+{
+    ArpShape, ArpSync, ArpRate, ArpDivision, ArpTriplet, ArpDotted, ArpGate, ArpChance, ArpOffset, ArpRepeats, ArpShift, ArpRange, ArpRangeShape,
+    ArpVelTime, ArpVelTarget, ArpRestart, ArpEvery, ArpParams
+};
+constexpr int numArps = 12, arpBase = busOut (2);
+constexpr int arp (int slot, int p) { return arpBase + slot * ArpParams + p; }
+enum : int
+{
+    ArpOn = arpBase + numArps * ArpParams, ArpSlot, ArpLatch, ArpOctave, ArpLaunch, ArpLaunchRestart, ArpKeyLow, ArpKeyHigh, ArpVelLow, ArpVelHigh, clipBase
+};
+enum : int { ShapeUp, ShapeDown, ShapeUpDown, ShapeUpDownTwice, ShapeConverge, ShapeDiverge, ShapeRandom, ShapeShuffle, ShapeChord, ShapePlayed, ShapePattern, arpShapes }; // values of ArpShape
+enum : int { RestartSong, RestartFirst, RestartNote };  // of ArpRestart: never, the first note, each note
+
+// The clips, in the same way.
+enum ClipParam : int { ClipRate, ClipShift, ClipMode, ClipSlice, ClipLaunch, ClipFromStart, ClipFollow, ClipVelocity, ClipGate, ClipParams };
+constexpr int numClips = 12;
+constexpr int clip (int slot, int p) { return clipBase + slot * ClipParams + p; }
+enum : int { ClipLoops, ClipOnce, ClipShuffles };       // of ClipMode
+enum : int
+{
+    ClipSlot = clipBase + numClips * ClipParams, ClipOctave, MidiOut,
+    // The keyboard: what the notes become on their way.
+    Transpose, ScaleRoot, ScaleKind, ScaleIn, ScaleOut, SwingAmount, SwingUnit, zoneBase
+};
+enum : int { OutOff, OutClips, OutAll };                // of MidiOut
+enum OscZone : int { ZoneKeyLow, ZoneKeyHigh, ZoneVelLow, ZoneVelHigh, ZoneParams };
+constexpr int zone (int osc, int p) { return zoneBase + osc * ZoneParams + p; }
+
+constexpr int Count = zone (numOscs, 0);
 }

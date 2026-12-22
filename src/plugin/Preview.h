@@ -8,15 +8,15 @@
 namespace houle
 {
 // Short phrases that play a sound while presets are being looked through.
-struct Clip
+struct Phrase
 {
     struct Note { double at, length; int key, velocity; }; // in quarter notes, in the order of `at`
     const char* name;
     double beats;                        // then it starts again
     std::vector<Note> notes;
 };
-const std::vector<Clip>& clips();
-int clipFor (const std::string& category);   // the one that suits it
+const std::vector<Phrase>& phrases();
+int phraseFor (const std::string& category);   // the one that suits it
 
 class Preview
 {

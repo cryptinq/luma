@@ -7,7 +7,9 @@ namespace houle::module
 const char* name (int m)
 {
     static const char* const names[] = { "Osc A", "Osc B", "Osc C", "Sub", "Noise", "Filter 1", "Filter 2", "Env 1", "Env 2", "Env 3", "Env 4",
-                                         "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10" };
+                                         "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10",
+                                         "Arp 1", "Arp 2", "Arp 3", "Arp 4", "Arp 5", "Arp 6", "Arp 7", "Arp 8", "Arp 9", "Arp 10", "Arp 11", "Arp 12",
+                                         "Clip 1", "Clip 2", "Clip 3", "Clip 4", "Clip 5", "Clip 6", "Clip 7", "Clip 8", "Clip 9", "Clip 10", "Clip 11", "Clip 12" };
     static_assert (std::size (names) == Fx1);
     return m < Fx1 ? names[m] : "Effect";
 }
@@ -18,6 +20,8 @@ int first (int m)
     if (m == Noise) return P::noiseBase;
     if (m < Env1) return P::filter (m - Filter1, 0);
     if (m >= Fx1) return P::fx (m - Fx1, 0);
+    if (m >= Clip1) return P::clip (m - Clip1, 0);
+    if (m >= Arp1) return P::arp (m - Arp1, 0);
     return m < Lfo1 ? P::env (m - Env1, 0) : P::lfo (m - Lfo1, 0);
 }
 int size (int m)
@@ -27,11 +31,13 @@ int size (int m)
     if (m == Noise) return P::NoiseParams;
     if (m < Env1) return P::FltParams;
     if (m >= Fx1) return P::FxSlotParams;
+    if (m >= Clip1) return P::ClipParams;
+    if (m >= Arp1) return P::ArpParams;
     return m < Lfo1 ? int (P::EnvParams) : int (P::LfoParams);
 }
 bool alike (int a, int b)
 {
-    const auto kind = [] (int m) { return m <= OscC ? 0 : m == Sub ? 1 : m == Noise ? 2 : m < Env1 ? 3 : m < Lfo1 ? 4 : m < Fx1 ? 5 : 6; };
+    const auto kind = [] (int m) { return m <= OscC ? 0 : m == Sub ? 1 : m == Noise ? 2 : m < Env1 ? 3 : m < Lfo1 ? 4 : m < Arp1 ? 5 : m < Clip1 ? 6 : m < Fx1 ? 7 : 8; };
     return a >= 0 && b >= 0 && kind (a) == kind (b);
 }
 static bool within (int m, int param) { return param >= first (m) && param < first (m) + size (m); }
@@ -52,6 +58,8 @@ Copy copy (const Sound& s, int m)
     if (m == Noise) c.noise = patch.noise;
     if (m == Filter1 || m == Filter2) c.drawn = patch.drawn[size_t (m - Filter1)];
     if (m >= Fx1) { c.effect = patch.fx.slots[size_t (m - Fx1)]; c.effect.lanes = {}; } // what a splitter holds is not its own
+    else if (m >= Clip1) c.clip = patch.score.clips[size_t (m - Clip1)];
+    else if (m >= Arp1) c.pattern = patch.score.patterns[size_t (m - Arp1)];
     else if (m >= Lfo1) { c.curves[0] = patch.lfos[size_t (m - Lfo1)]; c.path = patch.paths[size_t (m - Lfo1)]; }
     for (int i = 0; i < P::numRoutes; ++i)
         if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) c.lines.push_back ({ r, s.values[size_t (P::matrix (i))], r.dest - first (m) });
@@ -86,6 +94,8 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
         if (m == Noise) q.noise = c.noise;
         if ((m == Filter1 || m == Filter2) && c.drawn) q.drawn[size_t (m - Filter1)] = c.drawn;
         if (m >= Fx1) { auto& slot = q.fx.slots[size_t (m - Fx1)]; auto lanes = std::move (slot.lanes); slot = c.effect; slot.lanes = std::move (lanes); }
+        else if (m >= Clip1) { if (c.clip) q.score.clips[size_t (m - Clip1)] = c.clip; }
+        else if (m >= Arp1) { if (c.pattern) q.score.patterns[size_t (m - Arp1)] = c.pattern; }
         else if (m >= Lfo1) { q.lfos[size_t (m - Lfo1)] = c.curves[0]; q.paths[size_t (m - Lfo1)] = c.path; }
     });
     for (int i = 0; i < size (m); ++i) p.setParam (first (m) + i, c.values[size_t (i)]);
@@ -120,6 +130,8 @@ void initialise (Processor& p, int m)
         if (m == Noise) q.noise = fresh.noise;
         if (m == Filter1 || m == Filter2) q.drawn[size_t (m - Filter1)] = fresh.drawn[size_t (m - Filter1)];
         if (m >= Fx1) { auto& slot = q.fx.slots[size_t (m - Fx1)]; const FxPatch::Slot usual; slot.curves = usual.curves; slot.impulse = usual.impulse; slot.drawn = usual.drawn; }
+        else if (m >= Clip1) q.score.clips[size_t (m - Clip1)] = Score::blankClip();
+        else if (m >= Arp1) q.score.patterns[size_t (m - Arp1)] = Score::plainPattern();
         else if (m >= Lfo1) { q.lfos[size_t (m - Lfo1)] = fresh.lfos[size_t (m - Lfo1)]; q.paths[size_t (m - Lfo1)] = fresh.paths[size_t (m - Lfo1)]; }
     });
     const bool on = m <= Filter2 && p.parameter (first (m)).getValue() > 0.5f; // it stays on

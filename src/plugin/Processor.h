@@ -118,6 +118,7 @@ private:
     struct Housekeeper;
     std::vector<Parameter*> params;
     std::vector<MidiEvent> events;
+    juce::MidiBuffer outgoing; bool outgoingOurs = false;
     mutable juce::CriticalSection lock;                    // never taken by the audio thread
     Patch current;
     std::atomic<int> changes { 0 };

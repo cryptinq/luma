@@ -113,7 +113,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
     for (juce::Component* x : { (juce::Component*) &play, (juce::Component*) &clipName }) addAndMakeVisible (x);
     for (juce::Component* x : { (juce::Component*) &embed, (juce::Component*) &saveIt, (juce::Component*) &cancel }) addChildComponent (x);
 }
-Browser::~Browser() { ui.p.preview.stop(); }
+Browser::~Browser() { stopPreview(); }
 
 void Browser::open()
 {
@@ -128,7 +128,7 @@ void Browser::visibilityChanged()
 {
     if (isVisible()) return;
     arm (false);
-    ui.p.preview.stop();
+    stopPreview();
     play.setButtonText ("PLAY"); play.selected = false;
 }
 void Browser::rescan()
@@ -321,22 +321,37 @@ void Browser::revert() { if (before) { ++asked; ui.p.load (*before); restartPrev
 // --- Preview
 void Browser::togglePreview()
 {
-    const bool on = ! ui.p.preview.playing();
+    const bool on = ! previewing();
+    wanted = on;
     play.selected = on; play.setButtonText (on ? "STOP" : "PLAY");
-    if (on) ui.p.preview.play (clip >= 0 ? clip : clipFor (ui.p.patch().about.category)); else ui.p.preview.stop();
+    if (on) restartPreview(); else stopPreview();
 }
 void Browser::restartPreview()
 {
-    if (ui.p.preview.playing()) ui.p.preview.play (clip >= 0 ? clip : clipFor (ui.p.patch().about.category));
+    if (wanted)
+    {
+        // The clip that the preset has for this, or one of its clips, or a phrase of ours.
+        const auto now = ui.p.patch();
+        const int own = clip >= 100 ? clip - 100 : clip < 0 ? now.previewClip : -1;
+        auto& player = ui.p.engine.player();
+        if (own >= 0 && ! now.score.clips[size_t (own)]->blank()) { ui.p.preview.stop(); player.launchClip (own); }
+        else { if (playsClip) player.launchClip (-1); ui.p.preview.play (clip >= 0 && clip < 100 ? clip : phraseFor (now.about.category)); }
+        playsClip = ! ui.p.preview.playing();
+    }
     tick();
 }
+void Browser::stopPreview() { wanted = false; ui.p.preview.stop(); if (std::exchange (playsClip, false)) ui.p.engine.player().launchClip (-1); }
 void Browser::clipMenu()
 {
     juce::PopupMenu m;
-    const auto choose = [this] (int i) { clip = i; if (! ui.p.preview.playing()) togglePreview(); else restartPreview(); arrange(); };
+    const auto choose = [this] (int i) { clip = i; if (! previewing()) togglePreview(); else restartPreview(); arrange(); };
     m.addItem ("The one that suits the preset", true, clip < 0, [choose] { choose (-1); });
     m.addSeparator();
-    for (int i = 0; i < int (clips().size()); ++i) m.addItem (clips()[size_t (i)].name, true, clip == i, [choose, i] { choose (i); });
+    for (int i = 0; i < int (phrases().size()); ++i) m.addItem (phrases()[size_t (i)].name, true, clip == i, [choose, i] { choose (i); });
+    m.addSeparator();
+    const auto now = ui.p.patch();
+    for (int i = 0; i < kNumClips; ++i)
+        if (const auto& c = *now.score.clips[size_t (i)]; ! c.blank()) m.addItem ("Clip " + juce::String (i + 1) + (c.name.empty() ? juce::String() : ": " + juce::String::fromUTF8 (c.name.c_str())), true, clip == 100 + i, [choose, i] { choose (100 + i); });
     ui.showMenu (m, clipName);
 }
 
@@ -469,7 +484,7 @@ void Browser::arrange()
 {
     for (auto* t : { &name, &kind, &tags, &author, &folder, &notes }) t->setVisible (saving);
     for (juce::Component* c : { (juce::Component*) &embed, (juce::Component*) &saveIt, (juce::Component*) &cancel }) c->setVisible (saving);
-    clipName.setButtonText (clip < 0 ? "Suits the preset" : clips()[size_t (clip)].name);
+    clipName.setButtonText (clip < 0 ? juce::String ("Suits the preset") : clip >= 100 ? "Clip " + juce::String (clip - 99) : phrases()[size_t (clip)].name);
     tagButtons.clear();
     if (! saving)
         for (auto& t : ui.p.patch().about.tags)
