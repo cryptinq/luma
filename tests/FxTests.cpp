@@ -22,7 +22,9 @@ static Rendered through (int type, const Values& set, const std::vector<float>& 
         const int n = int (std::min (size_t (kTick), l.size() - i));
         clock.ppq += n / rate * clock.bpm / 60;
         fx->step (v.data(), mix, n, clock, curves);
-        fx->process (y.l.data() + i, y.r.data() + i, n);
+        if (fx->lanes() == 0) { fx->process (y.l.data() + i, y.r.data() + i, n); continue; }
+        Effect::Lanes lanes; // with nothing in them
+        fx->split (y.l.data() + i, y.r.data() + i, lanes, n); fx->join (lanes, y.l.data() + i, y.r.data() + i, n);
     }
     return y;
 }
@@ -159,6 +161,7 @@ TEST_CASE ("Effects: every setting is heard", "[quick]")
         l[i] += float (int (dice() % 2001) - 1000) * 2e-5f;
     }
     int silent = 0;
+    const auto response = Impulse::of (Sample::room (0), 48000);
     for (int t = 0; t < FxKind::Count; ++t)
     {
         const auto& list = fxTypes()[size_t (t)].params;
@@ -173,14 +176,17 @@ TEST_CASE ("Effects: every setting is heard", "[quick]")
             if (t == FxKind::Compressor && k >= CompBands) v = { { CompBands, 1 }, { CompThreshold, -20 } };
             if (t == FxKind::Filter && k == FxFltClean) v = { { FxFltDrive, 0.7f } };
             if (t == FxKind::Eq) v = { { EqLowGain, 9 }, { EqHighGain, -9 } };
+            if (t == FxKind::Filter && k == FxFltY) v = { { FxFltType, float (findFilterType ("drawn")) } };
+            if (t == FxKind::Shifter) { v = { { ShiftFeedback, 0.4f }, { ShiftSync, k == ShiftDivision ? 1.0f : 0.0f } }; if (k == ShiftSync) v.push_back ({ ShiftTime, 0.2f }); }
+            if (t == FxKind::Utility) { if (k == UtilMonoFreq) v = { { UtilMono, 1 } }; if (k == UtilMono) v = { { UtilMonoFreq, 1000 } }; if (k == UtilDc) for (auto* x : { &l, &r }) for (auto& q : *x) q += 0.1f; }
             if (t == FxKind::Swarm) v = { { SwarmWide, 0.5f }, { SwarmRate, 3 } };
             const auto play = [&] (float real)
             {
                 auto w = v; w.push_back ({ k, real });
                 Shape s; s.points = { { 0, 0, 0 }, { 0.3f, 0.6f, 0 }, { 1, 1, 0 } };
-                FxCurves c { ShapeTable (s), ShapeTable() };
+                FxCurves c { ShapeTable (s), ShapeTable(), response, DrawnFilter::usual() };
                 s.points = { { 0, 0, 0 }, { 0.5f, 0.9f, 0 }, { 1, 1, 0 } }; c.b = ShapeTable (s);
-                if (t == FxKind::Swarm && k == SwarmRetrigger) // a note in the middle
+                if ((t == FxKind::Swarm && k == SwarmRetrigger) || (t == FxKind::Shifter && k == ShiftRetrigger)) // a note in the middle
                 {
                     auto fx = makeEffect (t); fx->prepare (48000);
                     std::array<float, kFxParams> a {}; for (size_t i = 0; i < list.size(); ++i) a[i] = list[i].def;
@@ -189,7 +195,7 @@ TEST_CASE ("Effects: every setting is heard", "[quick]")
                     for (int i = 0; i < 48000; i += 16) { FxClock now; now.notes = i > 20000; fx->step (a.data(), mix, 16, now, nullptr); fx->process (y.l.data() + i, y.r.data() + i, 16); }
                     return y;
                 }
-                FxClock clock; if (t == FxKind::Delay) clock.bpm = 400;
+                FxClock clock; if (t == FxKind::Delay || t == FxKind::Shifter) clock.bpm = 400;
                 return through (t, w, l, r, 48000, mix, clock, &c);
             };
             const auto& info = list[size_t (k)];
@@ -211,7 +217,7 @@ TEST_CASE ("Effects: every setting is heard", "[quick]")
         // And the mix, from nothing to everything. Those that saturate turn the phase of the dry sound as well.
         const auto dry = through (t, {}, l, r, 48000, 0);
         CAPTURE (fxName (t));
-        if (t != FxKind::Swarm && t != FxKind::Drive && t != FxKind::Filter) CHECK (analysis::differenceDb (dry.l, l) < -90);
+        if (t != FxKind::Swarm && t != FxKind::Drive && t != FxKind::Filter && t != FxKind::SplitLowHigh && t != FxKind::SplitThree) CHECK (analysis::differenceDb (dry.l, l) < -90); // the crossovers turn the phase, dry sound included
     }
     measure ("effect_settings", silent, "<=", 0, "without effect");
 }

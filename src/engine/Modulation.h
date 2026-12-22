@@ -45,8 +45,8 @@ struct ModPlan
     enum : uint32_t { Other = 1u << 31 };
     uint32_t touched = 0;             // by a route, in each voice: a bit for each oscillator, Other for what the rest of the voice relies on
     std::array<uint8_t, P::Count> toVoice {}, toGlobal {}; // destinations of the two lists
-    std::array<ShapeTable, kNumLfos> lfo;
+    std::array<LfoCurves, kNumLfos> lfo, path;
     ShapeTable velocity, note;
 };
-std::shared_ptr<ModPlan> compile (const std::vector<Route>&, const std::array<Shape, kNumLfos>&, const Shape& velocity, const Shape& note);
+std::shared_ptr<ModPlan> compile (const std::vector<Route>&, const std::array<Shape, kNumLfos>&, const std::array<Path, kNumLfos>&, const Shape& velocity, const Shape& note);
 }

@@ -58,6 +58,9 @@ struct Engine::Shared
 {
     houle::Lfo lfo[numLfos];
     Glide wheel, pressure, bend;
+    // The mixer: where each strip goes, whether it is heard; the same for the buses and the four mixes.
+    Glide place[numStrips][numMixes], open[numStrips], busPlace[2][busPlaces], mixOpen[numMixes];
+    bool turning = true;
 };
 
 struct Engine::Voice
@@ -84,8 +87,10 @@ struct Engine::Voice
     bool dying = false;
     houle::Filter filter[numFilters];
     struct Ramp { float v = 0, d = 0; void to (float x, float k, bool snap) noexcept { if (snap) { v = x; d = 0; } else d = (x - v) * k; } float next() noexcept { return v += d; } };
-    Ramp send[numSources][numFilters + 1];        // to each filter, then around them
-    Ramp out[numFilters], series;
+    Ramp send[numSources][numFilters];           // to each filter
+    Ramp to[numStrips][numMixes];                // to each mix
+    Ramp out[numFilters][2], series;
+    uint32_t goes[numStrips] {}, mixes = 0;      // which mixes get something: a bit for each
     bool filterRuns[numFilters] {}, fresh = true, away[numSources] {}; // away: silent sources, not followed
     float lastOut[numNodes] {};                // last sample of each part, for the loops between them
     int order[numNodes] { NodeA, NodeB, NodeC, NodeSub, NodeNoise, NodeFilter1, NodeFilter2 };
@@ -108,7 +113,7 @@ Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
     const auto& r = registry();
     for (size_t i = 0; i < r.size(); ++i) target[i] = r[i].defaultNorm();
     for (auto& d : dirty) d = ~0ull;
-    prepareWarps(); prepareSamples();
+    prepareWarps(); prepareSamples(); prepareChaos();
     setPatch (Patch());
     prepare (48000);
 }
@@ -144,14 +149,15 @@ void Engine::setPatch (const Patch& p)
         static const std::shared_ptr<const RemapSet> straight = make (Route::straight()); // the usual one, shared
         remapSlots[i].publish (p.remaps[i] == Route::straight() ? straight : make (p.remaps[i]));
     }
-    planSlot.publish (compile (p.routes, p.lfos, p.velocity, p.note));
+    planSlot.publish (compile (p.routes, p.lfos, p.paths, p.velocity, p.note));
+    if (const auto now = drawnSlot.latest(); ! now || *now != p.drawn) drawnSlot.publish (std::make_shared<const DrawnSet> (p.drawn));
     if (noiseSlot.latest() != p.noise) noiseSlot.publish (p.noise);
     for (size_t i = 0; i < tableSlots.size(); ++i)
         if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
 }
 void Engine::collect()
 {
-    planSlot.collect(); noiseSlot.collect(); racks.collect();
+    planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect();
     for (auto& s : tableSlots) s.collect();
     for (auto& s : remapSlots) s.collect();
 }
@@ -181,12 +187,16 @@ void Engine::reset() noexcept
     for (auto& d : dirty) d.store (~0ull);
     for (auto& s : tableSlots) s.adopt();
     for (int i = 0; i < int (remapSlots.size()); ++i) adoptCurves (i);
-    noiseSlot.adopt();
+    noiseSlot.adopt(); drawnSlot.adopt();
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
     applyQuality();
     racks.reset();
-    for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
+    place (shared[0], 1); shared[1] = shared[0];
+    for (int m = 0; m < numMixes; ++m) { for (int c = 0; c < 2; ++c) { down2[m][c].reset(); down4[m][c].reset(); } since[m] = 1 << 20; }
+    for (auto& m : stripGain) for (auto& g : m) g = {};
+    for (auto& b : busTo) for (auto& g : b) g = {};
+    startMix = true;
     globalSources = {};
     globalSources[Source::Constant] = 1;
     globalSources[Source::PitchBend] = 0.5f;
@@ -207,7 +217,7 @@ void Engine::applyQuality() noexcept
 
 void Engine::setOversampling (int factor) noexcept
 {
-    for (int c = 0; c < 2; ++c) { down2[c].reset(); down4[c].reset(); }
+    for (int m = 0; m < numMixes; ++m) for (int c = 0; c < 2; ++c) { down2[m][c].reset(); down4[m][c].reset(); }
     oversampling = factor;
     const size_t each = filterMemory.size() / size_t (maxVoices * numFilters);
     float* memory = filterMemory.data();
@@ -238,6 +248,7 @@ void Engine::pickUpChanges (bool snap) noexcept
             const size_t i = w * 64 + size_t (b);
             if (i >= P::Count) break;
             goal[i] = target[i].load (std::memory_order_relaxed);
+            if (int (i) >= mixBase) shared[0].turning = true;
             if (snap || info (int (i)).discrete() || still || (P::isFx (int (i)) && ! racks.heard (fxSlotOf (int (i)))))
             {
                 norm[i] = mid[i] = goal[i];
@@ -349,7 +360,7 @@ LfoSettings Engine::lfoSettings (int l, const float* v) const noexcept
     const float* p = v + lfo (l, 0);
     LfoSettings s;
     s.mode = LfoSettings::Mode (int (p[LfoMode]));
-    s.direction = LfoSettings::Direction (int (p[LfoDirection]));
+    s.direction = LfoSettings::Direction (int (p[LfoDirection])); s.kind = int (p[LfoType]);
     s.phase = p[LfoPhase] / 360; s.rise = p[LfoRise]; s.delay = p[LfoDelay]; s.smooth = p[LfoSmooth];
     if (p[LfoSync] > 0.5f)
     {
@@ -366,7 +377,7 @@ void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead)
 {
     const auto s = lfoSettings (l, v);
     const float* p = v + lfo (l, 0);
-    const auto& t = plan->lfo[size_t (l)];
+    const auto& t = curvesOf (l, s.kind);
     if (s.mode == LfoSettings::Free && p[LfoHost] > 0.5f && transport.playing)
     {
         const double c = p[LfoSync] > 0.5f ? transport.ppq * s.cyclesPerSample * rate * 60 / transport.bpm : transport.seconds * s.cyclesPerSample * rate;
@@ -399,7 +410,8 @@ void Engine::prime (Voice& v) noexcept
         if (plan->lfosUsed >> l & 1)
         {
             if (! sharedLfo (l)) advanceLfo (v.at().lfo[l], l, v.v.data(), 0, 0);
-            v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[0].lfo[l].out : v.at().lfo[l].out;
+            const auto& o = sharedLfo (l) ? shared[0].lfo[l] : v.at().lfo[l];
+            v.src[size_t (Source::Lfo1 + l)] = o.out; v.src[size_t (Source::LfoY1 + l)] = o.outY;
         }
     applyRoutes (plan->voice, v.src.data(), v.v.data(), v.each);
 }
@@ -513,9 +525,10 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     for (int l = 0; l < numLfos; ++l)
         if (int (base[lfo (l, LfoMode)]) != LfoSettings::Free && ! (keep && connected))
         {
-            v->at().lfo[l].trigger();
+            const auto seed = uint32_t (notes * numLfos + uint64_t (l)) + 1;
+            v->at().lfo[l].trigger (seed);
             v->end().lfo[l] = v->at().lfo[l];
-            if (base[lfo (l, LfoMono)] > 0.5f && ! connected) shared[0].lfo[l].trigger();
+            if (base[lfo (l, LfoMono)] > 0.5f && ! connected) shared[0].lfo[l].trigger (seed);
         }
 
     // From here on the values are those of this note, modulations included.
@@ -657,6 +670,29 @@ void Engine::moveOn (Shared& m, int n, int ahead) noexcept
         if (plan->lfosUsed >> l & 1) advanceLfo (m.lfo[l], l, real.data(), n, ahead);
     const float k = idle > 0 ? 1.0f : follow (n);
     for (auto* g : { &m.wheel, &m.pressure, &m.bend }) g->move (k);
+    if (m.turning) place (m, k);
+}
+
+void Engine::place (Shared& m, float k) noexcept
+{
+    m.turning = false;
+    const auto turn = [&] (Glide& g, bool on) { g.goal = on ? 1.0f : 0.0f; if (k >= 1) g.jump (g.goal); else g.move (k); m.turning |= ! g.still(); };
+    for (int s = 0; s < numStrips; ++s)
+    {
+        for (int d = 0; d < numMixes; ++d) turn (m.place[s][d], int (base[strip (s, StripOut)]) == d);
+        turn (m.open[s], base[strip (s, StripMute)] < 0.5f);
+    }
+    for (int d = 0; d < numMixes; ++d) turn (m.mixOpen[d], base[mixStrip (d, MixMute)] < 0.5f);
+    // Each bus may feed the other, but not both at once: then the second one goes to the main mix. The way that
+    // closes does so before the other one opens.
+    const bool one = int (base[busOut (0)]) == BusToOther, two = int (base[busOut (1)]) == BusToOther && ! one;
+    const auto free = [] (const Glide& g) { return g.value == 0 && g.goal == 0; };
+    turn (m.busPlace[1][BusToOther], two && free (m.busPlace[0][BusToOther]));
+    turn (m.busPlace[0][BusToOther], one && free (m.busPlace[1][BusToOther]));
+    m.turning |= m.busPlace[0][BusToOther].value != float (one) || m.busPlace[1][BusToOther].value != float (two);
+    for (int b = 0; b < 2; ++b)
+        for (int d : { int (BusToMain), int (BusToMainEffects), int (BusToDirect) })
+            turn (m.busPlace[b][d], int (base[busOut (b)]) == d || (d == BusToMain && b == 1 && one && int (base[busOut (1)]) == BusToOther));
 }
 
 void Engine::stepVoice (Voice& v, int n) noexcept
@@ -677,7 +713,11 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     v.src[Source::PolyPressure] = v.end().pressure.value;
     for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end().env[e].value();
     for (int l = 0; l < numLfos; ++l)
-        if (plan->lfosUsed >> l & 1) v.src[size_t (Source::Lfo1 + l)] = sharedLfo (l) ? shared[1].lfo[l].out : v.end().lfo[l].out;
+        if (plan->lfosUsed >> l & 1)
+        {
+            const auto& o = sharedLfo (l) ? shared[1].lfo[l] : v.end().lfo[l];
+            v.src[size_t (Source::Lfo1 + l)] = o.out; v.src[size_t (Source::LfoY1 + l)] = o.outY;
+        }
     applyRoutes (plan->voice, v.src.data(), p, v.each);
 
     const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
@@ -755,6 +795,8 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         const float higher = (pitch - 60) * q[FltKey] + v.end().vary[VaryCutoff].value;
         s.cutoff = clamp (q[FltCutoff] * (higher == 0 ? 1.0f : semitones (higher)), 5.0f, 24000.0f);
         s.resonance = q[FltRes]; s.drive = q[FltDrive]; s.clean = q[FltClean] > 0.5f; s.var = q[FltVar];
+        s.y = q[FltY];
+        if (const auto* d = drawnSlot.get()) s.drawn = (*d)[size_t (f)].get();
         s.mix = q[FltMix]; s.level = q[FltLevel]; s.spread = q[FltSpread] * 0.5f;
         v.filter[f].step (s, n * oversampling);
         if (&v == last) shownCutoffs[size_t (f)].store (s.cutoff, std::memory_order_relaxed);
@@ -769,11 +811,27 @@ void Engine::routeVoice (Voice& v, int n) noexcept
 {
     const float* p = v.v.data();
     const float k = 1 / float (n), on[] = { v.end().filterOn[0].value, v.end().filterOn[1].value };
+    const auto& g = shared[1];
+    // What goes to each mix: `rest` where its output leads, and what is sent to the buses besides.
+    const auto lead = [&] (int s, float rest, bool snap)
+    {
+        const float* q = p + strip (s, 0);
+        const float open = g.open[s].value, bus[] = { 0, q[StripBus1] * q[StripBus1], q[StripBus2] * q[StripBus2], 0 };
+        v.goes[s] = 0;
+        for (int d = 0; d < numMixes; ++d)
+        {
+            auto& r = v.to[s][d];
+            r.to ((rest * g.place[s][d].value + bus[d]) * open, k, snap);
+            if (r.v != 0 || r.d != 0) v.goes[s] |= 1u << d;
+        }
+        v.mixes |= v.goes[s];
+    };
+    v.mixes = 0;
     for (int o = 0; o < numSources; ++o)
     {
         // Silent and off: straight to where it should be, for when it comes back.
         const bool rests = o < numOscs ? ! v.osc[o].sounding() : o == SourceSub ? ! v.sub.sounding() : ! v.noise.sounding();
-        if (rests) { for (auto& r : v.send[o]) r = {}; v.away[o] = true; continue; }
+        if (rests) { for (auto& r : v.send[o]) r = {}; for (auto& r : v.to[o]) r = {}; v.goes[o] = 0; v.away[o] = true; continue; }
         const bool snap = v.fresh || v.away[o] || v.still == 3;
         v.away[o] = false;
         // Balance: both filters in full in the middle. What no filter takes goes around them.
@@ -781,11 +839,18 @@ void Engine::routeVoice (Voice& v, int n) noexcept
         // In series, a first filter that is off lets the sound through to the second.
         const float one = std::min (1.0f, 2 - 2 * b), two = std::min (1.0f, 2 * b);
         const float a[] = { in * on[0] * one, in * on[1] * std::min (1.0f, two + (1 - on[0]) * one * v.end().series.value) };
-        for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f], k, snap);
-        v.send[o][numFilters].to (1 - std::max (a[0], a[1]), k, snap);
+        for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f] * g.open[o].value, k, snap);
+        lead (o, 1 - std::max (a[0], a[1]), snap);
     }
-    for (int f = 0; f < numFilters; ++f) v.out[f].to (on[f], k, v.fresh || v.still == 3);
-    v.series.to (v.end().series.value * on[1], k, v.fresh || v.still == 3);
+    const bool snap = v.fresh || v.still == 3;
+    const float series = v.end().series.value * on[1];
+    v.series.to (series, k, snap);
+    for (int f = 0; f < numFilters; ++f)
+    {
+        const float pan = p[filterPan (f)];
+        v.out[f][0].to (on[f] * std::min (1.0f, 1 - pan), k, snap); v.out[f][1].to (on[f] * std::min (1.0f, 1 + pan), k, snap);
+        lead (numSources + f, f == 0 ? 1 - series : 1, snap);
+    }
     v.fresh = false;
     arrange (v);
 }
@@ -838,10 +903,13 @@ void Engine::beginStep() noexcept
             tableFadeAt[o] = f; tableFadeSlope[o] = 0;
         }
     }
+    if (! swapping && drawnSlot.changed() && ! asked()) { drawnSlot.adopt(); for (auto& v : voices) v.still = 0; }
     tablesStill = true;
     for (int o = 0; o < numFades; ++o) tablesStill &= tableFadeAt[o] >= 1 && tableFade[o] >= 1;
     shared[1] = shared[0];
+    const bool turning = shared[1].turning;
     moveOn (shared[1], n, n);
+    if (turning) for (auto& v : voices) v.still = 0;
     globalSources[Source::ActiveVoices] = std::min (1.0f, float (count) / std::max (1.0f, base[Polyphony]));
     globalSources[Source::ModWheel] = shared[1].wheel.value;
     globalSources[Source::ChannelPressure] = shared[1].pressure.value;
@@ -853,12 +921,21 @@ void Engine::beginStep() noexcept
         for (int s = 1; s < Source::Count; ++s)
             if (sourceInfo (s).perVoice) globalSources[size_t (s)] = last->src[size_t (s)];
     for (int l = 0; l < numLfos; ++l)
-        if ((plan->lfosUsed >> l & 1) && sharedLfo (l)) globalSources[size_t (Source::Lfo1 + l)] = shared[1].lfo[l].out; // even without a voice
+        if ((plan->lfosUsed >> l & 1) && sharedLfo (l)) { globalSources[size_t (Source::Lfo1 + l)] = shared[1].lfo[l].out; globalSources[size_t (Source::LfoY1 + l)] = shared[1].lfo[l].outY; } // even without a voice
     applyRoutes (plan->global, globalSources.data(), real.data(), last ? last->each : 0);
     if (quiet) { if (! wasQuiet) racks.sleep(); racks.rest(); }
     else racks.step (real.data() + fxBase, n, { transport.bpm, transport.ppq + n * transport.bpm / (60 * rate), transport.playing, uint32_t (notes) });
     if (quiet) volume = real[MasterVolume];
     volumeStep = (real[MasterVolume] - volume) / float (n);
+    const bool snap = quiet || std::exchange (startMix, false);
+    if (quiet && shared[1].turning) place (shared[1], 1);
+    for (int m = 0; m < numMixes; ++m)
+    {
+        const float* q = real.data() + mixStrip (m, 0);
+        const float g = q[MixLevel] * shared[1].mixOpen[m].value;
+        stripGain[m][0].to (g * std::min (1.0f, 1 - q[MixPan]), n, snap); stripGain[m][1].to (g * std::min (1.0f, 1 + q[MixPan]), n, snap);
+    }
+    for (int b = 0; b < 2; ++b) for (int d = 0; d < busPlaces; ++d) busTo[b][d].to (shared[1].busPlace[b][d].value, n, snap);
     stepLength = stepLeft = n;
 }
 
@@ -922,13 +999,25 @@ void Engine::arrange (Voice& v) noexcept
 
 struct Engine::Parts
 {
-    float x[2][kMaxSegment], in[numFilters][2][kMaxSegment], node[numNodes][kMaxSegment];
+    float x[numMixes][2][kMaxSegment], in[numFilters][2][kMaxSegment], node[numNodes][kMaxSegment];
 };
 
 void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
 {
     static constexpr float silence[kMaxSegment] {};
     const bool filtered = v.filterRuns[0] || v.filterRuns[1];
+    const bool metered = metering.load (std::memory_order_relaxed);
+    const auto spread = [&] (int s, const float* l, const float* r)
+    {
+        for (int d = 0; d < numMixes; ++d)
+            if (v.goes[s] >> d & 1)
+            {
+                auto& g = v.to[s][d];
+                float *x = b.x[d][0] + from, *y = b.x[d][1] + from;
+                if (g.d == 0) for (int i = 0; i < n; ++i) { x[i] += l[i] * g.v; y[i] += r[i] * g.v; }
+                else for (int i = 0; i < n; ++i) { const float a = g.next(); x[i] += l[i] * a; y[i] += r[i] * a; }
+            }
+    };
     uint32_t done = 0;
     for (int part : v.order)
     {
@@ -941,8 +1030,10 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
             const Sample* s = noiseSlot.get();
             if (part < NodeSub ? ! t || ! v.osc[part].sounding() : part == NodeSub ? ! v.sub.sounding() : ! s || ! v.noise.sounding()) continue;
             float own[2][kMaxSegment];
-            float *l = b.x[0] + from, *r = b.x[1] + from;
-            if (filtered) { std::fill (own[0], own[0] + n, 0.0f); std::fill (own[1], own[1] + n, 0.0f); l = own[0]; r = own[1]; }
+            float *l = b.x[0][0] + from, *r = b.x[0][1] + from;
+            // The usual case: all of it to the main mix, as it is.
+            const bool plain = ! filtered && ! metered && v.goes[part] == 1u << ToMain && v.to[part][ToMain].v == 1 && v.to[part][ToMain].d == 0;
+            if (! plain) { std::fill (own[0], own[0] + n, 0.0f); std::fill (own[1], own[1] + n, 0.0f); l = own[0]; r = own[1]; }
             if (part < NodeSub)
             {
                 std::array<const float*, 2> mod {};
@@ -954,13 +1045,15 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
             }
             else if (part == NodeSub) v.sub.render (*t, l, r, mono, n);
             else v.noise.render (*s, l, r, mono, n);
-            if (! filtered) continue;
-            auto* send = v.send[part];
-            for (int i = 0; i < n; ++i)
-            {
-                const float p = send[0].next(), q = send[1].next(), c = send[2].next();
-                for (int e = 0; e < 2; ++e) { b.in[0][e][from + i] += own[e][i] * p; b.in[1][e][from + i] += own[e][i] * q; b.x[e][from + i] += own[e][i] * c; }
-            }
+            if (plain) continue;
+            if (metered) meter (part, own[0], own[1], n, v.gain);
+            if (filtered)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float p = v.send[part][0].next(), q = v.send[part][1].next();
+                    for (int e = 0; e < 2; ++e) { b.in[0][e][from + i] += own[e][i] * p; b.in[1][e][from + i] += own[e][i] * q; }
+                }
+            spread (part, own[0], own[1]);
             continue;
         }
         const int f = part - NodeFilter1;
@@ -969,12 +1062,12 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
         v.filter[f].render (l, r, n);
         for (int i = 0; i < n; ++i)
         {
-            const float g = v.out[f].next(), s = f == 0 ? v.series.next() : 0;
-            l[i] *= g; r[i] *= g;
-            if (f == 0) { b.in[1][0][from + i] += l[i] * s; b.in[1][1][from + i] += r[i] * s; }
-            b.x[0][from + i] += l[i] * (1 - s); b.x[1][from + i] += r[i] * (1 - s);
+            l[i] *= v.out[f][0].next(); r[i] *= v.out[f][1].next();
+            if (f == 0) { const float s = v.series.next(); b.in[1][0][from + i] += l[i] * s; b.in[1][1][from + i] += r[i] * s; }
             if (mono) mono[i] = (l[i] + r[i]) * 0.5f;
         }
+        if (metered) meter (part, l, r, n, v.gain);
+        spread (part, l, r);
     }
     for (int k = 0; k < numNodes; ++k) if (v.heard >> k & 1) v.lastOut[k] = clamp (b.node[k][from + n - 1], -4.0f, 4.0f);
 }
@@ -982,15 +1075,18 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
 void Engine::render (float* l, float* r, int n) noexcept
 {
     const int m = n * oversampling;
-    std::fill (mix[0], mix[0] + m, 0.0f);
-    std::fill (mix[1], mix[1] + m, 0.0f);
+    uint32_t given = 1u << ToMain;
+    for (auto& v : voices) if (v.active) given |= v.mixes;
+    const auto each = [] (uint32_t which, auto&& f) { for (int d = 0; d < numMixes; ++d) if (which >> d & 1) f (d); };
+    each (given, [&] (int d) { for (auto& c : mix[d]) std::fill (c, c + m, 0.0f); since[d] = 0; });
     for (auto& v : voices)
     {
         if (! v.active) continue;
         // Only what this segment needs is cleared: with fast modulation it is a sample or two long.
         Parts b;
         const auto clear = [m] (float (&x)[2][kMaxSegment]) { for (auto& c : x) std::fill (c, c + m, 0.0f); };
-        clear (b.x);
+        const uint32_t to = v.mixes | 1u << ToMain;
+        each (to, [&] (int d) { clear (b.x[d]); });
         if (v.filterRuns[0] || v.filterRuns[1]) for (auto& x : b.in) clear (x);
         if (v.loops) for (int i = 0; i < m; ++i) renderParts (v, b, i, 1);
         else renderParts (v, b, 0, m);
@@ -1004,16 +1100,69 @@ void Engine::render (float* l, float* r, int n) noexcept
         for (int i = 0; i < m; ++i)
         {
             v.gain += v.dgain;
-            mix[0][i] += b.x[0][i] * v.gain; mix[1][i] += b.x[1][i] * v.gain;
+            each (to, [&] (int d) { mix[d][0][i] += b.x[d][0][i] * v.gain; mix[d][1][i] += b.x[d][1][i] * v.gain; });
         }
     }
-    for (int c = 0; c < 2; ++c)
+    for (int d = 0; d < numMixes; ++d)
     {
-        if (oversampling == 4) down4[c].down (coarse, mix[c], mix[c], n * 2);
-        if (oversampling >= 2) down2[c].down (fine, mix[c], mix[c], n);
+        if (since[d] >= 512) continue;           // nothing for long: its filters are at rest
+        if (! (given >> d & 1)) { for (auto& c : mix[d]) std::fill (c, c + m, 0.0f); if ((since[d] += n) >= 512) for (int c = 0; c < 2; ++c) { down2[d][c].reset(); down4[d][c].reset(); } }
+        for (int c = 0; c < 2; ++c)
+        {
+            if (oversampling == 4) down4[d][c].down (coarse, mix[d][c], mix[d][c], n * 2);
+            if (oversampling >= 2) down2[d][c].down (fine, mix[d][c], mix[d][c], n);
+        }
     }
-    racks.render (0, mix[0], mix[1], n);
-    for (int i = 0; i < n; ++i) { volume += volumeStep; l[i] = mix[0][i] * volume; r[i] = mix[1][i] * volume; }
+    finish (l, r, n);
+}
+
+void Engine::meter (int s, const float* l, const float* r, int n, float gain) noexcept
+{
+    float top = 0;
+    for (int i = 0; i < n; ++i) top = std::max (top, std::max (std::fabs (l[i]), std::fabs (r[i])));
+    if (top *= std::fabs (gain); top > stripPeaks[size_t (s)].load (std::memory_order_relaxed)) stripPeaks[size_t (s)].store (top, std::memory_order_relaxed);
+}
+
+void Engine::finish (float* l, float* r, int n) noexcept
+{
+    const bool metered = metering.load (std::memory_order_relaxed);
+    bool full[numMixes];
+    for (int d = 0; d < numMixes; ++d) full[d] = since[d] < 512;
+    const auto need = [&] (int d) { if (! full[d]) { for (auto& c : mix[d]) std::fill (c, c + n, 0.0f); full[d] = true; } };
+    const auto strip = [&] (int d)
+    {
+        auto &a = stripGain[d][0], &b = stripGain[d][1];
+        if (a.d != 0 || b.d != 0 || a.v != 1 || b.v != 1) for (int i = 0; i < n; ++i) { mix[d][0][i] *= a.next(); mix[d][1][i] *= b.next(); }
+        if (metered) meter (numStrips + d, mix[d][0], mix[d][1], n);
+    };
+    const auto add = [&] (Ramp& g, const float (*from)[kMaxSegment], float (*to)[kMaxSegment])
+    {
+        for (int i = 0; i < n; ++i) { const float a = g.next(); to[0][i] += from[0][i] * a; to[1][i] += from[1][i] * a; }
+    };
+    // The buses first, the one that feeds the other before it.
+    bool heard[2] {};
+    const int first = busTo[1][BusToOther].any() ? 1 : 0;
+    for (int k = 0; k < 2; ++k)
+    {
+        const int b = k == 0 ? first : 1 - first, d = ToBus1 + b;
+        if (! full[d] && racks.silent (d)) continue; // its gains are set again at the next step
+        need (d);
+        heard[b] = true;
+        racks.render (d, mix[d][0], mix[d][1], n);
+        strip (d);
+        if (k == 0 && busTo[b][BusToOther].any()) { need (ToBus1 + 1 - b); add (busTo[b][BusToOther], mix[d], mix[ToBus1 + 1 - b]); }
+        if (busTo[b][BusToMainEffects].any()) add (busTo[b][BusToMainEffects], mix[d], mix[ToMain]);
+        if (busTo[b][BusToDirect].any()) { need (ToDirect); add (busTo[b][BusToDirect], mix[d], mix[ToDirect]); }
+    }
+    racks.render (0, mix[ToMain][0], mix[ToMain][1], n);
+    strip (ToMain);
+    for (int b = 0; b < 2; ++b) if (heard[b] && busTo[b][BusToMain].any()) add (busTo[b][BusToMain], mix[ToBus1 + b], mix[ToMain]);
+    if (full[ToDirect])
+    {
+        strip (ToDirect);
+        for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) mix[ToMain][c][i] += mix[ToDirect][c][i];
+    }
+    for (int i = 0; i < n; ++i) { volume += volumeStep; l[i] = mix[ToMain][0][i] * volume; r[i] = mix[ToMain][1][i] * volume; }
 }
 
 void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv, const Transport& t) noexcept
@@ -1094,7 +1243,8 @@ void Engine::show() noexcept
         {
             const bool common = sharedLfo (i) || ! last;
             const auto& o = common ? shared[0].lfo[i] : last->at().lfo[i];
-            shownLfo[size_t (i)].store (o.position (lfoSettings (i, common ? real.data() : last->v.data()), plan->lfo[size_t (i)]), std::memory_order_relaxed);
+            shownOuts[size_t (i)][0].store (o.out, std::memory_order_relaxed); shownOuts[size_t (i)][1].store (o.outY, std::memory_order_relaxed);
+            shownLfo[size_t (i)].store (o.position (lfoSettings (i, common ? real.data() : last->v.data()), curvesOf (i, int ((common ? real.data() : last->v.data())[lfo (i, LfoType)]))), std::memory_order_relaxed);
         }
     for (int e = 0; e < numEnvs; ++e)
         shownEnv[size_t (e)].store (sounding ? float (int (last->at().env[e].current())) + std::min (0.999f, last->at().env[e].progress()) : 0, std::memory_order_relaxed);

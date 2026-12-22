@@ -9,7 +9,8 @@ enum Part { Sources, Filters, Modulators, Effects, numParts };
 int partOf (int param)
 {
     const int m = module::lockOf (param);
-    if (m == module::Effects) return Effects;
+    // Where a source goes makes sense only with the buses that receive it.
+    if (m == module::Effects || P::stripOf (param) >= 0) return Effects;
     if (m >= module::OscA && m <= module::Noise) return Sources;
     if (m == module::Filter1 || m == module::Filter2 || param == P::FilterSeries) return Filters;
     return Modulators; // envelopes, LFOs, the level they shape, and how notes are played
@@ -23,6 +24,7 @@ Sound blend (const Sound* const side[2], unsigned mask) // a bit for each part: 
     const auto& sources = side[from (Sources)]->patch;
     p.tables = sources.tables; p.remaps = sources.remaps; p.noise = sources.noise;
     p.fx = side[from (Effects)]->patch.fx;
+    p.drawn = side[from (Filters)]->patch.drawn;
 
     for (auto& r : p.routes) r = Route();
     for (auto& n : p.macroNames) n.clear();

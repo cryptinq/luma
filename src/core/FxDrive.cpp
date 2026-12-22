@@ -142,10 +142,11 @@ public:
 private:
     void clear() noexcept override { resampler.clear(); filter.prepare (fs * over, lines.data(), lines.size()); alone = 0; most = 1; }
     int64_t memory() const noexcept override { return int64_t (fs); }
-    void design (const float* p, float m, int n, const FxClock&, const FxCurves*) noexcept override
+    void design (const float* p, float m, int n, const FxClock&, const FxCurves* c) noexcept override
     {
         FilterSettings s;
         s.type = int (p[FxFltType]); s.cutoff = p[FxFltCutoff]; s.resonance = std::min (p[FxFltRes], most); s.drive = p[FxFltDrive]; s.clean = p[FxFltClean] > 0.5f; s.var = p[FxFltVar];
+        s.y = p[FxFltY]; s.drawn = c ? c->drawn.get() : nullptr;
         s.spread = p[FxFltSpread] * 0.5f; s.level = p[FxFltLevel]; s.mix = m;
         filter.step (s, n * over);
         // At full resonance it sings by itself: two seconds after the last sound it is made to stop.

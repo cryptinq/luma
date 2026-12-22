@@ -21,7 +21,7 @@ enum Env : int { EnvAttack, EnvHold, EnvDecay, EnvSustain, EnvRelease, EnvCurveA
 constexpr int numEnvs = 4, envBase = matrixBase + numRoutes;
 constexpr int env (int e, int p) { return envBase + e * EnvParams + p; }
 
-enum Lfo : int { LfoMode, LfoSync, LfoRate, LfoDivision, LfoTriplet, LfoDotted, LfoTimesTen, LfoHost, LfoPhase, LfoRise, LfoDelay, LfoSmooth, LfoDirection, LfoMono, LfoParams };
+enum Lfo : int { LfoMode, LfoSync, LfoRate, LfoDivision, LfoTriplet, LfoDotted, LfoTimesTen, LfoHost, LfoPhase, LfoRise, LfoDelay, LfoSmooth, LfoDirection, LfoMono, LfoType, LfoParams };
 constexpr int numLfos = 10, lfoBase = envBase + numEnvs * EnvParams;
 constexpr int lfo (int i, int p) { return lfoBase + i * LfoParams + p; }
 constexpr bool isLfo (int p) { return p >= lfoBase && p < lfoBase + numLfos * LfoParams; }
@@ -38,7 +38,7 @@ constexpr int warp (int slot, int p) { return OscWarp + slot * WarpParams + p; }
 constexpr int numOscs = 3, oscBase = lfoBase + numLfos * LfoParams;
 constexpr int osc (int o, int p) { return oscBase + o * OscParams + p; }
 
-enum Flt : int { FltOn, FltType, FltCutoff, FltRes, FltDrive, FltClean, FltVar, FltMix, FltLevel, FltSpread, FltKey, FltParams };
+enum Flt : int { FltOn, FltType, FltCutoff, FltRes, FltDrive, FltClean, FltVar, FltMix, FltLevel, FltSpread, FltKey, FltY, FltParams };
 
 enum Sub : int { SubOn, SubShape, SubOctave, SubCoarse, SubPhase, SubLevel, SubPan, SubRoute, SubBalance, SubParams };
 constexpr int subBase = oscBase + numOscs * OscParams;
@@ -69,5 +69,20 @@ constexpr int numFxSlots = 32, fxBase = varyBase + maxVarySteps * VaryParams;
 constexpr int fx (int slot, int p) { return fxBase + slot * FxSlotParams + p; }
 constexpr bool isFx (int p) { return p >= fxBase && p < fxBase + numFxSlots * FxSlotParams; }
 
-constexpr int Count = fxBase + numFxSlots * FxSlotParams;
+// The mixer. A strip for each source, then for each filter: where what no filter takes goes, how much goes to
+// each bus besides. Level and pan are those of the source; the filters have a pan of their own.
+enum Strip : int { StripOut, StripBus1, StripBus2, StripMute, StripParams };
+enum : int { ToMain, ToBus1, ToBus2, ToDirect, Nowhere }; // values of StripOut; the first four are also the mixes
+constexpr int numStrips = numSources + numFilters, numMixes = 4, mixBase = fxBase + numFxSlots * FxSlotParams;
+constexpr int strip (int s, int p) { return mixBase + s * StripParams + p; }
+constexpr int stripOf (int i) { return i >= mixBase && i < mixBase + numStrips * StripParams ? (i - mixBase) / StripParams : -1; }
+constexpr int filterPan (int f) { return mixBase + numStrips * StripParams + f; }
+// Then what the four mixes become: main, the two buses, direct.
+enum MixStrip : int { MixLevel, MixPan, MixMute, MixParams };
+constexpr int mixStripBase = filterPan (numFilters);
+constexpr int mixStrip (int m, int p) { return mixStripBase + m * MixParams + p; }
+enum : int { BusToMain, BusToMainEffects, BusToOther, BusToDirect, busPlaces }; // where a bus goes after its effects
+constexpr int busOut (int b) { return mixStripBase + numMixes * MixParams + b; }
+
+constexpr int Count = busOut (2);
 }

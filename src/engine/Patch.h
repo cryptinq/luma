@@ -17,6 +17,8 @@ struct Patch
 {
     std::vector<Route> routes { size_t (P::numRoutes) };
     std::array<Shape, kNumLfos> lfos;
+    std::array<Path, kNumLfos> paths;
+    std::array<std::shared_ptr<const DrawnFilter>, P::numFilters> drawn { DrawnFilter::usual(), DrawnFilter::usual() };
     Shape velocity = Route::straight(), note = Route::straight();
     std::array<std::string, kNumMacros> macroNames;
     std::array<std::shared_ptr<const Wavetable>, P::numOscs> tables;

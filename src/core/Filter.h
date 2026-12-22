@@ -1,5 +1,7 @@
 #pragma once
 #include "core/Math.h"
+#include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -32,12 +34,36 @@ int findFilterType (const std::string& id); // -1 when unknown
 bool filterVarText (int type, float var, std::string& out);
 bool filterVarParse (int type, const std::string& in, float& var);
 
+// Four filters drawn by the user, at the corners of a square: a point in it goes from one to the other.
+// Frequencies are those heard when the cutoff is at 1 kHz.
+struct DrawnElement
+{
+    enum : int { Low, High, Band, Notch, Bell, Count };
+    int kind = Low;
+    float hz = 1000, q = 0.707f, gain = 0;       // gain: dB, of a bell
+    bool operator== (const DrawnElement&) const = default;
+};
+struct DrawnFilter
+{
+    static constexpr int corners = 4, most = 8;  // most: elements in each
+    std::array<std::vector<DrawnElement>, corners> states; // x: 0 then 1; y: 0 for the first two
+    static std::shared_ptr<const DrawnFilter> make (std::array<std::vector<DrawnElement>, corners>); // puts everything in range
+    static std::shared_ptr<const DrawnFilter> usual();
+    static const std::vector<std::pair<const char*, std::shared_ptr<const DrawnFilter>>>& presets(); // of the four at once
+    static const std::vector<std::pair<const char*, std::vector<DrawnElement>>>& statePresets(); // of one
+    bool operator== (const DrawnFilter& o) const { return states == o.states; }
+    uint32_t id = 0;                             // of its own
+};
+
 struct FilterSettings
 {
     int type = 0;
     float cutoff = 1000, resonance = 0, drive = 0, var = 0.5f, mix = 1, level = 1;
     float spread = 0;    // semitones: left goes down, right goes up
     bool clean = false;  // drive without saturation
+    float y = 0.5f;      // of the drawn filter; var is x
+    const DrawnFilter* drawn = nullptr; // only read during step()
+    uint32_t drawnId = 0; // set by step()
     bool operator== (const FilterSettings&) const = default;
 };
 
@@ -79,6 +105,13 @@ private:
     V s[numStates];
     float cleanly = 0;           // 0: saturated drive, 1: clean drive. Glides, so that the switch does not click
     V pre { 1 }, dpre, louder { 1 }, dlouder, wet { 1 }, dwet, gain { 1 }, dgain;
+    // The drawn filter: two-pole sections one after the other, solved, that go from one place to the next.
+    struct Cell { V c[6]; };                     // a1, a2, a3, then how much of the input, of the band and of the low
+    void designCells (const FilterSettings&, Cell*, int& used) const noexcept;
+    Cell cells[DrawnFilter::most], cellSteps[DrawnFilter::most];
+    V cellStates[DrawnFilter::most][2];
+    int numCells = 0;
+    bool cellsMove = false;
     float drive = 0, ddrive = 0;
     float gate = 1, gateStep = 0, cleanStep = 0; // hides a change of type
     float phase[2] {};

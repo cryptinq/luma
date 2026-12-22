@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Convolver.h"
 #include "core/Filter.h"
 #include "core/Halfband.h"
 #include "core/Lfo.h"
@@ -31,14 +32,25 @@ enum Delay : int { DelaySync, DelayLeft, DelayRight, DelayDivLeft, DelayDivRight
 enum Comp : int { CompThreshold, CompRatio, CompAttack, CompRelease, CompGain, CompBands, CompLow, CompMid, CompHigh, CompUp, CompSplit1, CompSplit2 };
 enum Reverb : int { ReverbKind, ReverbSize, ReverbDecay, ReverbPre, ReverbLowCut, ReverbHighCut, ReverbDamp, ReverbWidth, ReverbDepth, ReverbRate };
 enum Eq : int { EqLowKind, EqLowFreq, EqLowQ, EqLowGain, EqHighKind, EqHighFreq, EqHighQ, EqHighGain };
-enum FxFilter : int { FxFltType, FxFltCutoff, FxFltRes, FxFltDrive, FxFltClean, FxFltVar, FxFltSpread, FxFltLevel };
+enum FxFilter : int { FxFltType, FxFltCutoff, FxFltRes, FxFltDrive, FxFltClean, FxFltVar, FxFltSpread, FxFltLevel, FxFltY };
 enum Swarm : int { SwarmVoices, SwarmRate, SwarmDetune, SwarmRetrigger, SwarmMix, SwarmSize, SwarmWide };
+enum Shifter : int { ShiftAmount, ShiftRange, ShiftBalance, ShiftSpread, ShiftSync, ShiftTime, ShiftDivision, ShiftFeedback, ShiftRetrigger, ShiftLevel };
+enum Convolution : int { ConvPre, ConvLength, ConvLow, ConvHigh, ConvGain };
+enum Utility : int { UtilGain, UtilPan, UtilWidth, UtilMono, UtilMonoFreq, UtilInvertLeft, UtilInvertRight, UtilSwap, UtilDc, UtilLow, UtilHigh };
 }
-struct FxKind { enum : int { Drive, Flanger, Phaser, Chorus, Delay, Compressor, Reverb, Eq, Filter, Swarm, Count }; };
+struct FxKind { enum : int { Drive, Flanger, Phaser, Chorus, Delay, Compressor, Reverb, Eq, Filter, Swarm, Shifter, Convolution, Utility, SplitLowHigh, SplitThree, SplitMidSide, Count }; };
+constexpr int kLanes = 3;                        // at most in a splitter
+constexpr int fxLanes (int type) { return type == FxKind::SplitThree ? 3 : type == FxKind::SplitLowHigh || type == FxKind::SplitMidSide ? 2 : 0; } // 0: not a splitter
+const char* fxLaneName (int type, int lane);
 
 // What an effect needs to know besides its settings.
 struct FxClock { double bpm = 120, ppq = 0; bool playing = false; uint32_t notes = 0; }; // ppq: at the end of the step. notes: played so far
-struct FxCurves { ShapeTable a, b; };            // drawn by the user, for the distortion
+struct FxCurves                                  // what the user drew or loaded in a module
+{
+    ShapeTable a, b;                             // for the distortion
+    std::shared_ptr<const Impulse> impulse;      // for the convolution
+    std::shared_ptr<const DrawnFilter> drawn;    // for the filter
+};
 
 // One stereo effect. step() gives the settings to reach n samples later, render() may then be called
 // several times until those n samples are done. No allocation after prepare().
@@ -51,6 +63,11 @@ public:
     void step (const float* values, float mix, int n, const FxClock&, const FxCurves*) noexcept;
     void process (float* l, float* r, int n) noexcept;
     bool silent() const noexcept { return loud > memory(); } // nothing more will come out if nothing comes in
+    // A splitter is not processed: it is asked for its lanes, whose modules are then processed, then for their sum.
+    using Lanes = float[kLanes][2][kTick];
+    void split (const float* l, const float* r, Lanes&, int n) noexcept;
+    virtual int lanes() const noexcept { return 0; }
+    virtual void join (const Lanes&, float*, float*, int) noexcept {}
     // For the interface. Any thread.
     virtual float meter (int) const noexcept { return 0; }
     virtual bool scope (float*, int) const noexcept { return false; } // the last samples it gave, in mono
@@ -65,6 +82,7 @@ protected:
     virtual void clear() noexcept = 0;           // short: delay lines are forgotten, not erased
     virtual void design (const float* p, float mix, int n, const FxClock&, const FxCurves*) noexcept = 0;
     virtual void render (float* l, float* r, int n) noexcept = 0; // in place: the wet sound, or both when it mixes itself
+    virtual void divide (const float*, const float*, Lanes&, int) noexcept {}
     virtual int64_t memory() const noexcept = 0; // samples during which it can still speak after the last thing it was told
     void heard (float level) noexcept { if (level > 1e-6f) loud = 0; } // for effects that feed themselves
     enum class Mixing { Linear, Send, Own };     // Send: at the middle both are in full

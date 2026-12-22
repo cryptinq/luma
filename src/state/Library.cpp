@@ -100,7 +100,7 @@ static juce::File placeOf (const juce::String& entry, const juce::String& pack)
     const bool preset = name.endsWithIgnoreCase ("." HOULE_PRESET_EXTENSION);
     if (! preset && ! juce::File::createFileWithoutCheckingPath ("/" + name).hasFileExtension (contents)) return {};
     // One of ours says where things go. In any other, presets and sounds go under the name of the pack.
-    const bool ours = parts.size() > 1 && (preset ? parts[0] == "Presets" || parts[0] == "Modules" : parts[0] == "Wavetables" || parts[0] == "Noises");
+    const bool ours = parts.size() > 1 && (preset ? parts[0] == "Presets" || parts[0] == "Modules" : parts[0] == "Wavetables" || parts[0] == "Noises" || parts[0] == "Impulses");
     if (! ours) { parts.insert (0, pack); parts.insert (0, preset ? "Presets" : "Wavetables"); }
     auto f = userFolder();
     for (auto& p : parts) f = f.getChildFile (p);

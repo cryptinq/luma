@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/Mixer.h"
 #include "ui/Browser.h"
 #include "ui/Effects.h"
 #include "ui/TableEditor.h"

@@ -72,6 +72,51 @@ static Shape toShape (const var& v, Shape otherwise)
     return s;
 }
 
+// A path: x, y for each point. A drawn filter: four lists of kind, frequency, Q, gain.
+static var toVar (const Path& p)
+{
+    auto* o = new Object(); var v (o);
+    juce::Array<var> a;
+    for (auto& q : p.points) { a.add (double (q.x)); a.add (double (q.y)); }
+    o->setProperty ("points", a); o->setProperty ("closed", p.closed); o->setProperty ("round", p.round);
+    return v;
+}
+static Path toPath (const var& v)
+{
+    Path p;
+    const auto* a = v["points"].getArray();
+    if (! a || a->size() < 4) return p;
+    p.points.clear();
+    for (int i = 0; i + 1 < a->size() && p.points.size() < 256; i += 2) p.points.push_back ({ number (a->getReference (i), 0, 1, 0.5f), number (a->getReference (i + 1), 0, 1, 0.5f) });
+    p.closed = bool (v.getProperty ("closed", true)); p.round = bool (v.getProperty ("round", true));
+    return p;
+}
+static const char* const elementNames[] = { "low", "high", "band", "notch", "bell" };
+static_assert (std::size (elementNames) == DrawnElement::Count);
+static var toVar (const DrawnFilter& f)
+{
+    juce::Array<var> all;
+    for (auto& s : f.states)
+    {
+        juce::Array<var> a;
+        for (auto& e : s) { a.add (elementNames[e.kind]); a.add (double (e.hz)); a.add (double (e.q)); a.add (double (e.gain)); }
+        all.add (a);
+    }
+    return all;
+}
+static std::shared_ptr<const DrawnFilter> toDrawn (const var& v)
+{
+    const auto* a = v.getArray();
+    if (! a) return DrawnFilter::usual();
+    std::array<std::vector<DrawnElement>, DrawnFilter::corners> states;
+    for (int s = 0; s < a->size() && s < DrawnFilter::corners; ++s)
+        if (const auto* e = a->getReference (s).getArray())
+            for (int i = 0; i + 3 < e->size() && states[size_t (s)].size() < size_t (DrawnFilter::most); i += 4)
+                for (int k = 0; k < DrawnElement::Count; ++k)
+                    if (e->getReference (i).toString() == elementNames[k]) states[size_t (s)].push_back ({ k, number (e->getReference (i + 1), 20, 20000, 1000), number (e->getReference (i + 2), 0.2f, 24, 0.707f), number (e->getReference (i + 3), -24, 24, 0) });
+    return DrawnFilter::make (std::move (states));
+}
+
 static void chunk (juce::OutputStream& s, const char* tag, const void* data, size_t size)
 {
     s.write (tag, 4);
@@ -136,6 +181,27 @@ static juce::File fileAt (const juce::String& path) // never outside the folder,
     return f.isAChildOf (userFolder()) && f.existsAsFile() ? f : juce::File();
 }
 
+static bool same (const Sample& a, const Sample& b)
+{
+    if (a.length() != b.length() || a.rate() != b.rate()) return false;
+    for (int c = 0; c < 2; ++c) if (! std::equal (a.channel (c), a.channel (c) + a.length(), b.channel (c))) return false;
+    return true;
+}
+static juce::String fileOfSample (const char* folder, const Sample& s)
+{
+    return fileOf (folder, utf8 (s.name()), [&] (const juce::File& f) { juce::String error; const auto t = loadSample (f, error); return t && same (*t, s); });
+}
+static void sampleChunk (juce::OutputStream& s, const char* tag, int slot, const Sample& x) // slot: -1 when it says nothing
+{
+    juce::MemoryBlock flac;
+    if (! encodeSample (x, flac)) return;
+    juce::MemoryOutputStream w;
+    if (slot >= 0) w.writeInt (slot);
+    w.writeString (utf8 (x.name()));
+    w.write (flac.getData(), flac.getSize());
+    chunk (s, tag, w.getData(), w.getDataSize());
+}
+
 void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 {
     const auto& r = registry();
@@ -172,6 +238,10 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
         routes.add (v);
     }
     for (auto& l : p.lfos) lfos.add (toVar (l));
+    juce::Array<var> paths, drawn;
+    for (size_t i = 0; i < p.paths.size(); ++i) if (! (p.paths[i] == Path())) { auto v = toVar (p.paths[i]); v.getDynamicObject()->setProperty ("lfo", int (i)); paths.add (v); }
+    for (auto& d : p.drawn) drawn.add (! d || *d == *DrawnFilter::usual() ? var() : toVar (*d));
+    root->setProperty ("paths", paths); root->setProperty ("drawnFilters", drawn);
     for (auto& m : p.macroNames) macros.add (juce::String::fromUTF8 (m.c_str()));
     root->setProperty ("routes", routes); root->setProperty ("lfos", lfos); root->setProperty ("macros", macros);
     root->setProperty ("velocityCurve", toVar (p.velocity)); root->setProperty ("noteCurve", toVar (p.note));
@@ -181,6 +251,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
         if (! (p.remaps[i] == straight)) { auto v = toVar (p.remaps[i]); v.getDynamicObject()->setProperty ("slot", int (i)); remaps.add (v); }
     root->setProperty ("remaps", remaps);
     juce::Array<var> racks, modules;
+    std::vector<int> impulses;           // slots whose response goes in the file
     for (auto& rack : p.fx.racks) { juce::Array<var> a; for (int s : rack) a.add (s + 1); racks.add (a); }
     for (size_t i = 0; i < p.fx.slots.size(); ++i)
         if (const auto& m = p.fx.slots[i]; m.type >= 0)
@@ -189,6 +260,22 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             o->setProperty ("slot", int (i) + 1);
             o->setProperty ("type", fxTypes()[size_t (m.type)].id);
             if (! (m.curves == FxPatch::Slot().curves)) o->setProperty ("curves", juce::Array<var> { toVar (m.curves[0]), toVar (m.curves[1]) });
+            if (m.type == FxKind::Filter && m.drawn && ! (*m.drawn == *DrawnFilter::usual())) o->setProperty ("drawn", toVar (*m.drawn));
+            if (m.type == FxKind::Convolution && m.impulse)
+            {
+                int room = -1;
+                for (int k = 0; k < int (Sample::roomNames().size()); ++k) if (m.impulse->name() == Sample::roomNames()[size_t (k)] && (m.impulse == Sample::room (k) || same (*m.impulse, *Sample::room (k)))) room = k;
+                const auto file = room >= 0 || extras.embed ? juce::String() : fileOfSample ("Impulses", *m.impulse);
+                if (room >= 0) o->setProperty ("impulse", Sample::roomNames()[size_t (room)]);
+                else if (file.isNotEmpty()) o->setProperty ("impulseFile", file);
+                else impulses.push_back (int (i));
+            }
+            if (fxLanes (m.type) > 0)
+            {
+                juce::Array<var> lanes;
+                for (int l = 0; l < fxLanes (m.type); ++l) { juce::Array<var> a; for (int s : m.lanes[size_t (l)]) a.add (s + 1); lanes.add (a); }
+                o->setProperty ("lanes", lanes);
+            }
             modules.add (v);
         }
     root->setProperty ("racks", racks); root->setProperty ("effects", modules);
@@ -196,14 +283,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     if (computed) root->setProperty ("noise", juce::String (p.noise->name()));
     juce::String noiseFile;
     if (! computed && ! extras.embed && p.noise)
-        noiseFile = fileOf ("Noises", utf8 (p.noise->name()), [&] (const juce::File& f)
-        {
-            juce::String error;
-            const auto s = loadSample (f, error);
-            if (! s || s->length() != p.noise->length() || s->rate() != p.noise->rate()) return false;
-            for (int c = 0; c < 2; ++c) if (! std::equal (s->channel (c), s->channel (c) + s->length(), p.noise->channel (c))) return false;
-            return true;
-        });
+        noiseFile = fileOfSample ("Noises", *p.noise);
     if (noiseFile.isNotEmpty()) root->setProperty ("noiseFile", noiseFile);
     // Those that come with Houle are only named.
     std::array<bool, P::numOscs> named {};
@@ -241,13 +321,8 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             for (float x : images) w.writeFloat (x);
             chunk (s, "WAVT", w.getData(), w.getDataSize());
         }
-    if (juce::MemoryBlock flac; p.noise && ! computed && noiseFile.isEmpty() && encodeSample (*p.noise, flac))
-    {
-        juce::MemoryOutputStream w;
-        w.writeString (juce::String::fromUTF8 (p.noise->name().c_str()));
-        w.write (flac.getData(), flac.getSize());
-        chunk (s, "NOIS", w.getData(), w.getDataSize());
-    }
+    if (p.noise && ! computed && noiseFile.isEmpty()) sampleChunk (s, "NOIS", -1, *p.noise);
+    for (int i : impulses) sampleChunk (s, "IMPU", i, *p.fx.slots[size_t (i)].impulse);
 }
 
 bool read (const void* data, int size, Sound& sound, Extras& extras)
@@ -257,6 +332,8 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
     s.skipNextBytes (8);
     var root;
     Sound out;
+    std::array<std::shared_ptr<const Sample>, kFxSlots> impulses;
+    juce::StringArray missing;
     while (s.getNumBytesRemaining() > 0)
     {
         if (s.getNumBytesRemaining() < 8) return false;
@@ -287,6 +364,16 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             if (auto noise = decodeSample (bytes + at, size_t (n) - at, name)) out.patch.noise = std::move (noise);
             else return false;
         }
+        if (std::memcmp (tag, "IMPU", 4) == 0)
+        {
+            juce::MemoryInputStream w (bytes, size_t (n), false);
+            const int slot = w.readInt();
+            const auto name = w.readString();
+            const auto at = size_t (w.getPosition());
+            auto x = decodeSample (bytes + at, size_t (n) - at, name);
+            if (! x) return false;
+            if (slot >= 0 && slot < kFxSlots) impulses[size_t (slot)] = std::move (x);
+        }
         s.skipNextBytes (n);
     }
     auto* values = root["params"].getDynamicObject();
@@ -300,13 +387,37 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
                 auto& m = p.fx.slots[size_t (slot)];
                 m.type = findFxType (v["type"].toString().toStdString()); // -1 when it comes from a later version
                 if (const auto* curves = v["curves"].getArray()) for (int c = 0; c < std::min (2, curves->size()); ++c) m.curves[size_t (c)] = toShape (curves->getReference (c), FxPatch::Slot::line());
+                if (v["drawn"].isArray()) m.drawn = toDrawn (v["drawn"]);
+                if (impulses[size_t (slot)]) m.impulse = impulses[size_t (slot)];
+                if (const auto room = v["impulse"].toString(); room.isNotEmpty())
+                {
+                    bool known = false;
+                    for (int k = 0; k < int (Sample::roomNames().size()); ++k) if (room == Sample::roomNames()[size_t (k)]) { m.impulse = Sample::room (k); known = true; }
+                    if (! known) missing.add ("the impulse response " + room + notInThisVersion);
+                }
+                if (const auto file = v["impulseFile"].toString(); file.isNotEmpty())
+                {
+                    juce::String error;
+                    if (auto x = loadSample (fileAt (file), error)) m.impulse = x; else missing.add ("the impulse response " + file);
+                }
             }
     std::array<bool, kFxSlots> placed {};
+    const auto fill = [&] (const var& from, std::vector<int>& to, bool lane)
+    {
+        if (const auto* list = from.getArray())
+            for (auto& v : *list)
+                if (const int slot = int (v) - 1; slot >= 0 && slot < kFxSlots && ! placed[size_t (slot)])
+                    if (const int type = p.fx.slots[size_t (slot)].type; type >= 0 && ! (lane && fxLanes (type) > 0)) { placed[size_t (slot)] = true; to.push_back (slot); }
+    };
     if (const auto* a = root["racks"].getArray())
         for (int r = 0; r < a->size() && r < kRacks; ++r)
-            if (const auto* list = a->getReference (r).getArray())
-                for (auto& v : *list)
-                    if (const int slot = int (v) - 1; slot >= 0 && slot < kFxSlots && ! placed[size_t (slot)] && p.fx.slots[size_t (slot)].type >= 0) { placed[size_t (slot)] = true; p.fx.racks[size_t (r)].push_back (slot); }
+            fill (a->getReference (r), p.fx.racks[size_t (r)], false);
+    // Then the lanes of the splitters that are in a rack: a lane holds no splitter.
+    if (const auto* a = root["effects"].getArray())
+        for (auto& v : *a)
+            if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kFxSlots && placed[size_t (slot)])
+                if (const auto* lanes = v["lanes"].getArray())
+                    for (int l = 0; l < lanes->size() && l < fxLanes (p.fx.slots[size_t (slot)].type); ++l) fill (lanes->getReference (l), p.fx.slots[size_t (slot)].lanes[size_t (l)], true);
     for (size_t i = 0; i < placed.size(); ++i) if (! placed[i]) p.fx.slots[i] = {};
     const auto& all = registry();
     for (size_t i = 0; i < all.size(); ++i) { const auto* m = meaning (i, p); out.values.push_back (toNorm (m ? *m : all[i], values->getProperty (juce::Identifier (all[i].id)), version)); }
@@ -325,13 +436,16 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         }
     if (const auto* a = root["lfos"].getArray())
         for (int i = 0; i < a->size() && i < kNumLfos; ++i) p.lfos[size_t (i)] = toShape (a->getReference (i), Shape());
+    if (const auto* a = root["paths"].getArray())
+        for (auto& v : *a) if (const int l = int (v.getProperty ("lfo", -1)); l >= 0 && l < kNumLfos) p.paths[size_t (l)] = toPath (v);
+    if (const auto* a = root["drawnFilters"].getArray())
+        for (int i = 0; i < a->size() && i < P::numFilters; ++i) p.drawn[size_t (i)] = toDrawn (a->getReference (i));
     if (const auto* a = root["macros"].getArray())
         for (int i = 0; i < a->size() && i < kNumMacros; ++i) p.macroNames[size_t (i)] = a->getReference (i).toString().substring (0, 40).toStdString();
     if (const auto* a = root["remaps"].getArray())
         for (auto& v : *a)
             if (const int slot = int (v.getProperty ("slot", -1)); slot >= 0 && slot < int (p.remaps.size())) p.remaps[size_t (slot)] = toShape (v, Route::straight());
     for (auto& x : computedNoises()) if (root["noise"].toString() == juce::String (x->name())) p.noise = x;
-    juce::StringArray missing;
     if (const auto file = root["noiseFile"].toString(); file.isNotEmpty())
     {
         juce::String error;

@@ -255,12 +255,51 @@ struct Reader
             }
             if (to.points.size() < 2 || to.points.front().x != 0 || to.points.back().x != 1) wrong ("a shape goes from 0 to 1");
         }
-        else if (word == "fx")
+        else if (word == "path")
+        {
+            const auto [which, points] = head (rest);
+            float n = 0;
+            if (which.empty() || ! number (which.substr (1), n) || n < 1 || n > kNumLfos) { wrong ("no LFO " + std::string (which)); return; }
+            auto& to = s.patch.paths[size_t (n) - 1];
+            to.points.clear();
+            for (auto p : split (points, ","))
+            {
+                const auto [x, y] = head (p);
+                PathPoint q;
+                if (! number (x, q.x) || ! number (y, q.y) || q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1) { wrong ("cannot read the point " + std::string (p)); return; }
+                to.points.push_back (q);
+            }
+            if (to.points.size() < 2) wrong ("a path has two points at least");
+        }
+        else if (word == "room") // of the last effect
+        {
+            int k = -1;
+            for (int i = 0; i < int (Sample::roomNames().size()); ++i) if (rest == Sample::roomNames()[size_t (i)]) k = i;
+            if (k < 0 || numFx == 0) wrong ("no impulse response " + std::string (rest)); else s.patch.fx.slots[size_t (numFx) - 1].impulse = Sample::room (k);
+        }
+        else if (word == "drawn") // of a filter: "drawn f1 Vowels"
+        {
+            const auto [which, name] = head (rest);
+            bool known = false;
+            for (auto& [n, d] : DrawnFilter::presets()) if (name == n && (which == "f1" || which == "f2")) { s.patch.drawn[which == "f1" ? 0 : 1] = d; known = true; }
+            if (! known) wrong ("no drawn filter " + std::string (name));
+        }
+        else if (word == "fx" || word.rfind ("fx.", 0) == 0) // fx.bus1: in that rack; fx.2.1: in the first lane of the second effect
         {
             const int type = findFxType (std::string (rest));
             if (type < 0 || numFx >= kFxSlots) { wrong ("no effect " + std::string (rest)); return; }
             auto& patch = s.patch.fx;
-            patch.slots[size_t (numFx)].type = type; patch.racks[0].push_back (numFx); fx[size_t (numFx)] = numFx;
+            auto* list = &patch.racks[0];
+            if (word == "fx.bus1") list = &patch.racks[1];
+            else if (word == "fx.bus2") list = &patch.racks[2];
+            else if (word != "fx")
+            {
+                const auto at = split (word.substr (3), ".");
+                float n = 0, lane = 0;
+                if (at.size() != 2 || ! number (at[0], n) || ! number (at[1], lane) || n < 1 || int (n) > numFx || lane < 1 || int (lane) > fxLanes (patch.slots[size_t (n) - 1].type) || fxLanes (type) > 0) { wrong ("no place " + std::string (word)); return; }
+                list = &patch.slots[size_t (n) - 1].lanes[size_t (lane) - 1];
+            }
+            patch.slots[size_t (numFx)].type = type; list->push_back (numFx); fx[size_t (numFx)] = numFx;
             const int base = P::fxBase + numFx * P::FxSlotParams;
             for (int k = 0; k < P::FxSlotParams; ++k) if (const auto* m = fxMeaning (base + k, type)) s.values[size_t (base + k)] = m->defaultNorm();
             ++numFx;

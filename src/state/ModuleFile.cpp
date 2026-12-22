@@ -38,8 +38,9 @@ juce::Result saveModule (const juce::File& f, const Sound& from, int m)
     for (int i = 0; i < size (m); ++i) s.values[size_t (first (to) + i)] = c.values[size_t (i)];
     if (m <= OscC) { s.patch.tables[size_t (m)] = c.table; for (size_t k = 0; k < 2; ++k) s.patch.remaps[size_t (m) * 2 + k] = c.curves[k]; s.patch.about.tags = { name (m) }; }
     if (m == Noise) s.patch.noise = c.noise;
+    if (m == Filter1 || m == Filter2) s.patch.drawn[0] = c.drawn;
     if (m >= Fx1) { s.patch.fx.slots[0] = c.effect; s.patch.fx.racks[0] = { 0 }; }
-    else if (m >= Lfo1) s.patch.lfos[0] = c.curves[0];
+    else if (m >= Lfo1) { s.patch.lfos[0] = c.curves[0]; s.patch.paths[0] = c.path; }
     return savePreset (f, s, true);
 }
 static juce::Result open (const juce::File& f, Sound& s, juce::StringArray& missing)
@@ -68,30 +69,37 @@ juce::Result saveRack (const juce::File& f, const Sound& from, int rack)
     auto s = nothing();
     s.patch.name = f.getFileNameWithoutExtension().toStdString();
     s.patch.fx.racks[0] = from.patch.fx.racks[size_t (rack)];
-    for (int slot : s.patch.fx.racks[0])
+    const auto take = [&] (int slot)
     {
         s.patch.fx.slots[size_t (slot)] = from.patch.fx.slots[size_t (slot)];
         for (int i = 0; i < P::FxSlotParams; ++i) s.values[size_t (P::fx (slot, i))] = from.values[size_t (P::fx (slot, i))];
-    }
+    };
+    for (int slot : s.patch.fx.racks[0]) { take (slot); for (auto& lane : from.patch.fx.slots[size_t (slot)].lanes) for (int child : lane) take (child); }
     return savePreset (f, s, true);
 }
 juce::Result loadRack (const juce::File& f, Processor& p, int rack, juce::StringArray& missing)
 {
     Sound s;
     if (const auto r = open (f, s, missing); r.failed()) return r;
+    bool full = false;
     p.beginEdit();
     {
         const EffectsHeld held (p);
         const auto old = p.patch().fx.racks[size_t (rack)];
         for (int slot : old) module::removeEffect (p, slot);
-        for (int slot : s.patch.fx.racks[0])
+        const auto put = [&] (int slot, const module::Place& place)
         {
             auto c = module::copy (s, module::Fx1 + slot);
             c.lines.clear();
-            if (const int to = module::addEffect (p, rack, c.effect.type); to >= 0) module::paste (p, module::Fx1 + to, c, false);
-        }
+            const int to = module::addEffect (p, place, c.effect.type);
+            if (to >= 0) module::paste (p, module::Fx1 + to, c, false); else full = true;
+            return to;
+        };
+        for (int slot : s.patch.fx.racks[0])
+            if (const int to = put (slot, rack); to >= 0)
+                for (int l = 0; l < kLanes; ++l) for (int child : s.patch.fx.slots[size_t (slot)].lanes[size_t (l)]) put (child, { rack, to, l });
     }
     p.endEdit();
-    return juce::Result::ok();
+    return full ? juce::Result::fail ("A sound holds " + juce::String (kFxSlots) + " effects at most: the last ones of this rack were left out.") : juce::Result::ok();
 }
 }

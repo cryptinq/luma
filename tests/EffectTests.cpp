@@ -37,7 +37,17 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
     if (d >= P::noiseBase && d < P::filterBase) { put (P::noise (P::NoiseOn), 1); put (P::noise (P::NoiseStartRandom), d == P::noise (P::NoiseStartRandom) ? 0.3f : 0.0f); if (d == P::noise (P::NoiseLoop)) put (P::noise (P::NoiseCoarse), 40); }
     put (P::PortaTime, 0.1f); put (P::BendUp, 5);
     const auto isBalance = [&] { for (int s = 0; s < P::numSources; ++s) if (d == P::sourceBalance (s) || d == P::sourceRoute (s)) return true; return false; };
-    if (d >= P::filterBase || isBalance())
+    // The mixer: every source plays, only its own filter is on, and a bus that is looked at gets something.
+    if (d >= P::mixBase)
+    {
+        put (P::sub (P::SubOn), 1); put (P::noise (P::NoiseOn), 1); put (P::noise (P::NoiseStartRandom), 0);
+        for (int f = 0; f < P::numFilters; ++f)
+            if (P::stripOf (d) == P::numSources + f || d == P::filterPan (f)) { put (P::filter (f, P::FltOn), 1); put (P::filter (f, P::FltCutoff), 900); for (int o = 0; o < P::numSources; ++o) put (P::sourceBalance (o), float (f)); }
+        for (int m = P::ToBus1; m <= P::ToDirect; ++m) if ((d >= P::mixStrip (m, 0) && d < P::mixStrip (m, P::MixParams)) || (m < P::ToDirect && d == P::busOut (m - 1))) put (P::strip (0, P::StripOut), float (m));
+        put (P::mixStrip (P::ToMain, P::MixLevel), d == P::mixStrip (P::ToMain, P::MixLevel) ? 1.0f : 0.6f);
+    }
+    if (d >= P::filterBase && d < P::filterBase + P::numFilters * P::FltParams && (d - P::filterBase) % P::FltParams == P::FltY) put (d - P::FltY + P::FltType, float (findFilterType ("drawn")));
+    if ((d >= P::filterBase && d < P::mixBase) || isBalance())
         for (int f = 0; f < P::numFilters; ++f)
         {
             put (P::filter (f, P::FltOn), 1); put (P::filter (f, P::FltCutoff), f ? 3000.0f : 600.0f); put (P::filter (f, P::FltRes), 0.4f); put (P::filter (f, P::FltDrive), 0.3f);

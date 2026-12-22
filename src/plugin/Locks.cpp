@@ -6,7 +6,9 @@ namespace houle::module
 const char* lockName (int m) { return m == Effects ? "Effects" : name (m); }
 int lockOf (int param)
 {
-    if (P::isFx (param)) return Effects;
+    if (P::isFx (param) || param >= P::mixStripBase) return Effects; // the buses go with the racks
+    if (const int s = P::stripOf (param); s >= 0) return OscA + s; // each strip with what it carries
+    for (int f = 0; f < P::numFilters; ++f) if (param == P::filterPan (f)) return Filter1 + f;
     for (int m = 0; m < Fx1; ++m) if (param >= first (m) && param < first (m) + size (m)) return m;
     return -1;
 }
@@ -22,7 +24,8 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
         if (! locks[size_t (m)]) continue;
         if (m <= OscC) { p.tables[size_t (m)] = now.patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) p.remaps[size_t (m) * 2 + s] = now.patch.remaps[size_t (m) * 2 + s]; }
         if (m == Noise) p.noise = now.patch.noise;
-        if (m >= Lfo1) p.lfos[size_t (m - Lfo1)] = now.patch.lfos[size_t (m - Lfo1)];
+        if (m == Filter1 || m == Filter2) p.drawn[size_t (m - Filter1)] = now.patch.drawn[size_t (m - Filter1)];
+        if (m >= Lfo1) { p.lfos[size_t (m - Lfo1)] = now.patch.lfos[size_t (m - Lfo1)]; p.paths[size_t (m - Lfo1)] = now.patch.paths[size_t (m - Lfo1)]; }
     }
     if (locks[Effects]) p.fx = now.patch.fx;
 

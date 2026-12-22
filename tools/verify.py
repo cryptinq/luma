@@ -63,6 +63,13 @@ MEASURES = [
     (7, "fuzz", "<=", 0, "faults"),
     (7, "preset_change", "<=", -60, "dB"),
     (7, "factory_presets", "<=", 0, "to correct"),
+    (8, "mixer_routing", "<=", -100, "dB"),
+    (8, "splitters", "<=", 0.1, "dB"),
+    (8, "splitter_mid_side", "<=", -120, "dB"),
+    (8, "convolution", "<=", -90, "dB"),
+    (8, "click_mixer", "<=", -60, "dB"),
+    (8, "lfo_kinds", "<=", -100, "dB"),
+    (8, "filter_drawn", "<=", 0.5, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
