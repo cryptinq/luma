@@ -1,6 +1,7 @@
 #include "ui/Sequence.h"
 #include "state/ClipFile.h"
 #include "state/ModuleFile.h"
+#include "state/Factory.h"
 
 namespace houle
 {
@@ -16,6 +17,20 @@ static void bankMenu (Ui& ui, bool clips, juce::Component& at)
     juce::PopupMenu m;
     m.addSectionHeader (clips ? "The twelve clips" : "The twelve arpeggios");
     m.addItem ("Empty them", [&ui, clips] { state::clearBank (ui.p, clips); });
+    if (! clips)
+    {
+        juce::PopupMenu patterns;
+        for (auto& x : factory::patterns())
+            patterns.addItem (nameOf (x->name), [&ui, x]
+            {
+                const int slot = juce::roundToInt (ui.p.parameter (ArpSlot).getValue() * (numArps - 1));
+                ui.p.beginEdit();
+                ui.p.edit ([&] (Patch& p) { p.score.patterns[size_t (slot)] = x; });
+                ui.p.setParam (arp (slot, ArpShape), 1);
+                ui.p.endEdit();
+            });
+        m.addSubMenu ("A pattern for this slot", patterns);
+    }
     m.addSeparator();
     addPresets (ui, m, state::bankFolder (clips), at, [&ui, clips, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {

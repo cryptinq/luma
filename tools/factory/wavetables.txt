@@ -48,3 +48,37 @@ Growl Pool ; Bass ; 96 ; z = sin(2*pi*w + 3*sin(2*pi*w + 6*y))*0.7 + 0.5*sin(6*p
 Iron Hull ; Bass ; 96 ; z = tanh(2.5*sin(2*pi*w + (1 + 4*y)*sin(6*pi*w))*(0.6 + 0.4*cos(2*pi*w*rint(1 + 6*y)))) | @offset | @normalise
 Rubber Line ; Bass ; 48 ; z = 0.7*sin(2*pi*w) + 0.5*exp(-20*(w - 0.2 - 0.5*y)^2 * (2 + 20*y)) | @offset | @normalise
 Tearing Sail ; Bass ; 96 ; z = tanh(4*(x*(1 - x^4) + 0.6*sin(2*pi*w*(2 + 9*y))*(1 - abs(x)))) | @offset | @normalise
+Pressed Saw ; Analog ; 48 ; z = x + 0.9*y*sin(2*pi*w)*(1 - abs(x)) | @offset | @normalise
+Lazy Square ; Analog ; 48 ; z = w < 0.5 ? 1 - 1.6*y*w : -1 + 1.6*y*(w - 0.5) | @offset | @normalise
+Three Saws ; Analog ; 64 ; z = (1 - 2*((w + 0.5) % 1)) + (1 - 2*((w + 0.5 + 0.33*y) % 1)) + (1 - 2*((w + 0.5 + 0.71*y) % 1)) | @offset | @normalise
+Saw Meets Pulse ; Analog ; 64 ; z = (1 - y)*(1 - 2*((w + 0.5) % 1)) + y*(w < 0.28 ? 1 : -1) | @offset | @normalise
+Sine to Saw ; Analog ; 48 ; z = q == 1 ? 1 : (1/q)*y^(q*0.12 + 0.4)
+Sine to Square ; Analog ; 48 ; z = q == 1 ? 1 : (q % 2 == 1 ? (1/q)*y^(q*0.12 + 0.4) : 0)
+Sync Triangle ; Sync ; 96 ; z = (2*abs(2*((w*(1 + 5*y)) % 1) - 1) - 1)*(1 - w^8) | @offset | @normalise
+Sync Bell ; Sync ; 96 ; z = sin(2*pi*w*(2 + 9*y))*exp(-3*w) | @offset | @normalise
+Double Window ; Sync ; 64 ; z = sin(2*pi*w*(1 + 7*y))*sin(2*pi*w)^2 | @offset | @normalise
+Tin Bell ; FM ; 64 ; z = sin(2*pi*w + (0.3 + 4*y)*sin(10*pi*w)) | @normalise
+Brass Rail ; FM ; 64 ; z = sin(2*pi*w + (0.2 + 2.6*y)*sin(2*pi*w + 1.1*y*sin(2*pi*w))) | @offset | @normalise
+Three Operators ; FM ; 96 ; z = sin(2*pi*w + 2*y*sin(4*pi*w + 3*y*sin(6*pi*w))) | @offset | @normalise
+Deep Ratio ; FM ; 64 ; z = sin(4*pi*w + 6*y*sin(2*pi*w)) | @offset | @normalise
+Fold Twice ; Fold ; 64 ; z = sin((1 + 3*y)*sin((1.5 + 5*y)*sin(2*pi*w))) | @normalise
+Fold Saw ; Fold ; 64 ; z = sin(pi*x*(0.5 + 4*y)) | @offset | @normalise
+Fold Hollow ; Fold ; 64 ; z = cos((0.5 + 8*y)*cos(2*pi*w))*sin(2*pi*w) | @offset | @normalise
+Uuh to Iih ; Voice ; 64 ; z = (1/q)*(0.05 + exp(-((q*130 - (330 - 40*y))/70)^2) + 0.55*exp(-((q*130 - (800 + 1500*y))/130)^2) + 0.3*exp(-((q*130 - (2300 + 800*y))/220)^2))*sqrt(q) | @normalise
+Low Monk ; Voice ; 64 ; z = (1/q)*(0.12 + exp(-((q*70 - (420 + 260*y))/90)^2) + 0.7*exp(-((q*70 - (980 - 200*y))/110)^2) + 0.25*exp(-((q*70 - (2400 + 300*y))/260)^2))*sqrt(q) | @normalise
+Nasal ; Voice ; 64 ; z = (1/q)*(0.2 + 1.2*exp(-((q - 9 - 6*y)/2)^2) - 0.15*exp(-((q - 5 - 3*y)/1.5)^2)) | @normalise
+Whispered Choir ; Voice ; 64 ; z = (0.6 + 0.4*rand)*(exp(-((q - 3 - 3*y)/2)^2) + 0.45*exp(-((q - 12 - 8*y)/3)^2) + 0.05/q) | @normalise
+Odd and Even ; Spectral ; 64 ; z = q == 1 ? 1 : (q % 2 == 1 ? 1 - y : y)/q^0.8 | @normalise
+Mirror Comb ; Spectral ; 64 ; z = (1/q^0.8)*abs(sin(pi*q*(0.08 + 0.2*y))) + (q == 1 ? 0.5 : 0) | @normalise
+Falling Leaves ; Spectral ; 96 ; z = q == 1 ? 0.9 : exp(-((q - 2 - ((q*7) % 24)*y*1.5)/3)^2)/sqrt(q) | @normalise
+Bell Partials ; Spectral ; 64 ; z = q == 2 ? 0.9 : q == 4 ? 0.6 : q == 5 ? 0.8*(1 - 0.5*y) : q == 6 ? 0.4 : q == 8 ? 0.6*(0.3 + 0.7*y) : q == 11 ? 0.5*y : q == 15 ? 0.4*y : q == 21 ? 0.35*y^2 : q == 1 ? 0.4 : 0 | @normalise
+Drawbar Climb ; Spectral ; 64 ; z = q == 1 ? 0.8 : q == 2 || q == 3 || q == 4 || q == 6 || q == 8 || q == 10 || q == 12 || q == 16 ? min(1, max(0, 9*y - log2(q)*2))*0.7 : 0 | @normalise
+Bit Tide ; Digital ; 64 ; z = rint((1 - 2*((w + 0.5) % 1))*(14 - 12*y))/(14 - 12*y) | @offset | @normalise
+Ring Tide ; Digital ; 64 ; z = sin(2*pi*w)*sin(2*pi*w*rint(2 + 10*y)) | @offset | @normalise
+Broken Stairs ; Digital ; 64 ; z = sin(2*pi*w + rint(4*w)*3*y)*(1 - 0.5*y*((8*w) % 1)) | @offset | @normalise
+Chaos Map ; Chaos ; 64 ; z = sin(2*pi*w + 3*y*sin(2*pi*w*3 + 4*y*sin(2*pi*w*7 + 5*y*sin(2*pi*w*2)))) | @offset | @normalise
+Logistic ; Chaos ; 96 ; z = 1 - 2*(1 + 0.9*y)*sin(pi*w)^2*(1 - (0.9*y)*sin(3*pi*w)^2)*(1 - (0.8*y)*sin(7*pi*w)^2) | @offset | @normalise
+Three Bodies ; Chaos ; 96 ; z = sin(2*pi*w + 2*y*sin(2*pi*w*2 + 9*y)) + 0.6*sin(4*pi*w + 3*y*cos(2*pi*w*5 + 7*y)) + 0.4*sin(10*pi*w*1 + 5*y) | @offset | @normalise
+Houle ; Signature ; 128 ; z = sin(2*pi*w + 1.5*sin(2*pi*w + 2*pi*y))*0.6 + 0.3*tanh(3*sin(4*pi*w + 2*pi*y))*(0.5 - 0.5*cos(2*pi*y)) + 0.2*sin(14*pi*w + 4*pi*y)*y | @offset | @normalise
+Undertow Voice ; Signature ; 128 ; z = tanh(2*sin(2*pi*w + 2*sin(2*pi*w)))*(1 - y) + y*sin(2*pi*w*rint(3 + 5*y))*exp(-4*w)*1.4 | @offset | @blur | @normalise
+Lantern ; Signature ; 128 ; z = (q == 1 ? 1 : 0) + exp(-((q - 3 - 9*y)/1.4)^2)*0.7 + exp(-((q - 7 - 23*y)/2.2)^2)*0.45 + exp(-((q - 40 + 30*y)/4)^2)*0.2 | @normalise

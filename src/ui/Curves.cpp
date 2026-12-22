@@ -32,6 +32,77 @@ const std::vector<std::pair<juce::String, Shape>>& factoryShapes()
         steps ("Stairs Up", { 0, 0.143f, 0.286f, 0.429f, 0.571f, 0.714f, 0.857f, 1 });
         steps ("Gate Pattern", { 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0 });
         steps ("Wander", { 0.4f, 0.9f, 0.1f, 0.6f, 0.75f, 0.2f, 1, 0.35f });
+
+        // Of a formula, by segments.
+        const auto curve = [&] (const char* n, int parts, const std::function<float (float)>& f)
+        {
+            std::vector<ShapePoint> p;
+            for (int i = 0; i <= parts; ++i) p.push_back ({ float (i) / float (parts), juce::jlimit (0.0f, 1.0f, f (float (i) / float (parts))), 0 });
+            add (n, p);
+        };
+        constexpr float turn = 6.2831853f;
+        // Waves
+        curve ("Cosine", 16, [] (float x) { return 0.5f + 0.5f * std::cos (x * turn); });
+        curve ("Half Sine", 16, [] (float x) { return std::sin (x * turn / 2); });
+        curve ("Two Sines", 32, [] (float x) { return 0.5f - 0.25f * std::cos (x * turn) - 0.25f * std::cos (x * turn * 2); });
+        curve ("Three Sines", 48, [] (float x) { return 0.5f - 0.25f * std::cos (x * turn) - 0.25f * std::cos (x * turn * 3); });
+        curve ("Growing Waves", 64, [] (float x) { return 0.5f + 0.5f * x * std::sin (x * turn * 4); });
+        curve ("Fading Waves", 64, [] (float x) { return 0.5f + 0.5f * (1 - x) * std::cos (x * turn * 4); });
+        curve ("Hurrying", 64, [] (float x) { return 0.5f - 0.5f * std::cos (x * x * turn * 6); });
+        curve ("Slowing", 64, [] (float x) { return 0.5f - 0.5f * std::cos ((1 - (1 - x) * (1 - x)) * turn * 6); });
+        curve ("Flat Tops", 32, [] (float x) { return 0.5f - 0.6f * std::cos (x * turn); });
+        add ("Leaning Triangle", { { 0, 0, 0 }, { 0.2f, 1, 0 }, { 1, 0, 0 } });
+        add ("Late Triangle", { { 0, 0, 0 }, { 0.8f, 1, 0 }, { 1, 0, 0 } });
+        add ("Trapeze", { { 0, 0, 0 }, { 0.2f, 1, 0 }, { 0.5f, 1, 0 }, { 0.7f, 0, 0 }, { 1, 0, 0 } });
+        add ("Sharp Peaks", { { 0, 0, -0.7f }, { 0.5f, 1, 0.7f }, { 1, 0, 0 } });
+        add ("Round Peaks", { { 0, 0, 0.7f }, { 0.5f, 1, -0.7f }, { 1, 0, 0 } });
+        add ("Two Saws", { { 0, 1, 0 }, { 0.5f, 0, 0 }, { 0.5f, 1, 0 }, { 1, 0, 0 } });
+        add ("Four Saws", { { 0, 1, 0 }, { 0.25f, 0, 0 }, { 0.25f, 1, 0 }, { 0.5f, 0, 0 }, { 0.5f, 1, 0 }, { 0.75f, 0, 0 }, { 0.75f, 1, 0 }, { 1, 0, 0 } });
+        add ("Pulse 12%", { { 0, 1, 0 }, { 0.125f, 1, 0 }, { 0.125f, 0, 0 }, { 1, 0, 0 } });
+        add ("Pulse 75%", { { 0, 1, 0 }, { 0.75f, 1, 0 }, { 0.75f, 0, 0 }, { 1, 0, 0 } });
+        curve ("Shiver", 64, [] (float x) { return 0.5f - 0.35f * std::cos (x * turn) + 0.12f * std::sin (x * turn * 13); });
+        // Movements played once
+        add ("Fast Pluck", { { 0, 1, 0.9f }, { 0.5f, 0, 0 }, { 1, 0, 0 } });
+        add ("Two Plucks", { { 0, 1, 0.7f }, { 0.5f, 0, 0 }, { 0.5f, 0.6f, 0.7f }, { 1, 0, 0 } });
+        add ("Bounce", { { 0, 1, 0.5f }, { 0.4f, 0, 0 }, { 0.4f, 0.6f, 0.5f }, { 0.65f, 0, 0 }, { 0.65f, 0.35f, 0.5f }, { 0.82f, 0, 0 }, { 0.82f, 0.18f, 0.5f }, { 0.93f, 0, 0 }, { 1, 0, 0 } });
+        add ("Late Rise", { { 0, 0, 0 }, { 0.5f, 0, -0.5f }, { 1, 1, 0 } });
+        add ("Rise and Hold", { { 0, 0, 0.5f }, { 0.4f, 1, 0 }, { 1, 1, 0 } });
+        add ("Dip", { { 0, 1, -0.4f }, { 0.35f, 0, 0.4f }, { 1, 1, 0 } });
+        add ("Bite", { { 0, 0.3f, 0.3f }, { 0.08f, 1, 0.7f }, { 0.5f, 0.3f, 0 }, { 1, 0.3f, 0 } });
+        add ("Overshoot", { { 0, 0, 0.6f }, { 0.25f, 1, -0.2f }, { 0.45f, 0.55f, 0 }, { 0.65f, 0.75f, 0 }, { 1, 0.7f, 0 } });
+        add ("Reverse and Cut", { { 0, 0, -0.8f }, { 0.94f, 1, 0 }, { 0.95f, 0, 0 }, { 1, 0, 0 } });
+        // Duckers
+        add ("Hard Duck", { { 0, 0, 0.7f }, { 0.4f, 1, 0 }, { 1, 1, 0 } });
+        add ("Slow Duck", { { 0, 0, -0.35f }, { 1, 1, 0 } });
+        add ("Duck Twice", { { 0, 0, 0.4f }, { 0.5f, 1, 0 }, { 0.5f, 0.3f, 0.4f }, { 0.85f, 1, 0 }, { 1, 1, 0 } });
+        add ("Off Beat", { { 0, 0, 0 }, { 0.5f, 0, 0 }, { 0.5f, 1, 0.3f }, { 1, 0, 0 } });
+        // Rhythms, in sixteen steps
+        const auto beats = [&] (const char* n, const char* text, bool falling)
+        {
+            std::vector<ShapePoint> p;
+            for (int i = 0; i < 16; ++i)
+            {
+                const float v = text[i] == 'x' ? 1.0f : text[i] == 'o' ? 0.55f : 0.0f, a = float (i) / 16, b = float (i + 1) / 16;
+                p.push_back ({ a, v, falling && v > 0 ? 0.5f : 0.0f }); p.push_back ({ b, falling ? 0.0f : v, 0 });
+            }
+            add (n, p);
+        };
+        beats ("Gate 3-3-2", "x..x..x.x..x..x.", false);
+        beats ("Gate Gallop", "x.xxx.xxx.xxx.xx", false);
+        beats ("Gate Offbeats", "..x...x...x...x.", false);
+        beats ("Gate Broken", "x..xo.x..xx.o.x.", false);
+        beats ("Gate Half", "xxxx....xxxx....", false);
+        beats ("Gate Sparse", "x.....x...x.....", false);
+        beats ("Plucks 3-3-2", "x..x..x.x..x..x.", true);
+        beats ("Plucks Sixteenths", "xoxoxoxoxoxoxoxo", true);
+        beats ("Plucks Syncopated", "x..o..x.o.x..ox.", true);
+        beats ("Plucks Fill", "x...x...x.x.xxxx", true);
+        // Stairs
+        steps ("Stairs Down", { 1, 0.857f, 0.714f, 0.571f, 0.429f, 0.286f, 0.143f, 0 });
+        steps ("Up and Down", { 0, 0.25f, 0.5f, 0.75f, 1, 0.75f, 0.5f, 0.25f });
+        steps ("Octaves", { 0, 1, 0, 1, 0.5f, 1, 0, 0.5f });
+        steps ("Four Levels", { 1, 0.33f, 0.66f, 0 });
+        steps ("Wander Far", { 0.5f, 0.12f, 0.83f, 0.3f, 1, 0.61f, 0, 0.72f, 0.2f, 0.94f, 0.41f, 0.08f, 0.67f, 0.35f, 0.88f, 0.55f });
         return l;
     }();
     return list;

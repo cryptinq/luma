@@ -52,9 +52,9 @@ template <class T> static T* part (juce::Component& c, const std::function<bool 
 TEST_CASE ("State: the Remap curves and the noise come back, computed or from a file", "[quick]")
 {
     Processor p;
-    p.edit ([] (Patch& q) { q.remaps[3].points = { { 0, 0, 0 }, { 0.25f, 0.75f, 0.3f }, { 1, 1, 0 } }; q.noise = computedNoises()[2]; });
+    p.edit ([] (Patch& q) { q.remaps[3].points = { { 0, 0, 0 }, { 0.25f, 0.75f, 0.3f }, { 1, 1, 0 } }; q.noise = Sample::noise (2); });
     const auto reload = [&] (Processor& to) { juce::MemoryBlock d; p.getStateInformation (d); to.setStateInformation (d.getData(), int (d.getSize())); };
-    { Processor q; reload (q); CHECK (q.patch().remaps == p.patch().remaps); CHECK (q.patch().noise == computedNoises()[2]); }
+    { Processor q; reload (q); CHECK (q.patch().remaps == p.patch().remaps); CHECK (q.patch().noise == Sample::noise (2)); }
 
     // A file of another rate, in 32-bit float: what is loaded and what comes back are the same samples.
     const auto file = juce::File::createTempFile (".wav");

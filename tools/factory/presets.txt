@@ -1480,3 +1480,1979 @@ macro Drive : f1.cutoff 28%
 macro Neon : f1.resonance 35%
 macro Wide : a.detune 40%
 macro Echo : fx2.mix 35%
+
+# --- Added for 1.0
+
+= Wet Rope ; Bass ; sub, sliding, trap ; Long notes that slide into each other.
+a Sine to Saw ; position 8% ; level 84% ; phase_random 0%
+mono on
+legato on
+porta_time 70ms
+e1 2ms 3s 60% 220ms
+e2 0.5ms 60ms 0% 40ms
+> env2 a.coarse 9%
+> mod_wheel a.position 35%
+fx distortion ; shape Soft ; drive 32%
+vel 30%
+macro Knock : e2.decay 14%
+macro Edge : a.position 45%
+macro Heat : fx1.drive 45%
+macro Slide : porta_time 25%
+
+= Anchor Chain ; Bass ; reese, wide, dark ; Two saws that never agree.
+a Drifting Pair ; position 40% ; octave -1 ; level 62% ; unison 3 ; detune 22%
+b Slow Tide ; position 60% ; octave -1 ; level 52% ; fine -9
+sub Sine ; octave -2 ; level 48% ; route No Filter
+f1 ladder_lp24 ; cutoff 700 Hz ; resonance 16% ; drive 20%
+l1 0.2 Hz ; sync off
+e1 3ms 1s 100% 90ms
+> lfo1 f1.cutoff ~10%
+> lfo1 a.position ~20%
+> mod_wheel f1.cutoff 28%
+vel 30%
+macro Open : f1.cutoff 32%
+macro Apart : a.detune 35%
+macro Grit : f1.drive 45%
+macro Sub : sub.level 25%
+
+= Plank Walk ; Bass ; funky, picked, short ; For the thumb.
+a Pressed Saw ; position 40% ; octave -1 ; level 76% ; phase_random 0%
+b Tin Bell ; position 12% ; level 22% ; phase_random 0%
+f1 lp12 ; cutoff 700 Hz ; resonance 22% ; key_track 40%
+e1 0.5ms 700ms 25% 60ms
+e2 0.5ms 110ms 0% 60ms
+> env2 f1.cutoff 26% * velocity
+> env2 b.level 20%
+> mod_wheel f1.cutoff 25%
+fx compressor ; ratio 3 ; gain 3 dB
+vel 45%
+macro Thumb : b.level 35%
+macro Tone : f1.cutoff 28%
+macro Snap : e2.decay 14%
+macro Wood : f1.resonance 40%
+
+= Sump ; Bass ; dubstep, wobble, heavy ; The wheel changes how fast it wobbles.
+a Growl Pool ; position 30% ; octave -1 ; level 74% ; phase_random 0%
+b Fold Saw ; position 40% ; octave -1 ; level 44% ; phase_random 0%
+sub Sine ; octave -2 ; level 50% ; route No Filter
+f1 ladder_lp24 ; cutoff 260 Hz ; resonance 38% ; drive 30%
+l1 1/8 ; mode Retrigger
+e1 2ms 1s 100% 70ms
+> lfo1 f1.cutoff 42%
+> lfo1 b.position ~20%
+> mod_wheel l1.division 14%
+> velocity f1.resonance 14%
+fx distortion ; shape Hard ; drive 24%
+vel 20%
+macro Wobble : l1.division 14%
+macro Depth : f1.cutoff 22%
+macro Throat : a.position 50%
+macro Break : fx1.drive 40%
+
+= Cold Current ; Bass ; fm, clean, glassy ; A hard attack and nothing left over.
+a Deep Ratio ; position 12% ; octave -1 ; level 78% ; phase_random 0%
+sub Sine ; octave -1 ; level 40%
+e1 0.5ms 600ms 45% 70ms
+e2 0.5ms 120ms 0% 60ms
+> env2 a.position 34% * velocity
+> mod_wheel a.position 30%
+vel 40%
+macro Glass : a.position 40%
+macro Snap : e2.decay 14%
+macro Sub : sub.level 35%
+macro Hold : e1.sustain 50%
+
+= Two Tugs ; Bass ; analog, octave, disco ; Octaves, already played for you.
+a Rounded Square ; position 85% ; octave -1 ; level 66% ; phase_random 0%
+b Worn Saw ; position 30% ; level 40% ; phase_random 0%
+f1 ladder_lp24 ; cutoff 620 Hz ; resonance 28% ; key_track 30%
+arp Synth Pop ; division 1/8 ; gate 70%
+e1 0.5ms 300ms 50% 50ms
+e2 0.5ms 160ms 0% 50ms
+> env2 f1.cutoff 28%
+> mod_wheel f1.cutoff 28%
+vel 35%
+macro Open : f1.cutoff 30%
+macro Pinch : f1.resonance 40%
+macro Short : arp1_gate -30%
+macro Upper : b.level 35%
+
+= Rust Drinker ; Bass ; distorted, industrial, loud ; It has been in the water for a long time.
+a Iron Hull ; position 25% ; octave -1 ; level 70% ; phase_random 0% ; warp1_mode Hard ; warp1_amount 30%
+noise Machine Room ; level 14%
+f1 dirty_lp24 ; cutoff 1.2 kHz ; resonance 18% ; drive 45%
+e1 1ms 1s 85% 60ms
+> mod_wheel a.warp1_amount 50%
+> velocity f1.cutoff 16%
+fx distortion ; shape Diode 1 ; drive 34%
+fx eq ; low_gain 3 dB ; low_frequency 90 Hz ; high_gain -4 dB ; high_frequency 5 kHz
+vel 20%
+macro Rust : a.warp1_amount 50%
+macro Plate : a.position 50%
+macro Tone : f1.cutoff 26%
+macro Motor : noise.level 30%
+
+= Sleepy Whale ; Bass ; soft, round, ambient ; Under everything, disturbing nobody.
+a Low Monk ; position 10% ; octave -1 ; level 74%
+sub Sine ; level 50%
+f1 lp12 ; cutoff 340 Hz ; resonance 6% ; key_track 50%
+l1 0.13 Hz ; sync off
+e1 40ms 2s 80% 500ms
+> lfo1 a.position ~18%
+> mod_wheel f1.cutoff 30%
+fx chorus ; mix 24%
+fx reverb ; mix 12% ; decay 2.4s ; low_cut 180 Hz
+vel 40%
+macro Mouth : a.position 50%
+macro Open : f1.cutoff 32%
+macro Water : fx1.mix 40%
+macro Room : fx2.mix 30%
+
+= Hatch Slam ; Bass ; hard, techno, short ; One note is enough.
+a Under the Keel ; position 60% ; level 80% ; phase_random 0%
+b Bit Tide ; position 50% ; level 30% ; phase_random 0%
+f1 acid ; cutoff 400 Hz ; resonance 40% ; drive 30%
+e1 0.5ms 240ms 0% 50ms
+e2 0.5ms 90ms 0% 40ms
+> env2 f1.cutoff 36%
+> env2 a.coarse 6%
+> mod_wheel e1.decay 12%
+fx distortion ; shape Overdrive ; drive 28%
+vel 35%
+macro Length : e1.decay 14%
+macro Acid : f1.resonance 40%
+macro Bits : b.level 40%
+macro Push : fx1.drive 40%
+
+= Copper Keel ; Bass ; brass, bold, analog ; Half bass, half trombone.
+a Brass Rail ; position 25% ; octave -1 ; level 74%
+b Sine to Saw ; position 45% ; octave -1 ; level 40% ; fine 6
+f1 ladder_lp12 ; cutoff 520 Hz ; resonance 12% ; key_track 35%
+e1 12ms 1s 85% 90ms
+e2 18ms 300ms 40% 90ms
+> env2 f1.cutoff 24%
+> env2 a.position 20%
+> mod_wheel a.position 35%
+vel 35%
+macro Lips : a.position 40%
+macro Open : f1.cutoff 28%
+macro Swell : e2.attack 20%
+macro Double : b.level 30%
+
+= Slack Water ; Bass ; fretless, warm, singing ; The wheel gives it a voice.
+a Triangle Climb ; position 22% ; octave -1 ; level 76% ; phase_random 0%
+b Nasal ; position 20% ; octave -1 ; level 20% ; phase_random 0%
+f1 lp12 ; cutoff 760 Hz ; resonance 10% ; key_track 30%
+mono on
+porta_time 40ms
+l1 5 Hz ; sync off ; rise 700ms
+e1 6ms 2.5s 55% 120ms
+e2 1ms 220ms 0% 100ms
+> env2 f1.cutoff 16%
+> lfo1 main_tuning ~0.25%
+> mod_wheel b.level 35%
+vel 40%
+macro Voice : b.level 40%
+macro Tone : f1.cutoff 26%
+macro Sing : a.position 45%
+macro Slide : porta_time 25%
+
+= Chain Locker ; Bass ; fold, metallic, modern ; Folds more as you press harder.
+a Fold Twice ; position 14% ; octave -1 ; level 74% ; phase_random 0%
+sub Triangle ; octave -1 ; level 34%
+f1 lp24 ; cutoff 2.2 kHz ; resonance 8%
+e1 1ms 800ms 60% 70ms
+e2 1ms 260ms 20% 70ms
+> env2 a.position 22%
+> velocity a.position 22%
+> aftertouch a.position 40%
+> mod_wheel a.position 34%
+vel 25%
+macro Fold : a.position 45%
+macro Dark : f1.cutoff -26%
+macro Time : e2.decay 14%
+macro Under : sub.level 35%
+
+= Lead Line ; Bass ; picked, rock, midrange ; It sits in the middle of a full band.
+a Hull Pulse ; position 45% ; octave -1 ; level 60% ; phase_random 0%
+b Two Saws ; position 20% ; octave -1 ; level 50% ; phase_random 0%
+noise Dust ; level 6%
+f1 ladder_lp12 ; cutoff 1.1 kHz ; resonance 14% ; key_track 30% ; drive 20%
+e1 1ms 1.4s 50% 70ms
+e2 0.5ms 70ms 0% 40ms
+> env2 noise.level 30%
+> env2 f1.cutoff 16%
+> mod_wheel f1.drive 45%
+fx distortion ; shape Tube ; drive 26%
+vel 35%
+macro Pick : e2.decay 14% ; noise.level 14%
+macro Tone : f1.cutoff 26%
+macro Amp : fx1.drive 45%
+macro Hollow : a.position 45%
+
+= Pressure Hull ; Bass ; comb, resonant, odd ; A pipe with a pulse in it.
+a Hull Pulse ; position 70% ; octave -1 ; level 70% ; phase_random 0%
+f1 comb_l ; cutoff 130 Hz ; resonance 60% ; key_track 100% ; mix 70%
+f2 lp12 ; cutoff 1.8 kHz ; on on
+filter_series on
+e1 1ms 900ms 40% 90ms
+> mod_wheel f1.cutoff 20%
+> velocity f2.cutoff 14%
+vel 30%
+macro Pipe : f1.resonance 35%
+macro Length : f1.cutoff 25%
+macro Tone : f2.cutoff 24%
+macro Shape : a.position -60%
+
+= Shoulder Season ; Bass ; house, warm, round ; Between two kicks.
+a Lazy Square ; position 50% ; octave -1 ; level 72% ; phase_random 0%
+b Lazy Square ; position 80% ; octave -1 ; level 34% ; semi 7 ; phase_random 0%
+f1 ladder_lp24 ; cutoff 360 Hz ; resonance 20% ; key_track 30%
+e1 1ms 340ms 20% 70ms
+e2 1ms 170ms 0% 70ms
+> env2 f1.cutoff 26%
+> mod_wheel f1.cutoff 26%
+vel 40%
+macro Open : f1.cutoff 30%
+macro Fifth : b.level -45%
+macro Decay : e1.decay 12%
+macro Reso : f1.resonance 40%
+
+= Black Ice ; Bass ; spectral, cold, wide ; The bottom stays in the middle; the rest walks away.
+a Mirror Comb ; position 30% ; level 48% ; octave -1 ; unison 4 ; detune 12%
+sub Sine ; level 66% ; octave -1 ; route No Filter
+f1 hp12 ; cutoff 160 Hz
+l1 1/2 ; mode Free
+e1 4ms 1s 90% 120ms
+> lfo1 a.position ~26%
+> mod_wheel a.position 40%
+fx reverb ; mix 10% ; decay 1.4s ; low_cut 300 Hz
+vel 30%
+macro Ice : a.position 50%
+macro Thin : f1.cutoff 30%
+macro Apart : a.detune 40%
+macro Room : fx1.mix 35%
+
+= Pump Station ; Bass ; sidechain, edm, saw ; It breathes with the kick, even without one.
+a Slow Tide ; position 85% ; octave -1 ; level 54% ; unison 5 ; detune 18%
+sub Rounded ; octave -1 ; level 46%
+f1 lp24 ; cutoff 1.6 kHz ; resonance 8%
+l1 1/4 ; mode Free
+shape l1 0 0 0.4, 0.7 1 0, 1 1 0
+amp 20%
+e1 2ms 1s 100% 80ms
+> lfo1 amp 80%
+> mod_wheel f1.cutoff 28%
+> velocity f1.cutoff 12%
+macro Open : f1.cutoff 26%
+macro Spread : a.detune 35%
+macro Sub : sub.level 35%
+macro Speed : l1.division 8%
+
+= Night Crossing ; Bass ; sequence, dark, electro ; Hold one key and drive.
+a Saw Meets Pulse ; position 50% ; octave -1 ; level 70% ; phase_random 0%
+f1 ladder_lp24 ; cutoff 380 Hz ; resonance 34% ; key_track 20% ; drive 25%
+arp Rolling Bass ; division 1/16 ; gate 60%
+l1 4 bar ; mode Free
+e1 0.5ms 180ms 40% 40ms
+e2 0.5ms 120ms 0% 40ms
+> env2 f1.cutoff 26%
+> lfo1 f1.cutoff 14%
+> mod_wheel f1.cutoff 26%
+fx delay ; mix 10% ; division_left 1/8d ; division_right 1/16
+vel 40%
+macro Open : f1.cutoff 28%
+macro Bite : f1.resonance 40%
+macro Long : arp1_gate 30%
+macro Echo : fx1.mix 30%
+
+= Reed Cutter ; Lead ; mono, sync, sharp ; Turn the first macro slowly.
+a Sync Sweep ; position 30% ; level 62% ; phase_random 0%
+b Sync Triangle ; position 30% ; level 40% ; phase_random 0%
+f1 lp12 ; cutoff 6 kHz ; resonance 8%
+mono on
+porta_time 45ms
+l1 5.5 Hz ; sync off
+e1 2ms 1s 85% 90ms
+e2 2ms 500ms 30% 90ms
+> env2 a.position 24%
+> lfo1 main_tuning ~0.35% * mod_wheel
+> velocity a.position 14%
+fx delay ; mix 18% ; mode Ping-pong
+vel 20%
+macro Sync : a.position 50%
+macro Second : b.position 50%
+macro Dark : f1.cutoff -26%
+macro Echo : fx1.mix 35%
+
+= Evening Star ; Lead ; soft, sine, singing ; For slow melodies.
+a Sine to Square ; position 18% ; level 80% ; phase_random 0%
+noise Breath ; level 5%
+mono on
+legato on
+porta_time 60ms
+l1 5 Hz ; sync off ; rise 900ms ; delay 250ms
+e1 25ms 1s 90% 180ms
+> lfo1 main_tuning ~0.3%
+> mod_wheel a.position 40%
+> velocity a.position 10%
+fx delay ; mix 20% ; division_left 1/4 ; division_right 1/4d
+fx reverb ; kind Hall ; mix 22% ; decay 2.8s
+vel 30%
+macro Reed : a.position 45%
+macro Breath : noise.level 25%
+macro Slide : porta_time 25%
+macro Space : fx2.mix 40%
+
+= Torn Flag ; Lead ; distorted, guitar, loud ; The wheel makes it feed back.
+a Tearing Sail ; position 15% ; level 60% ; phase_random 0%
+b Slow Tide ; position 90% ; level 46% ; semi 7 ; phase_random 0%
+f1 bp12 ; cutoff 1.3 kHz ; resonance 6% ; mix 60%
+mono on
+porta_time 30ms
+l1 5.8 Hz ; sync off ; rise 500ms
+e1 1ms 2s 80% 80ms
+> lfo1 main_tuning ~0.3%
+> mod_wheel fx1.drive 40%
+> velocity f1.cutoff 10%
+fx distortion ; shape Overdrive ; drive 50% ; filter After ; frequency 4.5 kHz
+fx delay ; mix 16% ; division_left 1/8d ; division_right 1/4
+vel 15%
+macro Drive : fx1.drive 40%
+macro Fifth : b.level -46%
+macro Wah : f1.cutoff 28%
+macro Echo : fx2.mix 30%
+
+= Kite String ; Lead ; thin, high, bright ; Far above the rest.
+a Two Saws ; position 35% ; octave 1 ; level 50% ; unison 3 ; detune 10%
+f1 hp12 ; cutoff 700 Hz ; resonance 10%
+e1 4ms 1s 80% 140ms
+l1 4.8 Hz ; sync off
+> lfo1 a.fine ~6%
+> mod_wheel f1.cutoff 24%
+> velocity a.position 14%
+fx phaser ; mix 24% ; rate 0.2 Hz
+fx reverb ; mix 22% ; decay 2.2s
+vel 25%
+macro Thin : f1.cutoff 22%
+macro Phase : fx1.mix 45%
+macro Apart : a.detune 40%
+macro Space : fx2.mix 40%
+
+= Foghorn Solo ; Lead ; brass, bold, epic ; Play it like it is the last time.
+a Brass Rail ; position 30% ; level 60% ; unison 3 ; detune 10%
+b Slow Tide ; position 45% ; octave -1 ; level 44% ; fine 5
+f1 ladder_lp12 ; cutoff 900 Hz ; resonance 10% ; key_track 50%
+l1 5 Hz ; sync off ; rise 1s
+e1 30ms 1s 90% 160ms
+e2 50ms 600ms 60% 160ms
+> env2 f1.cutoff 26%
+> env2 a.position 18%
+> lfo1 main_tuning ~0.25%
+> mod_wheel f1.cutoff 24%
+fx reverb ; kind Hall ; mix 24% ; decay 3s
+vel 35%
+macro Brass : a.position 40%
+macro Open : f1.cutoff 26%
+macro Attack : e1.attack 18%
+macro Hall : fx1.mix 40%
+
+= Pixel Gull ; Lead ; chip, 8-bit, playful ; Three colours, one bit.
+a Hull Pulse ; position 50% ; level 60% ; phase_random 0%
+noise Crushed ; level 0%
+l1 1/16 ; mode Retrigger
+shape l1 0 0 0, 0.5 0 0, 0.5 1 0, 1 1 0
+e1 0.5ms 400ms 60% 40ms
+e2 0.5ms 20ms 0% 20ms
+> env2 noise.level 24%
+> mod_wheel a.semi 50% * lfo1
+> velocity a.position 20%
+fx distortion ; shape Downsample ; drive 14%
+vel 20%
+macro Width : a.position 45%
+macro Bits : fx1.drive 50%
+macro Click : e2.decay 16%
+macro Decay : e1.sustain -60%
+
+= Salt Wind ; Lead ; airy, flute, breathy ; More air when you play softly.
+a Choir Far ; position 6% ; level 66% ; phase_random 0%
+noise Breath ; level 26% ; key_track on
+f1 bp12 ; cutoff 1.2 kHz ; resonance 14% ; key_track 100% ; mix 55%
+l1 5.2 Hz ; sync off ; rise 1.2s
+e1 45ms 1s 85% 140ms
+> lfo1 main_tuning ~0.22%
+> velocity noise.level -16%
+> mod_wheel noise.level 30%
+fx reverb ; mix 24% ; decay 2.4s
+vel 35%
+macro Air : noise.level 35%
+macro Pipe : a.position 40%
+macro Attack : e1.attack 20%
+macro Space : fx1.mix 40%
+
+= Split Mast ; Lead ; supersaw, wide, trance ; The anthem, the fifth and the octave.
+a Slow Tide ; position 100% ; level 44% ; unison 7 ; detune 24%
+b Slow Tide ; position 100% ; level 34% ; unison 7 ; detune 30% ; octave 1
+f1 hp12 ; cutoff 200 Hz
+e1 2ms 1s 90% 180ms
+> mod_wheel a.detune 25%
+> velocity b.level 12%
+fx eq ; high_gain 3 dB ; high_frequency 8 kHz
+fx delay ; mix 16% ; division_left 1/8d ; division_right 1/4
+fx reverb ; kind Hall ; mix 22% ; decay 3.2s
+vel 25%
+macro Apart : a.detune 35% ; b.detune 35%
+macro Octave : b.level 35%
+macro Thin : f1.cutoff 32%
+macro Hall : fx3.mix 40%
+
+= Wire Fence ; Lead ; fm, aggressive, digital ; Barbed.
+a Three Operators ; position 20% ; level 58% ; phase_random 0% ; warp1_mode Sine Fold ; warp1_amount 10%
+f1 lp24 ; cutoff 7 kHz ; resonance 6%
+mono on
+porta_time 25ms
+l1 1/8 ; mode Retrigger
+e1 1ms 1s 85% 70ms
+> lfo1 a.position ~14%
+> mod_wheel a.warp1_amount 55%
+> velocity a.position 18%
+fx delay ; mix 14% ; mode Ping-pong
+vel 20%
+macro Barbs : a.position 45%
+macro Fold : a.warp1_amount 50%
+macro Dark : f1.cutoff -28%
+macro Echo : fx1.mix 35%
+
+= Lamp Oil ; Lead ; warm, analog, vintage ; Three oscillators, slightly drunk.
+a Worn Saw ; position 40% ; level 54%
+b Worn Saw ; position 60% ; level 46% ; fine 8
+c Rounded Square ; position 60% ; octave -1 ; level 40% ; fine -6
+f1 transistor_lp24 ; cutoff 1.4 kHz ; resonance 22% ; key_track 50% ; drive 20%
+mono on
+porta_time 35ms
+e1 3ms 1s 85% 100ms
+e2 3ms 450ms 35% 100ms
+> env2 f1.cutoff 24%
+> mod_wheel f1.cutoff 26%
+> random1 b.fine ~5%
+vel 30%
+macro Open : f1.cutoff 28%
+macro Drunk : b.fine 12%
+macro Pinch : f1.resonance 40%
+macro Under : c.level 35%
+
+= Whistling Buoy ; Lead ; whistle, simple, pure ; Almost nothing, tuned.
+a Sine to Saw ; position 3% ; octave 1 ; level 78% ; phase_random 0%
+noise Air ; level 4%
+mono on
+legato on
+porta_time 90ms
+l1 6 Hz ; sync off ; rise 600ms
+e1 20ms 1s 95% 90ms
+> lfo1 main_tuning ~0.4% * mod_wheel
+> lfo1 main_tuning ~0.12%
+> velocity a.position 6%
+fx reverb ; kind Plate ; mix 26% ; decay 2.4s
+vel 30%
+macro Edge : a.position 35%
+macro Air : noise.level 25%
+macro Slide : porta_time 25%
+macro Room : fx1.mix 40%
+
+= Hydroplane ; Lead ; edm, pluck, bright ; Short, wide and first across the line.
+a Bright Shoal ; position 20% ; level 54% ; unison 5 ; detune 16%
+b Saw to Square ; position 0% ; level 46% ; unison 3 ; detune 12%
+f1 lp12 ; cutoff 3 kHz ; resonance 10% ; key_track 40%
+e1 1ms 500ms 40% 160ms
+e2 1ms 220ms 0% 120ms
+> env2 f1.cutoff 26%
+> mod_wheel f1.cutoff 22%
+fx delay ; mix 22% ; division_left 1/8d ; division_right 1/8
+fx reverb ; mix 20% ; decay 2.2s
+vel 35%
+macro Open : f1.cutoff 24%
+macro Hold : e1.sustain 50%
+macro Foam : a.position 45%
+macro Echo : fx1.mix 35%
+
+= Vox Marina ; Lead ; vocal, talking, synthetic ; The wheel is the mouth.
+a Uuh to Iih ; position 10% ; level 72% ; phase_random 0%
+b Aaah to Eee ; position 20% ; level 30% ; fine 7
+mono on
+porta_time 50ms
+l1 5 Hz ; sync off ; rise 800ms
+e1 12ms 1s 90% 110ms
+> lfo1 main_tuning ~0.3%
+> mod_wheel a.position 85%
+> velocity b.level 12%
+fx chorus ; mix 22%
+fx delay ; mix 16% ; division_left 1/4 ; division_right 1/8d
+vel 25%
+macro Mouth : a.position 80%
+macro Other : b.position 70%
+macro Double : b.level 35%
+macro Echo : fx2.mix 35%
+
+= Iron Bird ; Lead ; metallic, ring, strange ; Not quite in tune with the world.
+a Ring Tide ; position 20% ; level 58% ; phase_random 0%
+b Sine to Saw ; position 20% ; level 44% ; phase_random 0%
+f1 lp12 ; cutoff 5 kHz ; resonance 10%
+mono on
+porta_time 30ms
+e1 2ms 1s 80% 100ms
+e2 1ms 350ms 0% 100ms
+> env2 a.position 20%
+> mod_wheel a.position 45%
+> velocity a.level 14%
+fx shifter ; shift 0% ; range 40 Hz ; mix 40%
+fx reverb ; mix 18% ; decay 2s
+vel 20%
+macro Ring : a.position 50%
+macro Shift : fx1.shift 30%
+macro Plain : b.level 35%
+macro Room : fx2.mix 40%
+
+= Slow Comet ; Lead ; ambient, long, delay ; Leave room behind each note.
+a Lantern ; position 12% ; level 68%
+b Sine to Square ; position 10% ; octave -1 ; level 40%
+f1 lp12 ; cutoff 2.6 kHz ; resonance 6% ; key_track 40%
+l1 0.3 Hz ; sync off
+e1 60ms 2s 70% 700ms
+> lfo1 a.position ~10%
+> mod_wheel a.position 40%
+> velocity f1.cutoff 14%
+fx delay ; mix 34% ; mode Ping-pong ; division_left 1/4d ; division_right 1/4 ; feedback 58%
+fx reverb ; kind Abyss ; mix 26% ; decay 6s
+vel 35%
+macro Light : a.position 50%
+macro Tone : f1.cutoff 24%
+macro Tail : fx1.feedback 25%
+macro Deep : fx2.mix 40%
+
+= Sea Smoke ; Pad ; airy, soft, wide ; Air with a chord inside.
+a Whispered Choir ; position 20% ; level 54% ; unison 5 ; detune 16%
+noise Air ; level 8%
+f1 lp12 ; cutoff 2.4 kHz ; resonance 4%
+l1 0.09 Hz ; sync off
+e1 900ms 3s 85% 2.2s
+> lfo1 a.position ~26%
+> mod_wheel f1.cutoff 22%
+fx reverb ; kind Fog ; mix 36% ; decay 6s
+vel 35%
+macro Open : f1.cutoff 22%
+macro Move : a.position 45%
+macro Air : noise.level 28%
+macro Fog : fx1.mix 40%
+
+= Old Admiral ; Pad ; strings, analog, vintage ; The string machine of the officers' mess.
+a Slow Tide ; position 70% ; level 48% ; unison 3 ; detune 14%
+b Hull Pulse ; position 25% ; octave 1 ; level 24% ; unison 3 ; detune 14%
+f1 hp12 ; cutoff 240 Hz
+f2 lp12 ; cutoff 4.5 kHz ; on on
+filter_series on
+e1 220ms 1s 90% 900ms
+> mod_wheel f2.cutoff -20%
+> velocity f2.cutoff 10%
+fx chorus ; mix 60% ; rate 0.6 Hz ; depth 55%
+fx phaser ; mix 26% ; rate 0.12 Hz
+fx reverb ; mix 20% ; decay 2.6s
+vel 25%
+macro Ensemble : fx1.depth 40%
+macro Phase : fx2.mix 40%
+macro Upper : b.level 30%
+macro Dark : f2.cutoff -26%
+
+= Grain Store ; Pad ; granular, texture, warm ; A choir cut into grains.
+a sampled Choir Far ; type Granular ; root C3 ; level 70% ; density 24 ; length 160ms ; speed 0.2 ; random_offset 120ms ; random_pan 70%
+b Slow Tide ; position 10% ; octave -1 ; level 34%
+f1 lp12 ; cutoff 3.2 kHz ; resonance 4%
+l1 0.11 Hz ; sync off
+e1 500ms 2s 90% 1.8s
+> lfo1 a.offset ~20%
+> mod_wheel a.random_pitch 40%
+> velocity f1.cutoff 12%
+fx reverb ; kind Hall ; mix 30% ; decay 4.5s
+vel 30%
+macro Cloud : a.random_offset 30%
+macro Grain : a.length -30%
+macro Shatter : a.random_pitch 50%
+macro Hall : fx1.mix 40%
+
+= Frozen Harbour ; Pad ; spectral, still, cold ; Time has stopped; the wheel starts it again.
+a sampled Oooh to Aaah ; type Spectral ; root C3 ; level 72% ; speed 0.08 ; start_random 40%
+sub Sine ; octave -1 ; level 24%
+f1 lp12 ; cutoff 5 kHz
+e1 700ms 2s 90% 2.4s
+> mod_wheel a.formant 20%
+> velocity f1.cutoff 12%
+fx chorus ; mix 30% ; rate 0.3 Hz
+fx reverb ; kind Abyss ; mix 32% ; decay 7s
+vel 30%
+macro Formant : a.formant 22%
+macro Thaw : a.speed 12%
+macro Under : sub.level 35%
+macro Deep : fx2.mix 40%
+
+= Amber Shore ; Pad ; warm, analog, brass ; Slow brass for the end of the film.
+a Sine to Saw ; position 60% ; level 48% ; unison 5 ; detune 18%
+b Pressed Saw ; position 40% ; octave -1 ; level 40% ; unison 3 ; detune 12%
+f1 ladder_lp24 ; cutoff 480 Hz ; resonance 12% ; key_track 40%
+e1 350ms 2s 90% 1.2s
+e2 900ms 2.5s 50% 1.2s
+> env2 f1.cutoff 26%
+> mod_wheel f1.cutoff 28%
+> velocity f1.cutoff 12%
+fx chorus ; mix 24%
+fx reverb ; kind Hall ; mix 24% ; decay 3.6s
+vel 30%
+macro Open : f1.cutoff 28%
+macro Rise : e2.attack 20%
+macro Low : b.level 30%
+macro Hall : fx2.mix 40%
+
+= Dew Point ; Pad ; glass, delicate, high ; For chords of two notes.
+a Bell Partials ; position 15% ; level 50% ; unison 3 ; detune 8%
+b Shimmer Bars ; position 20% ; octave 1 ; level 22% ; unison 3 ; detune 10%
+l1 0.17 Hz ; sync off
+l2 0.23 Hz ; sync off
+e1 600ms 3s 70% 2.6s
+> lfo1 a.position ~24%
+> lfo2 b.level ~14%
+> mod_wheel b.level 30%
+> velocity a.position 12%
+fx delay ; mix 18% ; mode Ping-pong ; feedback 50%
+fx reverb ; kind Hall ; mix 34% ; decay 5s
+vel 35%
+macro Glass : a.position 45%
+macro Shine : b.level 30%
+macro Echo : fx1.mix 35%
+macro Hall : fx2.mix 35%
+
+= Deep Field ; Pad ; dark, space, moving ; Look at it for a long time.
+a Falling Leaves ; position 10% ; octave -1 ; level 54% ; unison 4 ; detune 20%
+b Undertow Voice ; position 20% ; octave -1 ; level 40%
+f1 ladder_lp12 ; cutoff 900 Hz ; resonance 20%
+l1 0.05 Hz ; sync off
+l1.type Lorenz
+e1 1.2s 3s 90% 3s
+> lfo1 a.position ~30%
+> lfo1y f1.cutoff ~12%
+> mod_wheel f1.cutoff 28%
+fx phaser ; mix 24% ; rate 0.07 Hz
+fx reverb ; kind Abyss ; mix 34% ; decay 8s
+vel 25%
+macro Open : f1.cutoff 28%
+macro Drift : a.position 45%
+macro Other : b.level 30%
+macro Deep : fx2.mix 40%
+
+= Cotton Dock ; Pad ; lofi, soft, dusty ; Old chords from a warm machine.
+a Rounded Square ; position 25% ; level 52% ; unison 2 ; detune 12%
+b Triangle Climb ; position 14% ; level 40%
+noise Tape ; level 7%
+f1 ladder_lp12 ; cutoff 1.1 kHz ; resonance 6% ; key_track 40%
+l1 0.6 Hz ; sync off
+e1 180ms 2s 80% 900ms
+> lfo1 main_tuning ~0.14%
+> mod_wheel main_tuning ~0.5% * lfo1
+> velocity f1.cutoff 14%
+fx distortion ; shape Tube ; drive 22%
+fx reverb ; kind Vintage ; mix 24% ; decay 2.6s
+vel 35%
+macro Tone : f1.cutoff 26%
+macro Hiss : noise.level 28%
+macro Tape : fx1.drive 40%
+macro Room : fx2.mix 40%
+
+= Aurora Net ; Pad ; bright, wide, trance ; Six voices for each of yours.
+a Slow Tide ; position 95% ; level 38% ; unison 6 ; detune 26%
+b Shimmer Bars ; position 40% ; octave 1 ; level 24% ; unison 4 ; detune 18%
+f1 lp12 ; cutoff 3.4 kHz ; resonance 8%
+l1 2 bar ; mode Free
+e1 260ms 2s 90% 1.4s
+> lfo1 f1.cutoff ~14%
+> lfo1 b.position ~26%
+> mod_wheel f1.cutoff 22%
+fx delay ; mix 16% ; division_left 1/8d ; division_right 1/4
+fx reverb ; kind Hall ; mix 30% ; decay 4s
+vel 25%
+macro Open : f1.cutoff 24%
+macro Shine : b.level 30%
+macro Apart : a.detune 35%
+macro Hall : fx2.mix 40%
+
+= Second Wind ; Pad ; organ, air, slow ; A chapel with the doors open.
+a Drawbar Climb ; position 40% ; level 52%
+b Drawbar Climb ; position 15% ; level 40% ; fine 6
+noise Breath ; level 7%
+l1 0.14 Hz ; sync off
+e1 280ms 2s 95% 1.3s
+> lfo1 a.position ~16%
+> mod_wheel a.position 45%
+> velocity b.position 12%
+fx chorus ; mix 30% ; rate 0.4 Hz
+fx convolution ; mix 30%
+room Nave
+vel 20%
+macro Bars : a.position 45%
+macro Second : b.position 50%
+macro Air : noise.level 26%
+macro Nave : fx2.mix 40%
+
+= Tidal Lock ; Pad ; rhythmic, gate, moving ; The chord moves, you do not.
+a Three Saws ; position 40% ; level 44% ; unison 3 ; detune 14%
+b Choir Far ; position 40% ; level 40%
+f1 lp12 ; cutoff 2 kHz ; resonance 16%
+l1 1 bar ; mode Free
+l2 2 bar ; mode Free
+shape l1 0 1 0.3, 0.1875 0.1 0, 0.1875 1 0.3, 0.375 0.1 0, 0.375 1 0.3, 0.5 0.1 0, 0.5 1 0.3, 0.6875 0.1 0, 0.6875 1 0.3, 0.875 0.1 0, 0.875 1 0.3, 1 0.1 0
+amp 30%
+e1 80ms 2s 95% 700ms
+> lfo1 amp 65%
+> lfo2 f1.cutoff ~20%
+> mod_wheel f1.cutoff 24%
+> velocity f1.resonance 12%
+fx delay ; mix 20% ; division_left 1/8d ; division_right 1/8
+fx reverb ; mix 26% ; decay 3.4s
+macro Open : f1.cutoff 26%
+macro Steady : amp 60%
+macro Voices : b.level 30%
+macro Space : fx2.mix 40%
+
+= Moss ; Pad ; organic, dark, soft ; Slow, damp and alive.
+a Mirror Comb ; position 20% ; octave -1 ; level 58% ; unison 3 ; detune 12%
+noise Rain ; level 5%
+f1 lp24 ; cutoff 800 Hz ; resonance 8% ; key_track 30%
+l1 0.08 Hz ; sync off
+e1 800ms 3s 80% 2s
+> lfo1 a.position ~32%
+> lfo1 f1.cutoff ~8%
+> mod_wheel f1.cutoff 26%
+fx reverb ; kind Fog ; mix 30% ; decay 5s
+vel 35%
+macro Grow : a.position 45%
+macro Light : f1.cutoff 28%
+macro Rain : noise.level 30%
+macro Fog : fx1.mix 40%
+
+= Glider ; Pad ; simple, clean, wide ; The one you use when nothing else fits.
+a Sine to Saw ; position 40% ; level 50% ; unison 4 ; detune 14%
+b Sine to Saw ; position 20% ; octave 1 ; level 28% ; unison 2 ; detune 10%
+f1 lp12 ; cutoff 2.8 kHz ; resonance 4%
+e1 320ms 2s 90% 1.3s
+> mod_wheel a.position 40%
+> velocity f1.cutoff 12%
+fx chorus ; mix 26%
+fx reverb ; kind Hall ; mix 26% ; decay 3.4s
+vel 30%
+macro Bright : a.position 45%
+macro Upper : b.level 35%
+macro Slow : e1.attack 18%
+macro Hall : fx2.mix 40%
+
+= Ghost Fleet ; Pad ; eerie, choir, cinematic ; They are out there every night.
+a sampled Whispered Choir ; type Spectral ; root C3 ; level 58% ; speed 0.15 ; formant -3
+b Fog Horn ; position 30% ; octave -1 ; level 34%
+f1 lp12 ; cutoff 2.6 kHz ; resonance 8%
+l1 0.07 Hz ; sync off
+e1 1s 3s 90% 3s
+> lfo1 a.formant ~8%
+> lfo1 f1.cutoff ~10%
+> mod_wheel a.fine 30%
+> velocity f1.cutoff 12%
+fx shifter ; shift 1% ; range 100 Hz ; mix 30%
+fx reverb ; kind Abyss ; mix 36% ; decay 9s
+vel 30%
+macro Throat : a.formant 22%
+macro Horn : b.level 35%
+macro Wrong : fx1.shift 6%
+macro Deep : fx2.mix 40%
+
+= Halogen ; Pad ; digital, bright, modern ; White light, slightly blue.
+a Odd and Even ; position 30% ; level 46% ; unison 5 ; detune 14%
+b Comb Teeth ; position 30% ; level 32%
+f1 hp12 ; cutoff 180 Hz
+l1 1 bar ; mode Free
+e1 140ms 2s 90% 900ms
+> lfo1 a.position ~30%
+> lfo1 b.position ~16%
+> mod_wheel f1.cutoff 28%
+> velocity a.position 12%
+fx eq ; high_gain 3 dB ; high_frequency 7 kHz
+fx reverb ; mix 24% ; decay 3s
+vel 25%
+macro Colour : a.position 50%
+macro Comb : b.position 45%
+macro Thin : f1.cutoff 30%
+macro Room : fx2.mix 40%
+
+= Low Sun ; Pad ; warm, evolving, wide ; It takes eight bars to open.
+a Two Saws ; position 25% ; level 44% ; unison 3 ; detune 16%
+b Lazy Square ; position 40% ; octave -1 ; level 38%
+f1 ladder_lp24 ; cutoff 420 Hz ; resonance 18% ; key_track 30%
+l1 8 bar ; mode Retrigger
+e1 400ms 2s 95% 1.6s
+> lfo1 f1.cutoff 30%
+> mod_wheel f1.resonance 30%
+fx chorus ; mix 26%
+fx delay ; mix 14% ; division_left 1/4 ; division_right 1/4d
+fx reverb ; kind Hall ; mix 26% ; decay 4s
+vel 30%
+macro Open : f1.cutoff 28%
+macro Wider : a.detune 35%
+macro Under : b.level 30%
+macro Hall : fx3.mix 40%
+
+= Quiet Engine ; Pad ; drone, mechanical, dark ; The ship at three in the morning.
+a Throat ; position 12% ; octave -2 ; level 56%
+b Deep Ratio ; position 12% ; octave -1 ; level 36% ; fine 4
+noise Machine Room ; level 12%
+f1 lp12 ; cutoff 700 Hz ; resonance 20%
+l1 0.1 Hz ; sync off
+l2 1/4 ; mode Free
+e1 700ms 2s 95% 1.8s
+> lfo1 a.position ~10%
+> lfo2 f1.cutoff ~5%
+> mod_wheel a.position 30%
+fx reverb ; kind Vintage ; mix 24% ; decay 3.6s
+vel 30%
+macro Throat : a.position 35%
+macro Open : f1.cutoff 28%
+macro Motor : noise.level 30%
+macro Room : fx1.mix 40%
+
+= Water Lilies ; Pad ; soft, bells, dreamy ; Pads below, drops above.
+a Oooh to Aaah ; position 20% ; level 50% ; unison 3 ; detune 12%
+b Bell Partials ; position 40% ; octave 1 ; level 0% ; phase_random 0%
+l1 1/8 ; mode Free
+l1.type Sample & Hold
+e1 380ms 2s 90% 1.8s
+e2 1ms 900ms 0% 900ms
+> env2 b.level 34%
+> lfo1 b.pan ~60%
+> mod_wheel a.position 45%
+> velocity b.level 14%
+fx delay ; mix 24% ; mode Ping-pong ; division_left 1/8d ; division_right 1/4 ; feedback 52%
+fx reverb ; kind Hall ; mix 30% ; decay 4.4s
+vel 25%
+macro Mouth : a.position 50%
+macro Drops : b.level 30%
+macro Echo : fx1.mix 35%
+macro Hall : fx2.mix 35%
+
+= Slate Roof ; Pad ; comb, metallic, rain ; Rain falls on the chord, not next to it.
+a Slow Tide ; position 20% ; level 40%
+noise Rain ; level 40%
+f1 comb_l ; cutoff 260 Hz ; resonance 80% ; key_track 100%
+e1 300ms 2s 90% 1.6s
+> mod_wheel noise.level 30%
+> velocity a.level 12%
+fx eq ; high_kind Low-pass ; high_frequency 7 kHz
+fx reverb ; kind Hall ; mix 28% ; decay 3.6s
+vel 25%
+macro Rain : noise.level 30%
+macro Ring : f1.resonance 18%
+macro Chord : a.level 35%
+macro Hall : fx2.mix 40%
+
+= Split Reed ; Pluck ; dry, short, wooden ; Two pieces of wood and a string.
+a Double Window ; position 12% ; level 76% ; phase_random 0%
+e1 0.5ms 260ms 0% 120ms
+e2 0.5ms 60ms 0% 60ms
+> env2 a.position 38%
+> velocity a.position 14%
+> mod_wheel e1.decay 12%
+fx reverb ; mix 12% ; decay 0.9s
+vel 50%
+macro Split : a.position 45%
+macro Length : e1.decay 14%
+macro Snap : e2.decay 14%
+macro Room : fx1.mix 40%
+
+= Sugar Glass ; Pluck ; bright, pop, clean ; Sweet and breakable.
+a Tin Bell ; position 14% ; level 58% ; phase_random 0%
+b Odd Ladder ; position 20% ; level 40% ; phase_random 0%
+e1 0.5ms 600ms 0% 300ms
+e2 0.5ms 140ms 0% 100ms
+> env2 a.position 30%
+> env2 b.position 30%
+> velocity a.position 12%
+> mod_wheel b.position 35%
+fx delay ; mix 16% ; mode Ping-pong
+fx reverb ; mix 18% ; decay 1.8s
+vel 45%
+macro Break : a.position 40%
+macro Sweet : b.level 35%
+macro Length : e1.decay 14%
+macro Echo : fx1.mix 35%
+
+= Bow Wave ; Pluck ; trance, wide, supersaw ; Chords in a hurry.
+a Slow Tide ; position 100% ; level 42% ; unison 7 ; detune 22%
+b Saw to Square ; position 100% ; octave -1 ; level 34%
+f1 ladder_lp24 ; cutoff 500 Hz ; resonance 14% ; key_track 40%
+e1 0.5ms 420ms 0% 180ms
+e2 0.5ms 240ms 0% 160ms
+> env2 f1.cutoff 42%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 26%
+fx delay ; mix 22% ; division_left 1/8d ; division_right 1/8
+fx reverb ; kind Hall ; mix 22% ; decay 2.8s
+vel 35%
+macro Open : f1.cutoff 28%
+macro Length : e1.decay 12% ; e2.decay 10%
+macro Apart : a.detune 35%
+macro Hall : fx2.mix 40%
+
+= Tin Roof ; Pluck ; metallic, percussive, comb ; Each drop has its note.
+a Hull Pulse ; position 10% ; level 40% ; phase_random 0%
+noise Dust ; level 20%
+f1 comb_l ; cutoff 300 Hz ; resonance 86% ; key_track 100%
+e1 0.5ms 90ms 0% 60ms
+> mod_wheel f1.resonance 12%
+> velocity noise.level 20%
+fx eq ; high_kind Low-pass ; high_frequency 8 kHz
+fx reverb ; mix 18% ; decay 1.4s
+vel 45%
+macro Ring : f1.resonance 13%
+macro Drop : noise.level 35%
+macro Hit : e1.decay 14%
+macro Room : fx2.mix 40%
+
+= Banjo Cat ; Pluck ; banjo, folk, twang ; Wears a hat.
+a Comb Teeth ; position 20% ; level 62% ; phase_random 0%
+b Deep Ratio ; position 20% ; octave 1 ; level 24% ; phase_random 0%
+f1 hp12 ; cutoff 260 Hz ; resonance 20%
+e1 0.5ms 480ms 0% 100ms
+e2 0.5ms 40ms 0% 40ms
+> env2 a.coarse 0.8%
+> env2 b.level 26%
+> velocity a.position 12%
+> mod_wheel a.position 40%
+fx reverb ; mix 10% ; decay 0.8s
+vel 45%
+macro Twang : b.level 35%
+macro Head : a.position 45%
+macro Length : e1.decay 14%
+macro Thin : f1.cutoff 28%
+
+= Second Drop ; Pluck ; future, chord, modern ; The filter opens after the note.
+a Three Saws ; position 60% ; level 46% ; unison 4 ; detune 18%
+sub Sine ; octave -1 ; level 34%
+f1 ladder_lp12 ; cutoff 700 Hz ; resonance 18%
+e1 2ms 700ms 0% 250ms
+e2 90ms 260ms 0% 200ms
+> env2 f1.cutoff 38%
+> velocity f1.cutoff 12%
+> mod_wheel e2.attack 14%
+fx chorus ; mix 24%
+fx reverb ; mix 22% ; decay 2.2s
+vel 35%
+macro Open : f1.cutoff 28%
+macro Late : e2.attack 14%
+macro Length : e1.decay 13%
+macro Room : fx2.mix 40%
+
+= Cork ; Pluck ; soft, tiny, round ; Pops out of the bottle.
+a Sine to Square ; position 20% ; level 84% ; phase_random 0% ; phase 0
+e1 0.5ms 150ms 0% 90ms
+e2 0.5ms 18ms 0% 18ms
+> env2 a.coarse 12%
+> velocity a.position 14%
+> mod_wheel e1.decay 14%
+fx delay ; mix 14% ; mode Ping-pong
+fx reverb ; mix 14% ; decay 1s
+vel 50%
+macro Pop : e2.decay 14%
+macro Length : e1.decay 16%
+macro Edge : a.position 45%
+macro Echo : fx1.mix 40%
+
+= Aeolian ; Pluck ; harp, soft, ambient ; Strings that the wind has practised.
+a Bell Partials ; position 10% ; level 48% ; phase_random 0%
+b Triangle Climb ; position 6% ; level 46% ; phase_random 0%
+f1 lp12 ; cutoff 2.4 kHz ; resonance 4% ; key_track 50%
+e1 1ms 1.8s 0% 1.2s
+e2 1ms 300ms 0% 200ms
+> env2 f1.cutoff 18%
+> velocity f1.cutoff 16%
+> mod_wheel a.position 40%
+> random1 a.pan ~40%
+fx delay ; mix 18% ; division_left 1/4 ; division_right 1/4d
+fx reverb ; kind Hall ; mix 28% ; decay 4s
+vel 45%
+macro Metal : a.position 45%
+macro Tone : f1.cutoff 24%
+macro Length : e1.decay 12%
+macro Hall : fx2.mix 40%
+
+= Bit Oyster ; Pluck ; chip, lofi, digital ; A pearl of eight bits.
+a Bit Tide ; position 60% ; level 60% ; phase_random 0%
+e1 0.5ms 320ms 0% 80ms
+e2 0.5ms 90ms 0% 60ms
+> env2 a.position -40%
+> velocity a.level 12%
+> mod_wheel fx1.drive 45%
+fx distortion ; shape Downsample ; drive 18%
+fx delay ; mix 20% ; mode Ping-pong ; division_left 1/8 ; division_right 1/8d
+vel 35%
+macro Bits : a.position 35%
+macro Rate : fx1.drive 45%
+macro Length : e1.decay 14%
+macro Echo : fx2.mix 35%
+
+= Rope Bridge ; Pluck ; arpeggio, guitar, picked ; Hold a chord of four notes.
+a Pressed Saw ; position 20% ; level 60% ; phase_random 0%
+b Double Window ; position 20% ; level 30% ; phase_random 0%
+f1 lp12 ; cutoff 1.6 kHz ; resonance 8% ; key_track 50%
+arp Broken Chord ; division 1/16 ; gate 90%
+e1 0.5ms 700ms 0% 240ms
+e2 0.5ms 120ms 0% 80ms
+> env2 f1.cutoff 24%
+> velocity f1.cutoff 14%
+> mod_wheel f1.cutoff 24%
+fx chorus ; mix 18%
+fx reverb ; mix 18% ; decay 1.8s
+vel 45%
+macro Tone : f1.cutoff 26%
+macro Nail : b.level 35%
+macro Length : e1.decay 13%
+macro Speed : arp1_division 8%
+
+= Hollow Log ; Pluck ; wooden, deep, percussive ; Hit it with something soft.
+a Fold Hollow ; position 8% ; level 76% ; phase_random 0%
+noise Hollow ; level 10%
+f1 bp12 ; cutoff 420 Hz ; resonance 20% ; key_track 100% ; mix 60%
+e1 0.5ms 300ms 0% 160ms
+e2 0.5ms 35ms 0% 30ms
+> env2 noise.level 30%
+> env2 a.position 20%
+> velocity a.position 10%
+> mod_wheel e1.decay 12%
+fx reverb ; mix 16% ; decay 1.2s
+vel 50%
+macro Hit : noise.level 30%
+macro Hollow : a.position 40%
+macro Length : e1.decay 14%
+macro Room : fx1.mix 40%
+
+= Copper Rain ; Pluck ; random, bells, generative ; Hold a chord and listen.
+a Bell Partials ; position 30% ; level 60% ; phase_random 0%
+arp Raindrops ; division 1/16 ; gate 100% ; range 2
+e1 0.5ms 900ms 0% 700ms
+e2 0.5ms 100ms 0% 80ms
+> env2 a.position 30%
+> random_each a.pan ~70%
+> velocity a.position 14%
+> mod_wheel a.position 35%
+fx delay ; mix 24% ; mode Ping-pong ; feedback 52%
+fx reverb ; kind Hall ; mix 26% ; decay 3.6s
+vel 40%
+macro Metal : a.position 40%
+macro Rarer : arp1_chance -50%
+macro Length : e1.decay 12%
+macro Hall : fx2.mix 40%
+
+= Paper Boat ; Pluck ; soft, folded, small ; Made in one minute, kept for years.
+a Folded Paper ; position 6% ; level 72% ; phase_random 0%
+f1 lp12 ; cutoff 3 kHz ; resonance 5% ; key_track 40%
+e1 1ms 520ms 0% 260ms
+e2 1ms 130ms 0% 90ms
+> env2 a.position 16%
+> velocity f1.cutoff 14%
+> mod_wheel a.position 25%
+fx reverb ; kind Plate ; mix 22% ; decay 1.8s
+vel 45%
+macro Fold : a.position 35%
+macro Tone : f1.cutoff 22%
+macro Length : e1.decay 14%
+macro Room : fx1.mix 40%
+
+= Rhodes Island ; Keys ; electric piano, warm, soul ; Two hands, one lamp.
+a Two Operators ; position 4% ; level 66% ; phase_random 0%
+b Bell Partials ; position 6% ; octave 1 ; level 14% ; phase_random 0%
+l1 4.6 Hz ; sync off
+e1 1ms 2.6s 0% 220ms
+e2 0.5ms 240ms 0% 160ms
+> env2 a.position 12%
+> velocity a.position 12%
+> velocity b.level 14%
+> lfo1 a.pan ~35% * mod_wheel
+> lfo1 a.pan ~12%
+fx distortion ; shape Tube ; drive 18%
+fx chorus ; mix 20%
+fx reverb ; kind Plate ; mix 14% ; decay 1.6s
+vel 50%
+macro Bark : a.position 22%
+macro Tine : b.level 30%
+macro Drive : fx1.drive 40%
+macro Room : fx3.mix 40%
+
+= Suitcase ; Keys ; electric piano, chorus, seventies ; Everything fits in it.
+a Tin Bell ; position 4% ; level 62% ; phase_random 0%
+b Sine to Saw ; position 12% ; level 40% ; phase_random 0%
+f1 lp12 ; cutoff 2.2 kHz ; resonance 4% ; key_track 40%
+e1 1ms 2.2s 10% 260ms
+e2 0.5ms 180ms 0% 120ms
+> env2 a.position 14%
+> velocity f1.cutoff 16%
+> mod_wheel fx1.mix 35%
+fx phaser ; mix 30% ; rate 0.3 Hz
+fx chorus ; mix 24%
+vel 50%
+macro Bell : a.position 26%
+macro Phase : fx1.mix 40%
+macro Tone : f1.cutoff 22%
+macro Body : b.level 35%
+
+= Parish Piano ; Keys ; piano, upright, detuned ; Last tuned before the war.
+a Bent Reed ; position 22% ; level 58% ; phase_random 0%
+b Pressed Saw ; position 30% ; level 34% ; phase_random 0% ; fine 11
+noise Hollow ; level 0%
+f1 lp12 ; cutoff 1.5 kHz ; resonance 4% ; key_track 60%
+e1 1ms 1.9s 0% 180ms
+e2 0.5ms 320ms 0% 160ms
+e3 0.5ms 30ms 0% 30ms
+> env2 f1.cutoff 18%
+> env3 noise.level 40%
+> velocity f1.cutoff 18%
+> random1 b.fine ~4%
+> mod_wheel b.fine 8%
+fx convolution ; mix 22%
+room Wooden Hold
+vel 50%
+macro Honky : b.fine 10%
+macro Bright : f1.cutoff 24%
+macro Hammer : noise.level 20% ; e2.decay 12%
+macro Hall : fx1.mix 40%
+
+= Pocket Organ ; Keys ; organ, small, bright ; Two octaves and a battery.
+a Drawbar Climb ; position 55% ; level 56%
+b Hull Pulse ; position 40% ; octave 1 ; level 18%
+l1 6.2 Hz ; sync off
+e1 3ms 1s 100% 50ms
+> lfo1 main_tuning ~0.16%
+> mod_wheel l1.rate 10%
+> velocity b.level 12%
+fx chorus ; mix 28% ; rate 1.4 Hz
+fx reverb ; mix 12% ; decay 1.1s
+vel 15%
+macro Bars : a.position 45%
+macro Reed : b.level 30%
+macro Thin : a.level -35%
+macro Room : fx2.mix 40%
+
+= Vestry ; Keys ; organ, church, big ; Sixteen feet, thirty-two seconds.
+a Drawbar Climb ; position 70% ; level 44%
+b Drawbar Climb ; position 40% ; octave -1 ; level 44% ; fine 3
+c Fifth Organ ; position 60% ; octave 1 ; level 24% ; fine -3
+noise Breath ; level 4%
+e1 35ms 1s 100% 200ms
+> mod_wheel c.level 30%
+> velocity c.level 8%
+fx convolution ; mix 34%
+room Nave
+vel 15%
+macro Mixture : c.level 35%
+macro Pedal : b.level 35%
+macro Bars : a.position -45%
+macro Nave : fx1.mix 40%
+
+= Glass Keys ; Keys ; fm, crystalline, clean ; Do not drop.
+a Bell Buoy ; position 12% ; level 58% ; phase_random 0%
+b Glass Rod ; position 8% ; level 42% ; phase_random 0%
+e1 0.5ms 1.6s 0% 420ms
+e2 0.5ms 260ms 0% 200ms
+> env2 a.position 24%
+> velocity a.position 14%
+> mod_wheel b.position 35%
+fx delay ; mix 12% ; mode Ping-pong
+fx reverb ; kind Hall ; mix 22% ; decay 2.6s
+vel 45%
+macro Crystal : a.position 40%
+macro Rod : b.position 40%
+macro Echo : fx1.mix 35%
+macro Hall : fx2.mix 40%
+
+= Cabin Clav ; Keys ; clav, funky, muted ; The strings are held with felt.
+a Comb Teeth ; position 45% ; level 60% ; phase_random 0%
+b Hull Pulse ; position 80% ; level 34% ; phase_random 0%
+f1 bp12 ; cutoff 1.1 kHz ; resonance 14% ; key_track 50% ; mix 60%
+e1 0.5ms 380ms 10% 40ms
+e2 0.5ms 90ms 0% 50ms
+> env2 f1.cutoff 20%
+> velocity f1.cutoff 18%
+> mod_wheel f1.cutoff ~24%
+fx distortion ; shape Tube ; drive 22%
+fx phaser ; mix 12% ; rate 0.5 Hz
+vel 45%
+macro Wah : f1.cutoff 28%
+macro Felt : e1.decay -10%
+macro Drive : fx1.drive 45%
+macro Phase : fx2.mix 45%
+
+= Slow Celesta ; Keys ; celesta, soft, night ; For the snow in the last act.
+a Bell Partials ; position 2% ; octave 1 ; level 60% ; phase_random 0%
+b Sine to Saw ; position 4% ; octave 1 ; level 40% ; phase_random 0%
+e1 1ms 1.7s 0% 600ms
+e2 0.5ms 60ms 0% 60ms
+> env2 a.position 36%
+> velocity a.position 16%
+> mod_wheel a.position 30%
+fx reverb ; kind Hall ; mix 28% ; decay 3.2s
+vel 50%
+macro Hammer : e2.decay 14%
+macro Bright : a.position 40%
+macro Body : b.level 35%
+macro Hall : fx1.mix 40%
+
+= Harmonium ; Keys ; reed, breath, folk ; Pump with the wheel.
+a Nasal ; position 25% ; level 48%
+b Hull Pulse ; position 60% ; level 26% ; fine 5
+noise Breath ; level 8%
+f1 lp12 ; cutoff 2.4 kHz ; resonance 6%
+l1 0.35 Hz ; sync off
+e1 70ms 1s 95% 160ms
+> lfo1 amp ~8%
+> mod_wheel f1.cutoff 24%
+> velocity f1.cutoff 10%
+fx reverb ; kind Plate ; mix 16% ; decay 1.8s
+vel 30%
+macro Reed : a.position 45%
+macro Second : b.level 30%
+macro Breath : noise.level 28%
+macro Room : fx1.mix 40%
+
+= Tin Drummer ; Keys ; toy, metallic, music box ; Turns until the spring gives up.
+a Tin Bell ; position 40% ; octave 1 ; level 60% ; phase_random 0%
+arp Clockwork ; division 1/16 ; gate 60%
+arp_on off
+e1 0.5ms 700ms 0% 500ms
+> random1 main_tuning ~0.08%
+> velocity a.position 16%
+> mod_wheel a.position 30%
+fx convolution ; mix 24%
+room Tank
+fx reverb ; mix 14% ; decay 1.4s
+vel 45%
+macro Metal : a.position 35%
+macro Tank : fx1.mix 45%
+macro Length : e1.decay 12%
+macro Room : fx2.mix 40%
+
+= Dictaphone ; Keys ; lofi, tape, sad ; Found in a drawer.
+a sampled Two Operators ; type Sample ; root C3 ; level 64% ; start 0% ; loop Ping-Pong ; loop_fade 20%
+noise Old Record ; level 24%
+f1 bp12 ; cutoff 1 kHz ; resonance 5% ; mix 75%
+l1 0.8 Hz ; sync off
+e1 4ms 1.6s 10% 240ms
+> lfo1 main_tuning ~0.2%
+> velocity f1.cutoff 12%
+> mod_wheel main_tuning ~0.6% * lfo1
+fx distortion ; shape Soft ; drive 22%
+fx reverb ; kind Vintage ; mix 16% ; decay 1.4s
+vel 45%
+macro Later : a.start 30%
+macro Crackle : noise.level 30%
+macro Tone : f1.cutoff 24%
+macro Room : fx2.mix 40%
+
+= Velvet Hammer ; Keys ; felt, soft, intimate ; Recorded too close, on purpose.
+a Triangle Climb ; position 10% ; level 66% ; phase_random 0%
+b Bell Partials ; position 4% ; level 16% ; phase_random 0%
+noise Bow ; level 0%
+f1 lp12 ; cutoff 900 Hz ; resonance 3% ; key_track 60%
+e1 5ms 2.2s 0% 300ms
+e2 1ms 35ms 0% 35ms
+> env2 noise.level 30%
+> velocity f1.cutoff 20%
+> mod_wheel f1.cutoff 22%
+fx compressor ; ratio 3 ; gain 3 dB
+fx reverb ; kind Plate ; mix 18% ; decay 2s
+vel 45%
+macro Close : noise.level 24%
+macro Bright : f1.cutoff 26%
+macro Bell : b.level 30%
+macro Room : fx2.mix 40%
+
+= Synth Quay ; Keys ; poly, eighties, brass ; Shoulder pads included.
+a Slow Tide ; position 70% ; level 48% ; unison 2 ; detune 10%
+b Saw Meets Pulse ; position 80% ; level 40% ; fine -7
+f1 ladder_lp24 ; cutoff 800 Hz ; resonance 12% ; key_track 40%
+e1 4ms 900ms 70% 200ms
+e2 6ms 420ms 30% 200ms
+> env2 f1.cutoff 28%
+> velocity f1.cutoff 14%
+> mod_wheel f1.cutoff 24%
+fx chorus ; mix 36% ; rate 0.6 Hz
+fx reverb ; mix 14% ; decay 1.6s
+vel 35%
+macro Open : f1.cutoff 28%
+macro Punch : e2.decay 10%
+macro Chorus : fx1.depth 40%
+macro Room : fx2.mix 40%
+
+= Porcelain ; Keys ; clean, small, delicate ; White, with one crack.
+a Odd and Even ; position 10% ; level 60% ; phase_random 0%
+b Tin Bell ; position 20% ; octave 1 ; level 16% ; phase_random 0%
+f1 lp12 ; cutoff 2.6 kHz ; resonance 4% ; key_track 50%
+e1 1ms 1.3s 0% 260ms
+e2 0.5ms 150ms 0% 120ms
+> env2 a.position 20%
+> velocity f1.cutoff 16%
+> mod_wheel a.position 40%
+fx reverb ; mix 20% ; decay 1.8s
+vel 45%
+macro Crack : b.level 30%
+macro Colour : a.position 45%
+macro Tone : f1.cutoff 22%
+macro Room : fx1.mix 40%
+
+= Hold Door ; Percussion ; kick, techno, hard ; From below deck.
+a Sine to Square ; position 12% ; octave -1 ; level 90% ; phase_random 0% ; phase 0
+e1 0.5ms 300ms 0% 50ms
+e2 0.5ms 60ms 0% 30ms
+> env2 a.coarse 36%
+> velocity e1.decay 4%
+> mod_wheel fx1.drive 40%
+fx distortion ; shape Hard ; drive 34%
+vel 35%
+macro Length : e1.decay 14%
+macro Punch : e2.decay 9%
+macro Tone : a.position 45%
+macro Crush : fx1.drive 40%
+
+= Wet Sand ; Percussion ; kick, soft, round ; Walk on it.
+a Sine to Saw ; position 0% ; octave -1 ; level 92% ; phase_random 0% ; phase 0
+noise Surf ; level 0% ; start 40%
+e1 0.5ms 340ms 0% 80ms
+e2 0.5ms 35ms 0% 30ms
+> env2 a.coarse 20%
+> env2 noise.level 40%
+> velocity noise.level 12%
+> mod_wheel e1.decay 12%
+vel 45%
+macro Length : e1.decay 14%
+macro Knock : e2.decay 12%
+macro Sand : noise.level 25%
+macro Edge : a.position 40%
+
+= Shell Snare ; Percussion ; snare, tight, bright ; Small, but you hear it.
+a Tin Bell ; position 18% ; octave 1 ; level 50% ; phase_random 0%
+noise Blue ; level 60%
+f1 hp12 ; cutoff 700 Hz ; resonance 8%
+e1 0.5ms 150ms 0% 60ms
+e2 0.5ms 25ms 0% 20ms
+> env2 a.coarse 10%
+> velocity noise.level 12%
+> mod_wheel e1.decay 12%
+fx compressor ; ratio 4 ; gain 3 dB
+fx convolution ; mix 14%
+room Small Room
+vel 45%
+macro Shell : a.position 40%
+macro Length : e1.decay 14%
+macro Thin : f1.cutoff 24%
+macro Room : fx2.mix 45%
+
+= Gated Harbour ; Percussion ; snare, eighties, big ; A very large room, for half a second.
+a Triangle Climb ; position 12% ; octave 1 ; level 62% ; phase_random 0%
+noise Pink ; level 66%
+e1 0.5ms 190ms 0% 70ms
+e2 0.5ms 35ms 0% 25ms
+> env2 a.coarse 12%
+> velocity noise.level 10%
+> mod_wheel fx1.mix 35%
+fx convolution ; mix 40%
+room Gated
+fx compressor ; ratio 5 ; gain 4 dB
+vel 40%
+macro Room : fx1.mix 40%
+macro Length : e1.decay 14%
+macro Noise : noise.level 25%
+macro Skin : a.level -40%
+
+= Sail Clap ; Percussion ; clap, layered, wide ; Four hands, never together.
+noise White ; level 74%
+f1 bp12 ; cutoff 1.4 kHz ; resonance 14%
+a.on off
+l1 28 Hz ; sync off ; mode Envelope
+shape l1 0 1 0.6, 0.25 0.1 0, 0.25 1 0.6, 0.5 0.1 0, 0.5 1 0.6, 0.75 0.1 0, 0.75 1 0, 1 1 0
+amp 12%
+e1 0.5ms 170ms 0% 80ms
+> lfo1 amp 85%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 22%
+fx reverb ; mix 16% ; decay 0.7s
+macro Tone : f1.cutoff 24%
+macro Length : e1.decay 14%
+macro Tight : f1.resonance 40%
+macro Room : fx1.mix 40%
+
+= Closed Porthole ; Percussion ; hat, closed, tight ; It stays shut.
+a Exclusive ; position 60% ; octave 3 ; level 40% ; phase_random 100%
+noise Violet ; level 60%
+f1 hp24 ; cutoff 8 kHz ; resonance 8%
+e1 0.5ms 35ms 0% 25ms
+> velocity e1.decay 6%
+> mod_wheel e1.decay 18%
+> random1 f1.cutoff ~2%
+vel 50%
+macro Open : e1.decay 22%
+macro Metal : a.level 25%
+macro Tone : f1.cutoff -14%
+macro Air : noise.level 25%
+
+= Brass Plate ; Percussion ; cymbal, metal, long ; Wait for the end.
+a Exclusive ; position 90% ; octave 3 ; level 40% ; unison 5 ; detune 70% ; detune_range 9
+b Ring Tide ; position 80% ; octave 3 ; level 30% ; unison 4 ; detune 60% ; detune_range 11
+noise White ; level 24%
+f1 hp12 ; cutoff 5 kHz ; resonance 4%
+e1 0.5ms 1.7s 0% 900ms
+> velocity f1.cutoff -8%
+> mod_wheel e1.decay 8%
+fx reverb ; kind Plate ; mix 18% ; decay 2s
+vel 45%
+macro Length : e1.decay 10%
+macro Tone : f1.cutoff -14%
+macro Ring : b.level 30%
+macro Room : fx1.mix 35%
+
+= Coin Toss ; Percussion ; bell, small, metal ; Heads.
+a Ring Tide ; position 45% ; octave 3 ; level 56% ; phase_random 0%
+b Glass Rod ; position 40% ; octave 3 ; level 40% ; semi 5 ; phase_random 0%
+e1 0.5ms 480ms 0% 380ms
+> velocity a.position 14%
+> mod_wheel b.semi 30%
+fx delay ; mix 10% ; mode Ping-pong
+fx reverb ; mix 16% ; decay 1.4s
+vel 50%
+macro Coin : a.position 40%
+macro Other : b.level 30%
+macro Length : e1.decay 14%
+macro Room : fx2.mix 40%
+
+= Oil Drum ; Percussion ; tom, metal, industrial ; Empty, of course.
+a Fold Hollow ; position 14% ; octave -1 ; level 78% ; phase_random 0%
+noise Hollow ; level 12%
+e1 0.5ms 420ms 0% 260ms
+e2 0.5ms 70ms 0% 50ms
+> env2 a.coarse 10%
+> env2 a.position 24%
+> velocity a.position 12%
+> mod_wheel e1.decay 12%
+fx convolution ; mix 34%
+room Tank
+vel 45%
+macro Dent : a.position 40%
+macro Fall : e2.decay 14%
+macro Length : e1.decay 14%
+macro Tank : fx1.mix 40%
+
+= Knuckles ; Percussion ; rimshot, short, dry ; Twice for yes.
+a Double Window ; position 30% ; octave 1 ; level 70% ; phase_random 0%
+noise Dust ; level 24%
+f1 bp12 ; cutoff 1.8 kHz ; resonance 30% ; mix 70%
+e1 0.5ms 45ms 0% 30ms
+> velocity f1.cutoff 10%
+> mod_wheel f1.cutoff 22%
+fx reverb ; mix 10% ; decay 0.5s
+vel 45%
+macro Tone : f1.cutoff 22%
+macro Ring : f1.resonance 40%
+macro Length : e1.decay 18%
+macro Room : fx1.mix 40%
+
+= Sea Shaker ; Percussion ; shaker, rhythmic, organic ; Shells in a bottle; they keep time.
+noise Shaken Glass ; level 70% ; start_random 100%
+a.on off
+f1 hp12 ; cutoff 3 kHz ; resonance 10%
+arp Gallop ; division 1/16 ; gate 60%
+e1 6ms 60ms 0% 40ms
+> velocity f1.cutoff -8%
+> mod_wheel e1.decay 12%
+fx reverb ; mix 12% ; decay 0.8s
+vel 50%
+macro Length : e1.decay 14%
+macro Tone : f1.cutoff 22%
+macro Soft : e1.attack 10%
+macro Room : fx1.mix 40%
+
+= Depth Meter ; Percussion ; sonar, blip, tuned ; Something answered.
+a Sine to Saw ; position 0% ; octave 1 ; level 84% ; phase_random 0% ; phase 0
+e1 1ms 220ms 0% 180ms
+e2 0.5ms 90ms 0% 60ms
+> env2 a.coarse 2%
+> velocity a.position 10%
+> mod_wheel fx1.feedback 30%
+fx delay ; mix 34% ; mode Ping-pong ; division_left 1/4 ; division_right 1/4d ; feedback 55%
+fx reverb ; kind Abyss ; mix 26% ; decay 4s
+vel 45%
+macro Ping : e2.decay 14%
+macro Length : e1.decay 14%
+macro Depth : fx2.mix 40%
+macro Answer : fx1.mix 35%
+
+= Sixteen Lamps ; Sequence ; arpeggio, trance, bright ; Hold a chord, turn the first macro.
+a Slow Tide ; position 90% ; level 46% ; unison 3 ; detune 14%
+b Rounded Square ; position 90% ; octave -1 ; level 34% ; phase_random 0%
+f1 ladder_lp24 ; cutoff 700 Hz ; resonance 22% ; key_track 40%
+arp Up ; division 1/16 ; range 2 ; range_shape Up-Down ; gate 60%
+e1 0.5ms 300ms 20% 120ms
+e2 0.5ms 180ms 0% 100ms
+> env2 f1.cutoff 28%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 28%
+fx delay ; mix 24% ; division_left 1/8d ; division_right 1/8
+fx reverb ; mix 20% ; decay 2.2s
+vel 35%
+macro Open : f1.cutoff 30%
+macro Long : e1.decay 12%
+macro Bite : f1.resonance 40%
+macro Echo : fx1.mix 35%
+
+= Acid Cove ; Sequence ; acid, slide, techno ; One key. The slides are in the pattern.
+a Saw to Square ; position 0% ; octave -1 ; level 76% ; phase_random 0%
+f1 acid ; cutoff 300 Hz ; resonance 66% ; key_track 20% ; drive 20%
+mono on
+legato on
+arp Acid Walk ; division 1/16 ; gate 90%
+e1 0.5ms 260ms 45% 30ms
+e2 0.5ms 170ms 0% 60ms
+> env2 f1.cutoff 24% * velocity
+> env2 f1.cutoff 12%
+> mod_wheel f1.cutoff 28%
+fx distortion ; shape Diode 2 ; drive 28%
+fx delay ; mix 14% ; division_left 1/8d ; division_right 1/8
+vel 25%
+macro Open : f1.cutoff 30%
+macro Scream : f1.resonance 22%
+macro Decay : e2.decay 13%
+macro Dirt : fx1.drive 45%
+
+= Polyrhythm Pier ; Sequence ; polyrhythm, minimal, melodic ; Three against four, all night.
+a Double Window ; position 20% ; level 66% ; phase_random 0%
+b Sine to Saw ; position 6% ; octave -1 ; level 36% ; phase_random 0%
+arp Three over Four ; division 1/16 ; gate 60%
+l1 2 bar ; mode Free
+e1 0.5ms 260ms 0% 140ms
+e2 0.5ms 70ms 0% 60ms
+> env2 a.position 26%
+> lfo1 a.position ~16%
+> velocity a.position 12%
+> mod_wheel a.position 34%
+fx delay ; mix 22% ; mode Ping-pong
+fx reverb ; mix 20% ; decay 2s
+vel 45%
+macro Colour : a.position 45%
+macro Length : e1.decay 14%
+macro Under : b.level 35%
+macro Echo : fx1.mix 35%
+
+= Trance Buoy ; Sequence ; gate, chords, trance ; The chord you hold, chopped.
+a Slow Tide ; position 100% ; level 40% ; unison 7 ; detune 24%
+b Choir Far ; position 40% ; level 30%
+f1 lp12 ; cutoff 2.6 kHz ; resonance 12%
+arp Trance Gate ; division 1/16 ; gate 70%
+l1 4 bar ; mode Free
+e1 1ms 400ms 80% 60ms
+> lfo1 f1.cutoff ~18%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 24%
+fx delay ; mix 20% ; division_left 1/8d ; division_right 1/4
+fx reverb ; kind Hall ; mix 22% ; decay 2.8s
+vel 35%
+macro Open : f1.cutoff 24%
+macro Long : arp1_gate 40%
+macro Apart : a.detune 35%
+macro Hall : fx2.mix 40%
+
+= Stabbing Light ; Sequence ; house, stabs, chords ; Three notes are a chord, four are a record.
+a Two Saws ; position 30% ; level 50% ; phase_random 0%
+b Rounded Square ; position 70% ; level 36% ; phase_random 0%
+f1 ladder_lp12 ; cutoff 1.2 kHz ; resonance 20% ; key_track 30%
+arp House Stabs ; division 1/16 ; gate 80%
+e1 0.5ms 220ms 20% 80ms
+e2 0.5ms 140ms 0% 80ms
+> env2 f1.cutoff 26%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 26%
+fx chorus ; mix 20%
+fx reverb ; kind Vintage ; mix 20% ; decay 1.6s
+vel 35%
+macro Open : f1.cutoff 28%
+macro Long : arp1_gate 40%
+macro Organ : b.level 35%
+macro Room : fx2.mix 40%
+
+= Loom ; Sequence ; pulse, minimal, interlocking ; Two threads, one key.
+a Odd Ladder ; position 30% ; level 60% ; phase_random 0%
+b Odd Ladder ; position 60% ; octave 1 ; level 26% ; phase_random 0%
+arp Bass and Bells ; division 1/16 ; gate 60%
+l1 1/8 ; mode Free
+l1.dotted on
+shape l1 0 1 0.5, 1 0 0
+e1 0.5ms 280ms 0% 120ms
+> lfo1 b.level 26%
+> lfo1 a.position ~14%
+> velocity a.position 14%
+> mod_wheel a.position 38%
+fx delay ; mix 20% ; mode Ping-pong ; division_left 1/8d ; division_right 1/8d
+fx reverb ; mix 16% ; decay 1.8s
+vel 40%
+macro Thread : a.position 45%
+macro Second : b.level 35%
+macro Length : e1.decay 14%
+macro Echo : fx1.mix 35%
+
+= Diesel ; Sequence ; industrial, rhythmic, hard ; Starts at the first turn of the key.
+a Iron Hull ; position 30% ; octave -1 ; level 62% ; phase_random 0%
+noise Machine Room ; level 26%
+f1 dirty_lp12 ; cutoff 900 Hz ; resonance 30% ; drive 40%
+arp Machine Funk ; division 1/16 ; gate 60%
+e1 0.5ms 170ms 30% 50ms
+e2 0.5ms 100ms 0% 50ms
+> env2 f1.cutoff 24%
+> velocity f1.cutoff 16%
+> random_each a.position ~20%
+> mod_wheel f1.cutoff 26%
+fx distortion ; shape Hard ; drive 26%
+fx convolution ; mix 14%
+room Tank
+vel 35%
+macro Open : f1.cutoff 26%
+macro Metal : a.position 45%
+macro Fuel : noise.level 30%
+macro Tank : fx2.mix 40%
+
+= Glass Loom ; Sequence ; ambient, bells, soft ; The slower the better.
+a Bell Partials ; position 12% ; level 56% ; phase_random 0%
+b Choir Far ; position 20% ; octave -1 ; level 30%
+arp Call and Answer ; division 1/8 ; gate 100%
+e1 1ms 1.2s 10% 900ms
+e2 1ms 200ms 0% 160ms
+> env2 a.position 26%
+> velocity a.position 14%
+> mod_wheel b.level 30%
+fx delay ; mix 28% ; mode Ping-pong ; division_left 1/4d ; division_right 1/4 ; feedback 52%
+fx reverb ; kind Hall ; mix 28% ; decay 4s
+vel 40%
+macro Glass : a.position 45%
+macro Voices : b.level 35%
+macro Speed : arp1_division 8%
+macro Hall : fx2.mix 40%
+
+= One Finger Band ; Sequence ; clip, bassline, chords ; Every key plays the whole band, in its own key.
+a Rounded Square ; position 70% ; level 52% ; phase_random 0%
+b Slow Tide ; position 60% ; level 34% ; unison 3 ; detune 12%
+f1 ladder_lp24 ; cutoff 900 Hz ; resonance 20% ; key_track 30%
+clip 8 ; C2 0 0.45 100 ; C2 0.75 0.2 70 ; C2 1.5 0.45 90 ; G3 1 0.4 70 ; C4 1 0.4 70 ; E4 1 0.4 70 ; G3 2.5 0.4 75 ; C4 2.5 0.4 75 ; E4 2.5 0.4 75 ; G1 3 0.45 95 ; A1 3.5 0.45 90 ; A1 4 0.45 100 ; A1 4.75 0.2 70 ; A1 5.5 0.45 90 ; A3 5 0.4 70 ; C4 5 0.4 70 ; E4 5 0.4 70 ; A3 6.5 0.4 75 ; C4 6.5 0.4 75 ; F4 6.5 0.4 75 ; F1 7 0.45 95 ; G1 7.5 0.45 90
+e1 0.5ms 300ms 40% 80ms
+e2 0.5ms 160ms 0% 80ms
+> env2 f1.cutoff 26%
+> velocity f1.cutoff 12%
+> mod_wheel f1.cutoff 26%
+fx chorus ; mix 18%
+fx delay ; mix 14% ; division_left 1/8d ; division_right 1/8
+vel 40%
+macro Open : f1.cutoff 28%
+macro Saws : b.level 35%
+macro Decay : e2.decay 12%
+macro Echo : fx2.mix 35%
+
+= Slow Waltz ; Sequence ; waltz, organ, melancholic ; In three, for once.
+a Drawbar Climb ; position 40% ; level 54%
+b Nasal ; position 10% ; level 24%
+arp Slow Waltz ; division 1/8 ; gate 90%
+l1 0.4 Hz ; sync off
+e1 8ms 1.2s 60% 200ms
+> lfo1 main_tuning ~0.12%
+> velocity b.level 14%
+> mod_wheel a.position 40%
+fx chorus ; mix 24%
+fx reverb ; kind Vintage ; mix 24% ; decay 2.4s
+vel 35%
+macro Bars : a.position 45%
+macro Reed : b.level 30%
+macro Short : arp1_gate -40%
+macro Room : fx2.mix 40%
+
+= Data Buoy ; Sequence ; random, digital, glitch ; It sends numbers all night.
+a Steps ; position 60% ; level 56% ; phase_random 0%
+f1 bp12 ; cutoff 1.6 kHz ; resonance 30% ; mix 80%
+arp Random ; division 1/32 ; range 3 ; gate 50% ; chance 70%
+l1 1/16 ; mode Free
+l1.type Sample & Hold
+e1 0.5ms 80ms 0% 50ms
+> lfo1 f1.cutoff ~40%
+> lfo1 a.position ~30%
+> velocity f1.resonance 14%
+> mod_wheel arp1_chance -40%
+fx delay ; mix 22% ; mode Ping-pong ; division_left 1/16d ; division_right 1/16
+fx reverb ; mix 16% ; decay 1.6s
+vel 40%
+macro Tone : f1.cutoff 26%
+macro Length : e1.decay 14%
+macro Slower : arp1_division -8%
+macro Echo : fx1.mix 35%
+
+= Breaking Surf ; Texture ; waves, noise, nature ; The sea, without the travel.
+noise Surf ; level 66%
+a.on off
+b Whispered Choir ; position 10% ; level 14%
+f1 lp12 ; cutoff 5 kHz ; resonance 4%
+l1 0.07 Hz ; sync off
+e1 1.2s 2s 100% 3s
+> lfo1 f1.cutoff ~14%
+> mod_wheel b.level 30%
+> velocity f1.cutoff 12%
+fx reverb ; kind Hall ; mix 24% ; decay 4s
+vel 25%
+macro Distance : f1.cutoff -26%
+macro Choir : b.level 35%
+macro Speed : noise.coarse 8%
+macro Space : fx1.mix 40%
+
+= Night Rain ; Texture ; rain, calm, nature ; On the roof of a small boat.
+noise Rain ; level 60%
+a.on off
+b Bell Partials ; position 10% ; octave 1 ; level 0%
+f1 bp12 ; cutoff 1.6 kHz ; resonance 4% ; mix 60%
+l1 1/4 ; mode Free
+l1.type Sample & Hold
+e1 800ms 2s 100% 2.4s
+> lfo1 b.level 12%
+> lfo1 b.semi ~40%
+> mod_wheel f1.cutoff 20%
+> velocity f1.cutoff 10%
+fx delay ; mix 14% ; mode Ping-pong
+fx reverb ; kind Hall ; mix 30% ; decay 4s
+vel 30%
+macro Roof : f1.cutoff 24%
+macro Drops : b.level 26%
+macro Heavy : noise.coarse -10%
+macro Space : fx2.mix 40%
+
+= Hydrophone ; Texture ; underwater, granular, deep ; What the microphone heard at two hundred metres.
+a noise Under Water ; type Granular ; root C3 ; level 80% ; density 16 ; length 260ms ; speed 0.3 ; random_offset 200ms ; random_pan 60%
+b Fog Horn ; position 10% ; octave -2 ; level 30%
+f1 lp12 ; cutoff 1.2 kHz ; resonance 14%
+l1 0.06 Hz ; sync off
+e1 1s 2s 100% 3s
+> lfo1 f1.cutoff ~14%
+> mod_wheel a.random_pitch 40%
+> velocity f1.cutoff 10%
+fx reverb ; kind Abyss ; mix 34% ; decay 8s
+vel 30%
+macro Whale : b.level 40%
+macro Scatter : a.random_pitch 45%
+macro Surface : f1.cutoff 26%
+macro Deep : fx1.mix 40%
+
+= Swarm Theory ; Texture ; insects, unsettling, film ; They are not interested in you. Yet.
+noise Swarm ; level 54% ; key_track on
+a.on off
+f1 bp12 ; cutoff 1.2 kHz ; resonance 16% ; mix 70%
+l1 0.2 Hz ; sync off
+l1.type Rossler
+e1 900ms 2s 100% 1.6s
+> lfo1 f1.cutoff ~24%
+> lfo1y noise.pan ~60%
+> mod_wheel noise.coarse 10%
+> velocity f1.cutoff 12%
+fx flanger ; mix 30% ; rate 0.1 Hz
+fx reverb ; kind Vintage ; mix 22% ; decay 3s
+vel 30%
+macro Closer : f1.cutoff 28%
+macro Nervous : l1.rate 26%
+macro Metal : fx1.mix 45%
+macro Room : fx2.mix 40%
+
+= Engine Failure ; Texture ; machine, glitch, tension ; Do not press that again.
+a Chaos Map ; position 40% ; octave -1 ; level 44%
+noise Sparks ; level 40%
+f1 lp12 ; cutoff 2.4 kHz ; resonance 24%
+l1 1/16 ; mode Free
+l1.type Sample & Hold
+l2 1/2 ; mode Free
+e1 20ms 2s 90% 600ms
+> lfo1 a.position ~36%
+> lfo2 f1.cutoff ~22%
+> mod_wheel l1.division 14%
+> velocity f1.cutoff 12%
+fx distortion ; shape Downsample ; drive 24%
+fx convolution ; mix 22%
+room Spring
+vel 25%
+macro Chaos : a.position 45%
+macro Sparks : noise.level 35%
+macro Crush : fx1.drive 40%
+macro Spring : fx2.mix 40%
+
+= Ice Shelf ; Texture ; cold, spectral, slow ; It moves one metre a day.
+a sampled Falling Leaves ; type Spectral ; root C3 ; level 60% ; speed 0.05 ; start_random 60%
+b Glass Rod ; position 60% ; octave 2 ; level 8% ; unison 3 ; detune 30%
+f1 hp12 ; cutoff 300 Hz ; resonance 6%
+l1 0.05 Hz ; sync off
+e1 1.4s 3s 90% 3s
+> lfo1 a.formant ~12%
+> mod_wheel a.speed 10%
+> velocity f1.cutoff 12%
+fx reverb ; kind Abyss ; mix 40% ; decay 9s
+vel 25%
+macro Crack : b.level 26%
+macro Formant : a.formant 24%
+macro Thin : f1.cutoff 28%
+macro Deep : fx1.mix 40%
+
+= Camp Fire ; Texture ; fire, warm, foley ; Somebody brought a guitar.
+noise Embers ; level 80%
+a.on off
+b Double Window ; position 10% ; level 0% ; phase_random 0%
+l1 1/2 ; mode Free
+l1.type Sample & Hold
+l2 1/2 ; mode Free
+shape l2 0 1 0.7, 0.6 0 0, 1 0 0
+e1 300ms 2s 100% 1.5s
+> lfo2 b.level 14%
+> lfo1 b.semi ~50%
+> mod_wheel b.level 20%
+> velocity b.position 14%
+fx eq ; low_gain 4 dB ; low_frequency 160 Hz
+fx reverb ; mix 16% ; decay 1.8s
+vel 30%
+macro Guitar : b.level 26%
+macro Embers : noise.coarse 12%
+macro Colour : b.position 40%
+macro Space : fx2.mix 40%
+
+= Slow Explosion ; Texture ; impact, cinematic, big ; It starts before it starts.
+a Undertow Voice ; position 30% ; octave -2 ; level 60% ; unison 4 ; detune 26%
+noise Brown ; level 50%
+f1 ladder_lp12 ; cutoff 200 Hz ; resonance 14% ; drive 30%
+e1 1ms 4s 0% 2.5s
+e2 180ms 2.4s 0% 2s
+> env2 f1.cutoff 48%
+> env2 a.position 30%
+> mod_wheel f1.cutoff 24%
+> velocity f1.cutoff 14%
+fx distortion ; shape Soft ; drive 30%
+fx convolution ; mix 40%
+room Slow Bloom
+vel 30%
+macro Size : e2.decay 10%
+macro Fire : f1.cutoff 26%
+macro Debris : noise.level 30%
+macro Bloom : fx2.mix 40%
+
+= Backwards Bell ; Texture ; reversed, transition, bell ; Ends with a beginning.
+a Bell Partials ; position 40% ; level 56%
+b Shimmer Bars ; position 30% ; octave 1 ; level 20%
+e1 900ms 600ms 20% 120ms ; curve_attack -70%
+> env1 a.position ~20%
+> mod_wheel e1.attack 14%
+> velocity b.level 14%
+fx convolution ; mix 45%
+room Long Backwards
+fx reverb ; kind Hall ; mix 18% ; decay 2.4s
+vel 30%
+macro Longer : e1.attack 16%
+macro Metal : a.position 40%
+macro Shine : b.level 30%
+macro Before : fx1.mix 40%
+
+= Switchboard ; Texture ; telephone, retro, glitch ; Hold the line.
+a noise Dial Tones ; level 50% ; loop Forward ; start_random 100% ; root C3
+noise Telephone ; level 8%
+f1 bp12 ; cutoff 1.3 kHz ; resonance 6% ; mix 80%
+l1 1/8 ; mode Free
+l1.type Sample & Hold
+e1 3ms 2s 90% 200ms
+> lfo1 a.pan ~70%
+> mod_wheel a.speed 20%
+> velocity f1.cutoff 12%
+fx delay ; mix 24% ; mode Ping-pong ; division_left 1/8d ; division_right 1/16
+fx reverb ; kind Vintage ; mix 18% ; decay 2s
+vel 25%
+macro Speed : a.speed 20%
+macro Line : noise.level 35%
+macro Tone : f1.cutoff 24%
+macro Echo : fx1.mix 35%
+
+= Cloud Chamber ; Texture ; granular, sparkling, random ; Each trail is a particle.
+a sampled Bell Partials ; type Granular ; root C3 ; level 70% ; density 20 ; length 60ms ; window Decay ; random_offset 1s ; random_pitch 7 ; random_pan 100%
+f1 hp12 ; cutoff 260 Hz
+l1 0.15 Hz ; sync off
+e1 300ms 2s 100% 1.6s
+> lfo1 a.density ~20%
+> mod_wheel a.density 30%
+> velocity f1.cutoff 12%
+fx delay ; mix 22% ; mode Ping-pong ; feedback 50%
+fx reverb ; kind Hall ; mix 32% ; decay 5s
+vel 30%
+macro More : a.density 28%
+macro Longer : a.length 30%
+macro Order : a.random_pitch -60%
+macro Hall : fx2.mix 40%
+
+= Pressure Drop ; Texture ; riser, tension, transition ; Eight bars up. Then it is your turn.
+a Three Saws ; position 30% ; level 40% ; unison 5 ; detune 24%
+noise White ; level 20%
+f1 bp12 ; cutoff 400 Hz ; resonance 20% ; mix 80%
+l1 8 bar ; mode Envelope
+shape l1 0 0 -0.3, 1 1 0
+e1 60ms 2s 100% 500ms
+> lfo1 f1.cutoff 50%
+> lfo1 a.coarse 9%
+> lfo1 noise.level 30%
+> mod_wheel l1.division 16%
+> velocity f1.resonance 14%
+fx phaser ; mix 24% ; rate 0.2 Hz
+fx reverb ; kind Hall ; mix 24% ; decay 3.4s
+vel 20%
+macro Speed : l1.division 16%
+macro Open : f1.cutoff 24%
+macro Wind : noise.level 35%
+macro Hall : fx2.mix 40%
+
+= Ship of Theseus ; Texture ; evolving, organic, long ; By the time you listen again, nothing is the same.
+a Houle ; position 0% ; level 54% ; unison 3 ; detune 14%
+b Three Bodies ; position 20% ; octave -1 ; level 30%
+f1 lp12 ; cutoff 1.8 kHz ; resonance 12%
+f2 notch12 ; cutoff 900 Hz ; on on
+filter_series on
+l1 0.03 Hz ; sync off
+l2 0.05 Hz ; sync off
+l3 0.08 Hz ; sync off
+e1 900ms 3s 95% 2.6s
+> lfo1 a.position 90%
+> lfo2 b.position ~40%
+> lfo3 f2.cutoff ~24%
+> mod_wheel f1.cutoff 24%
+> velocity f1.cutoff 10%
+fx chorus ; mix 24%
+fx reverb ; kind Hall ; mix 30% ; decay 5s
+vel 25%
+macro Open : f1.cutoff 26%
+macro Planks : b.level 35%
+macro Tide : l1.rate 26%
+macro Hall : fx2.mix 40%
+
+= Bubble Net ; Texture ; bubbles, playful, water ; Breathe out.
+noise Bubbles ; level 70% ; key_track on
+a.on off
+b Sine to Square ; position 6% ; octave 1 ; level 0% ; phase_random 0%
+f1 lp12 ; cutoff 4 kHz ; resonance 14%
+l1 1/16 ; mode Free
+l1.type Sample & Hold
+e1 60ms 2s 100% 700ms
+> lfo1 b.level 14%
+> lfo1 b.coarse ~12%
+> mod_wheel noise.coarse 12%
+> velocity f1.cutoff 12%
+fx delay ; mix 20% ; mode Ping-pong
+fx reverb ; mix 24% ; decay 2.4s
+vel 30%
+macro Depth : f1.cutoff -26%
+macro Blips : b.level 24%
+macro Size : noise.coarse -10%
+macro Space : fx2.mix 40%

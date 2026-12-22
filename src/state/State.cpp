@@ -376,7 +376,8 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             modules.add (v);
         }
     root->setProperty ("racks", racks); root->setProperty ("effects", modules);
-    const bool computed = std::find (computedNoises().begin(), computedNoises().end(), p.noise) != computedNoises().end();
+    bool computed = false;
+    for (size_t k = 0; k < Sample::noiseNames().size() && p.noise; ++k) if (p.noise->name() == Sample::noiseNames()[k]) computed = p.noise == Sample::noise (int (k)) || same (*p.noise, *Sample::noise (int (k)));
     if (computed) root->setProperty ("noise", juce::String (p.noise->name()));
     juce::String noiseFile;
     if (! computed && ! extras.embed && p.noise)
@@ -616,7 +617,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
     if (const auto* a = root["remaps"].getArray())
         for (auto& v : *a)
             if (const int slot = int (v.getProperty ("slot", -1)); slot >= 0 && slot < int (p.remaps.size())) p.remaps[size_t (slot)] = toShape (v, Route::straight());
-    for (auto& x : computedNoises()) if (root["noise"].toString() == juce::String (x->name())) p.noise = x;
+    for (size_t k = 0; k < Sample::noiseNames().size(); ++k) if (root["noise"].toString() == juce::String (Sample::noiseNames()[k])) p.noise = Sample::noise (int (k));
     if (const auto file = root["noiseFile"].toString(); file.isNotEmpty())
     {
         juce::String error;

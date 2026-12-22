@@ -18,6 +18,9 @@ public:
     // Computed impulse responses, for the convolution. Made when they are first asked for, the same everywhere.
     static const std::vector<const char*>& roomNames();
     static std::shared_ptr<const Sample> room (int index);
+    // The same for noises: a patch sounds the same on each machine.
+    static const std::vector<const char*>& noiseNames();
+    static std::shared_ptr<const Sample> noise (int index);
 
     const std::string& name() const { return title; }
     double rate() const noexcept { return hz; }
@@ -43,9 +46,6 @@ private:
 
 // The same reading, from arrays: places from 0 to `top` once multiplied by `down`, with 4 samples readable around them.
 void readShort (const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* left, float* right, int n) noexcept;
-
-// The computed noises. Drawn once, the same everywhere: a patch sounds the same on each machine.
-const std::vector<std::shared_ptr<const Sample>>& computedNoises(); // White, Pink, Brown, Geiger
 
 void prepareSamples(); // tables filled once, away from the audio thread
 

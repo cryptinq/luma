@@ -36,7 +36,7 @@ struct Patch
     std::array<std::shared_ptr<const Wavetable>, P::numOscs> tables;
     std::array<Recordings, P::numOscs> recordings;
     std::array<Shape, size_t (P::numOscs) * 2> remaps; // curves of the Remap warps, two for each oscillator
-    std::shared_ptr<const Sample> noise = computedNoises()[0];
+    std::shared_ptr<const Sample> noise = Sample::noise (0);
     FxPatch fx;
     std::shared_ptr<const Tuning> tuning;        // null: equal temperament. A preset does not change it
     Score score;                                 // the clips, the drawn arpeggios

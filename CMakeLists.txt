@@ -82,7 +82,7 @@ juce_add_plugin(Houle
 file(GLOB PLUGIN_SOURCES CONFIGURE_DEPENDS src/state/*.cpp src/state/*.h src/plugin/*.cpp src/plugin/*.h src/ui/*.cpp src/ui/*.h)
 target_sources(Houle PRIVATE ${PLUGIN_SOURCES})
 add_subdirectory(external/MTS-ESP/client EXCLUDE_FROM_ALL)
-file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf tools/factory/wavetables.txt tools/factory/presets.txt tools/factory/levels.txt)
+file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf tools/factory/wavetables.txt tools/factory/presets.txt tools/factory/levels.txt tools/factory/patterns.txt)
 juce_add_binary_data(HouleAssets HEADER_NAME HouleAssets.h NAMESPACE Assets SOURCES ${ASSETS})
 target_compile_definitions(Houle PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
