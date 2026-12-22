@@ -310,11 +310,14 @@ static void lighten (Patch& p)
     while (! p.routes.empty() && p.routes.back() == Route()) p.routes.pop_back();
     p.routes.shrink_to_fit();
     usualCurves (p, [] (Shape& c, const Shape& usual) { if (c == usual) std::vector<ShapePoint>().swap (c.points); });
+    static const Path usual;
+    for (auto& x : p.paths) if (x == usual) decltype (x.points)().swap (x.points);
 }
 static void complete (Patch& p)
 {
     p.routes.resize (size_t (P::numRoutes));
     usualCurves (p, [] (Shape& c, const Shape& usual) { if (c.points.empty()) c = usual; });
+    for (auto& x : p.paths) if (x.points.empty()) x = Path();
 }
 
 void Processor::pack (Step& s, const Step* previous)
