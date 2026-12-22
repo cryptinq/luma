@@ -57,7 +57,14 @@ bool textToShape (const juce::String& t, Shape& s)
 juce::File userFolder()
 {
     if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
+#if JUCE_MAC
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (HOULE_NAME);
+#elif JUCE_LINUX || JUCE_BSD
+    const auto data = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    return (data.isNotEmpty() ? juce::File (data) : juce::File ("~/.local/share")).getChildFile (juce::String (HOULE_NAME).toLowerCase());
+#else
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (HOULE_NAME);
+#endif
 }
 
 void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)

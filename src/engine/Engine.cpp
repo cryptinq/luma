@@ -89,7 +89,8 @@ void Engine::reset() noexcept
     globalSources[Source::PitchBend] = 0.5f;
     stackSize = 0; last = nullptr;
     random.seed (1);
-    time = order = 0; stepLeft = 0; idle = 0;
+    time = order = 0; stepLeft = 0;
+    idle = 1ll << 40; // silent for long: the first values given by the host are taken as they are
     pedal = alternate = false; bend = 0;
     volume = real[MasterVolume]; volumeStep = 0;
 }

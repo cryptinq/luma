@@ -33,3 +33,13 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 | tuning-library | 1.1.0 | MIT | Scala |
 | MTS-ESP | 2.00b1 | 0BSD | accordage partagé |
 | B612 | Google Fonts | OFL | polices |
+
+## Phases 1 et 2
+
+- **Niveaux de mipmap** : 8192 points pour le plus riche, 512 pour les plus pauvres. Avec 256 points, l'image de l'interpolateur montait à −80 dB à 440 Hz.
+- **Bipolaire** : même étendue totale que l'unipolaire, centrée sur le bouton (source − 0,5).
+- **Contrôleurs MIDI appris** : enregistrés avec le projet, pas avec le son, pour qu'un preset ne change pas le branchement du clavier.
+- **Quantités de la matrice** : ce sont des paramètres (`matrixN_amount`). Déplacer une ligne déplace la valeur et les lignes qui la visent.
+- **Trois oscillateurs dès la phase 1** : le moteur est une boucle, deux de plus éteints ne coûtent rien.
+- **Fondu de table** : 5 ms de descente en S, échange, remontée.
+- **Première valeur reçue après un arrêt** : prise telle quelle. Lissée, elle s'entendait au début d'un export (trouvé par N6).

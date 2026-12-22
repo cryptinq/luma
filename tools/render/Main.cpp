@@ -1,8 +1,10 @@
 // houle-render --preset P --midi M --sr 48000 --block 128 --seconds 8 --out a.wav --report a.json
+// --sound NAME: one of the test sounds of Sounds.h. --save F: writes the state that was played.
 // Without --preset: Init. Without --midi: one held note, chosen with --note 69 --velocity 100 --hold 2.
 // --set id=value (repeatable) changes a parameter; the value is read with its unit ("440 Hz").
 #include "Analysis.h"
 #include "Args.h"
+#include "Sounds.h"
 #include "plugin/Processor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <chrono>
@@ -41,6 +43,7 @@ int main (int argc, char** argv)
         if (! f.loadFileAsData (data)) { std::cerr << "cannot read " << f.getFullPathName() << "\n"; return 2; }
         p.setStateInformation (data.getData(), int (data.getSize()));
     }
+    if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
     for (const auto& [name, setting] : args.list)
         if (name == "--set")
         {

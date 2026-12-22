@@ -71,6 +71,10 @@ class Nova:
         self.folder = RUN / "vst3"
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
+        for sound in ("init", "macro", "gate", "everything"):
+            code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
+            if code:
+                sys.exit(f"houle-render --sound {sound}: {err}")
         shutil.copytree(args.plugin, self.folder / Path(args.plugin).name)
 
     def play(self, n, timeout=1800):
@@ -127,6 +131,50 @@ class Nova:
             cents = max(cents, abs(1200 * np.log2(pitch(x[int(.3 * rate):int(1.8 * rate), 0], rate) / 220)))
             stuck = max(stuck, np.abs(x[int(2.3 * rate):]).max())
         return cents <= 1 and stuck == 0, f"{cents:.3f} cents, tail {stuck:g}, {len(files)} settings", "<= 1 cent, silence"
+
+    def N5(self):
+        self.play("N5")
+        r = self.play("N5-reopened")
+        a, b = stereo(self.work / "n5-before.f32"), stereo(self.work / "n5-after.f32")
+        v, w = (np.fromfile(self.work / f"n5-values-{x}.f32", dtype="<f4") for x in ("before", "after"))
+        gap, moved = db(np.abs(a - b).max()), int((np.abs(v - w) > 1e-6).sum())
+        return gap <= -120 and moved == 0 and abs(r["width"] - .31) < 1e-4 and np.abs(a).max() > .02, f"{gap:.1f} dB, {moved} of {len(v)} values differ", "<= -120 dB, 0"
+
+    def N6(self):
+        r = self.play("N6")
+        from PIL import Image, ImageChops
+        worst, still = 0, 0
+        for k in range(2):
+            x = stereo(self.work / f"n6-{k}-audio.f32")[:, 0]
+            # The level is the square of the value, which goes from 0 to 0.8.
+            env = np.array([np.sqrt((x[i:i + 2400] ** 2).mean()) for i in range(0, len(x) - 2400, 2400)])
+            t = (np.arange(len(env)) + .5) * 2400 / (4 * 48000)
+            want = (t * .8) ** 2
+            env *= want[-10:].mean() / env[-10:].mean()
+            worst = max(worst, np.abs(env - want).max() / .64)
+            a, b = (Image.open(self.work / f"n6-{k}-{n}.png").convert("RGB") for n in ("before", "after"))
+            still += ImageChops.difference(a, b).getbbox() is None
+        x = stereo(self.work / "n6-written.f32")[:, 0]
+        heard = np.abs(x[:480]).max() < 1e-3 and np.abs(x[-9600:]).max() > .01
+        ok = worst < .02 and not still and all(abs(v - .8) < .01 for v in r["values"]) and r["begun"] and r["ended"] and r["points"] > 5 and heard
+        return ok, f"read: {100 * worst:.2f} % off, shown {r['values'][0]:.3f} and {r['values'][1]:.3f}; written: {r['points']} points up to {r['last']:.2f}", "<= 2 %, 0.8, > 5 points"
+
+    def N7(self):
+        worst, n = 0, 0
+        for c in self.play("N7")["cases"]:
+            x = np.abs(stereo(self.work / f"n7-{c['name']}.f32")[:, 0])
+            top = np.lib.stride_tricks.sliding_window_view(np.pad(x, (8, 7)), 16).max(1)
+            half = np.median(top[top > .01]) / 2
+            on = top > half
+            flips = np.flatnonzero(on[1:] != on[:-1]) + 1
+            for at, opens in c["edges"]:
+                if at < 2000 or at > len(x) - 2000 or any(-200 < at - j < 1500 for j in c["jumps"]):
+                    continue
+                near = [f for f in flips if on[f] == opens]
+                worst, n = max(worst, min(abs(f - at) for f in near)), n + 1
+            if c["name"] != "tempo" and not c["jumps"]:
+                raise RuntimeError(f"no jump seen in {c['name']}")
+        return worst <= 96 and n > 60, f"{worst / 48:.2f} ms at most over {n} edges", "<= 2 ms"
 
 
 def write_midi(path, notes, ppq=960):

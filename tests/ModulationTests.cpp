@@ -96,6 +96,17 @@ TEST_CASE ("Macros and amounts are destinations too, for voice and global target
     }
 }
 
+TEST_CASE ("A value given before the first block is not reached by a glide", "[quick]")
+{
+    Engine e;
+    e.prepare (48000);
+    e.setParam (P::osc (0, P::OscLevel), 0); // a host starting in the middle of an automation
+    std::vector<float> l (512), r (512);
+    MidiEvent on { 0, 0x90, 60, 127 };
+    e.process (l.data(), r.data(), 512, &on, 1, {});
+    CHECK (analysis::level (l.data(), 512).peak == 0);
+}
+
 TEST_CASE ("MIDI sources reach the matrix", "[quick]")
 {
     struct Case { int source; std::vector<MidiEvent> events; float expected; };

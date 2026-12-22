@@ -23,5 +23,5 @@ bool read (const void*, int size, Sound&, Extras&);
 
 juce::String shapeToText (const Shape&);
 bool textToShape (const juce::String&, Shape&);
-juce::File userFolder(); // Documents/Houle, or $HOULE_USER_DIR
+juce::File userFolder(); // where the user's content lives, or $HOULE_USER_DIR
 }

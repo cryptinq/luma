@@ -2,13 +2,16 @@
 //! houle-nova SCENARIO PLUGIN_FOLDER WORK_FOLDER; prints one line of JSON.
 use nova_core::arrangement::{DeviceId, DeviceKind, TrackId, TrackKind};
 use nova_core::edit;
+use nova_core::automation::{self, Envelope, ParamId, Point, Target};
 use nova_core::notes::Note;
-use nova_core::plugin::{Plugin, PluginFormat};
+use nova_core::plugin::{Blob, Plugin, PluginFormat};
 use nova_core::project::{Project, TickRange};
-use nova_core::time::Ticks;
-use nova_engine::plan::{Library, RenderOptions};
+use nova_core::time::{TempoPoint, Ticks};
+use nova_engine::plan::{Library, PlanUpdate, RenderOptions, RenderPlan};
+use nova_engine::render::Renderer;
 use nova_plugins::catalog::{Catalog, Entry, Scan};
-use nova_plugins::rack::Rack;
+use nova_plugins::instance::Gesture;
+use nova_plugins::rack::{Change, Rack};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
@@ -171,6 +174,165 @@ fn n4(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"files":[{}]}}"#, names.join(",")))
 }
 
+/// Gives the instrument a state written by houle-render.
+fn give(s: &mut Song, file: &Path) -> Res<()> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    edit::device_mut(&mut s.project, s.device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
+    Ok(())
+}
+
+fn param(rack: &Rack, d: DeviceId, name: &str) -> Res<u32> {
+    rack.get(d).and_then(|i| i.params().iter().find(|p| p.name == name).map(|p| p.id)).ok_or(format!("no parameter {name}"))
+}
+
+const PHRASE: [(f64, f64, u8, u8); 5] = [(0.0, 1.0, 45, 100), (1.0, 2.0, 57, 70), (1.5, 1.0, 64, 120), (3.0, 0.5, 72, 40), (3.5, 2.0, 52, 90)];
+
+fn values(rack: &Rack, d: DeviceId) -> Vec<f64> {
+    let i = rack.get(d).unwrap();
+    i.params().iter().map(|p| i.value(p.id)).collect()
+}
+
+/// Two processes: the first one saves the project and quits, the second one opens it.
+fn n5(folder: &Path, work: &Path, second: bool) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    let file = work.join("n5.nova");
+    let dump = |rack: &Rack, d| -> Vec<f32> { values(rack, d).iter().map(|v| *v as f32).collect() };
+    if !second {
+        let mut s = song(&e, 111.0, &PHRASE);
+        give(&mut s, &work.join("everything.houle"))?;
+        let mut r = load(&s, &cat, 48_000, true)?;
+        // Moved from the host's side, on top of the state.
+        let k = param(&r, s.device, "Osc A Unison Width")?;
+        r.get_mut(s.device).unwrap().set(k, 0.31);
+        render(&s, &r, 48_000, 512, 0.2);
+        r.poll();
+        s.project = r.stamp(&s.project);
+        nova_project::save(&s.project, &file).map_err(|e| e.to_string())?;
+        let r = load(&s, &cat, 48_000, true)?;
+        write(work.join("n5-before.f32"), &render(&s, &r, 48_000, 512, 4.0))?;
+        write(work.join("n5-values-before.f32"), &dump(&r, s.device))?;
+        return Ok("{}".into());
+    }
+    let project = nova_project::load(&file).map_err(|e| e.to_string())?;
+    let track = project.tracks.first().ok_or("no track")?.id;
+    let device = project.track(track).and_then(|t| t.devices().first().map(|d| d.id)).ok_or("no device")?;
+    let s = Song { project, track, device };
+    let r = load(&s, &cat, 48_000, true)?;
+    let width = r.get(device).unwrap().value(param(&r, device, "Osc A Unison Width")?);
+    write(work.join("n5-after.f32"), &render(&s, &r, 48_000, 512, 4.0))?;
+    write(work.join("n5-values-after.f32"), &dump(&r, device))?;
+    Ok(format!(r#"{{"width":{width},"tracks":{}}}"#, usize::from(s.track == track)))
+}
+
+/// Reads automation of a macro and of a control, then records a gesture made in the window.
+fn n6(folder: &Path, work: &Path) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    let ramp = |from: f64, to: f64| Envelope::new(vec![Point::new(Ticks::ZERO, from), Point::new(q(8.0), to)], false);
+    let mut out = vec![];
+    for (name, sound) in [("Macro 1", "macro.houle"), ("Osc A Level", "init.houle")] {
+        let mut s = song(&e, 120.0, &[(0.0, 8.0, 81, 127)]);
+        give(&mut s, &work.join(sound))?;
+        let mut r = load(&s, &cat, 48_000, true)?;
+        let k = param(&r, s.device, name)?;
+        automation::set_envelope(&mut s.project, s.track, ParamId::Device(s.device, k), ramp(0.0, 0.8));
+        r.sync(&s.project, &cat, 48_000);
+        r.get_mut(s.device).unwrap().open_editor(1.0, None)?;
+        poll_for(&mut r, Duration::from_millis(300));
+        let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+        let f = |n: &str| work.join(format!("n6-{}-{n}", out.len()));
+        beside(&mut r, "import", &["-window", &w, f("before.png").to_str().unwrap()])?;
+        write(f("audio.f32"), &render(&s, &r, 48_000, 512, 4.0))?;
+        poll_for(&mut r, Duration::from_millis(300));
+        beside(&mut r, "import", &["-window", &w, f("after.png").to_str().unwrap()])?;
+        out.push(r.get(s.device).unwrap().value(k));
+        r.close_editors();
+    }
+    // The knob of Macro 1, pulled by hand while recording.
+    let mut s = song(&e, 120.0, &[(0.0, 8.0, 81, 127)]);
+    give(&mut s, &work.join("macro.houle"))?;
+    let mut r = load(&s, &cat, 48_000, false)?;
+    let k = param(&r, s.device, "Macro 1")?;
+    r.get_mut(s.device).unwrap().open_editor(1.0, None)?;
+    poll_for(&mut r, Duration::from_millis(300));
+    let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+    let mut c = Command::new("xdotool");
+    c.args(["mousemove", "--window", &w, "42", "537", "mousedown", "1"]);
+    for i in 1..=30 {
+        c.args(["sleep", "0.02", "mousemove", "--window", &w, "42", &(537 - i * 4).to_string()]);
+    }
+    let mut hand = c.args(["mouseup", "1"]).spawn().map_err(|e| e.to_string())?;
+    let (start, mut points, mut begun, mut ended) = (Instant::now(), vec![], false, false);
+    while !ended && start.elapsed() < Duration::from_secs(10) {
+        for g in r.poll() {
+            match g {
+                Change::Gesture(d, Gesture::Begin(i)) if d == s.device && i == k => begun = true,
+                Change::Gesture(d, Gesture::Value(i, v)) if d == s.device && i == k => points.push(Point::new(q(start.elapsed().as_secs_f64() * 2.0), v)),
+                Change::Gesture(d, Gesture::End(i)) if d == s.device && i == k => ended = true,
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let _ = hand.wait();
+    r.close_editors();
+    let last = points.last().map_or(0.0, |p| p.value);
+    let len = q(start.elapsed().as_secs_f64() * 2.0);
+    automation::write_take(&mut s.project, Target { track: s.track, param: ParamId::Device(s.device, k), stepped: false, base: Some(0.0) },
+        TickRange { start: Ticks::ZERO, len }, &points, 0.0);
+    r.sync(&s.project, &cat, 48_000);
+    r.configure(48_000, true)?;
+    write(work.join("n6-written.f32"), &render(&s, &r, 48_000, 512, 4.0))?;
+    Ok(format!(r#"{{"values":{out:?},"begun":{begun},"ended":{ended},"points":{},"last":{last}}}"#, points.len()))
+}
+
+/// The gate of the test sound opens on every eighth note of the song: gives where it should.
+fn n7(folder: &Path, work: &Path) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    let mut s = song(&e, 120.0, &[(0.0, 64.0, 105, 127)]);
+    give(&mut s, &work.join("gate.houle"))?;
+    s.project.tempo.points = vec![TempoPoint { at: Ticks::ZERO, bpm: 90.0 }, TempoPoint { at: q(8.0), bpm: 170.0 }, TempoPoint { at: q(12.0), bpm: 170.0 }];
+    // Off the beat on purpose, and jumps fall while the gate is closed.
+    s.project.loop_brace = TickRange { start: q(2.4), len: q(3.5) };
+    let mut out = vec![];
+    for (name, looped, jump) in [("tempo", false, false), ("loop", true, false), ("jump", false, true)] {
+        s.project.loop_on = looped;
+        let r = load(&s, &cat, 48_000, true)?;
+        let lib = Library { rate: 48_000, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
+        let mut player = Renderer::new(PlanUpdate::fresh(RenderPlan::compile_with(&s.project, 48_000, &lib, RenderOptions::default())));
+        player.play(Ticks::ZERO);
+        let at = |beats: f64| s.project.tempo.sample_at(q(beats), 48_000);
+        let (mut pcm, mut edges, mut jumps) = (vec![], vec![], vec![]);
+        const BLOCK: usize = 64;
+        let mut before = player.song_sample();
+        for b in 0..(8 * 48_000 / BLOCK) {
+            if jump && b == 2000 {
+                player.jump(player.position(), q(9.15));
+            }
+            let mut buf = vec![0.0f32; BLOCK * 2];
+            let from = player.song_sample();
+            player.process(&mut buf, 2);
+            pcm.extend_from_slice(&buf);
+            let to = player.song_sample();
+            let start = pcm.len() / 2 - BLOCK;
+            if from != before || to - from != BLOCK as i64 {
+                jumps.push(start);
+                before = to;
+                continue;
+            }
+            before = to;
+            for k in 0..256 {
+                let x = at(f64::from(k) * 0.25);
+                if x > from && x <= to {
+                    edges.push(format!("[{},{}]", start as i64 + x - from, k % 2 == 0));
+                }
+            }
+        }
+        write(work.join(format!("n7-{name}.f32")), &pcm)?;
+        out.push(format!(r#"{{"name":"{name}","edges":[{}],"jumps":{jumps:?}}}"#, edges.join(",")));
+    }
+    Ok(format!(r#"{{"cases":[{}]}}"#, out.join(",")))
+}
+
 fn main() -> std::process::ExitCode {
     if let Some(c) = nova_plugins::catalog::run_probe() {
         return c; // the scan starts this program again to examine a plug-in
@@ -182,6 +344,10 @@ fn main() -> std::process::ExitCode {
         "N2" => n2(folder, work),
         "N3" => n3(folder, work),
         "N4" => n4(folder, work),
+        "N5" => n5(folder, work, false),
+        "N5-reopened" => n5(folder, work, true),
+        "N6" => n6(folder, work),
+        "N7" => n7(folder, work),
         _ => Err("unknown scenario".into()),
     };
     match out {

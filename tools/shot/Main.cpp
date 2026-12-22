@@ -1,5 +1,6 @@
 // houle-shot --page osc|matrix|global --mod lfo1 --demo --preset P --scale 1.0 --out a.png
 #include "Args.h"
+#include "Sounds.h"
 #include "plugin/Processor.h"
 #include "ui/Editor.h"
 #include <iostream>
@@ -15,6 +16,7 @@ int main (int argc, char** argv)
         MemoryBlock d; args.file ("--preset").loadFileAsData (d);
         p.setStateInformation (d.getData(), int (d.getSize()));
     }
+    if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
     const double scale = args.num ("--scale", 1.0);
     std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
     e->setSize (roundToInt (houle::Content::width * scale), roundToInt (houle::Content::height * scale));
