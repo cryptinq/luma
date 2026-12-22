@@ -1,4 +1,6 @@
 #include "ui/Editor.h"
+#include "state/SampleFile.h"
+#include "state/State.h"
 
 namespace houle
 {
@@ -40,6 +42,57 @@ struct Content::Meter final : juce::Component, Live
     int voices = -1;
 };
 
+// What was just played, as a WAV file: dragged to a track of the host or to a folder.
+struct Content::TakeHandle final : juce::Button, Live
+{
+    explicit TakeHandle (Ui& u) : Button ("Last take"), Live (u)
+    {
+        setTitle ("What was just played, as a WAV file");
+        setTooltip ("Drag it to a track or a folder: what was just played, a minute at most. Click to save it");
+        onClick = [this] { if (! dragged) save(); };
+    }
+    void tick() override { if (const int n = int (ui.p.takes.length() * 10); n != tenths) { tenths = n; setEnabled (n > 0); repaint(); } }
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (theme::well); g.fillRoundedRectangle (r, 3);
+        g.setColour (hasKeyboardFocus (false) ? theme::action : over && tenths > 0 ? theme::text : theme::line); g.drawRoundedRectangle (r, 3, 1);
+        g.setColour (tenths > 0 ? theme::text : theme::dim); g.setFont (theme::label (11));
+        g.drawText (tenths > 0 ? "WAV " + juce::String (tenths / 10.0, 1) + " s" : juce::String ("WAV"), getLocalBounds().withTrimmedLeft (14), juce::Justification::centredLeft);
+        g.setColour (theme::dim); for (int i = 0; i < 6; ++i) g.fillEllipse (5.0f + float (i % 2) * 4, float (getHeight()) / 2 - 5 + float (i / 2) * 4, 2, 2);
+    }
+    juce::Result write (const juce::File& f)
+    {
+        std::vector<float> l, r;
+        const double rate = ui.p.takes.get (l, r);
+        if (rate <= 0) return juce::Result::fail ("Nothing was played yet");
+        return state::writeWav (f, l, r, rate);
+    }
+    void mouseDown (const juce::MouseEvent& e) override { dragged = false; Button::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragged || tenths <= 0 || e.getDistanceFromDragStart() < 6) return;
+        dragged = true;
+        // A name of its own each time: the project of the host keeps reading the file it was given.
+        const auto name = juce::File::createLegalFileName (juce::String::fromUTF8 (ui.patch().name.c_str())).trimCharactersAtEnd (". ");
+        const auto f = state::userFolder().getChildFile ("Takes").getNonexistentChildFile ((name.isEmpty() ? juce::String (HOULE_NAME) : name) + juce::Time::getCurrentTime().formatted (" %Y-%m-%d %H.%M.%S"), ".wav");
+        if (const auto r = write (f); r.failed()) { tell (ui, r.getErrorMessage(), *this); return; }
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+    }
+    void save()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Save what was just played", juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("take.wav"), "*.wav");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting, [c = SafePointer<TakeHandle> (this)] (const juce::FileChooser& f)
+        {
+            if (c == nullptr || f.getResult() == juce::File()) return;
+            if (const auto r = c->write (f.getResult().withFileExtension ("wav")); r.failed()) tell (c->ui, r.getErrorMessage(), *c);
+        });
+    }
+    int tenths = -1;
+    bool dragged = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
 Content::Content (Processor& p) : ui (p, *this)
 {
     setWantsKeyboardFocus (true);
@@ -47,6 +100,7 @@ Content::Content (Processor& p) : ui (p, *this)
     redo = std::make_unique<Push> ("REDO", [&p] { p.redo(); }, "Redo");
     init = std::make_unique<Push> ("INIT", [&p] { p.initialise(); }, "Start again from an empty sound");
     meter = std::make_unique<Meter> (ui);
+    take = std::make_unique<TakeHandle> (ui); addAndMakeVisible (*take);
     volume = std::make_unique<Floater> (ui, P::MasterVolume, "");
     macros = std::make_unique<MacroPanel> (ui); mods = std::make_unique<ModPanel> (ui); voices = std::make_unique<VoicePanel> (ui);
     pages.add (new OscPage (ui)); pages.add (new MixPage (ui)); pages.add (new FxPage (ui)); pages.add (new ArpPage (ui)); pages.add (new ClipPage (ui)); pages.add (new MatrixPage (ui)); pages.add (new GlobalPage (ui));
@@ -125,8 +179,8 @@ void Content::resized()
 {
     int x = 98;
     for (auto* t : tabs) { t->setBounds (x, 11, 52, 26); x += 54; }
-    undo->setBounds (790, 12, 50, 24); redo->setBounds (844, 12, 50, 24); init->setBounds (904, 12, 44, 24);
-    meter->setBounds (970, 4, 150, 42);
+    undo->setBounds (788, 12, 50, 24); redo->setBounds (841, 12, 50, 24); init->setBounds (897, 12, 44, 24);
+    take->setBounds (956, 12, 74, 24); meter->setBounds (1038, 4, 86, 42);
     volume->setBounds (1128, 0, 64, 48);
     for (auto* p : pages) p->setBounds (8, 56, width - 16, 416);
     tableEditor->setBounds (8, 56, width - 16, 636);
@@ -140,17 +194,24 @@ void Content::resized()
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), content (p)
 {
     // Read first: the limits below resize the editor once, before its real size is known.
-    const int w = p.editorWidth > 0 ? p.editorWidth.load() : Content::width;
+    const int w = p.editorWidth > 0 ? p.editorWidth.load() : content.ui.prefs.width > 0 ? content.ui.prefs.width : Content::width;
     setLookAndFeel (&*look);
     addAndMakeVisible (content);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio (double (Content::width) / Content::height);
     setResizeLimits (Content::width * 3 / 4, Content::height * 3 / 4, Content::width * 2, Content::height * 2);
     setSize (w, w * Content::height / Content::width);
+    applyPreferences();
     startTimerHz (60);
 }
 Editor::~Editor() { setLookAndFeel (nullptr); }
-void Editor::timerCallback() { if (! content.ui.reducedMotion || ++count % 15 == 0) frame(); }
+void Editor::applyPreferences()
+{
+    // Another instance, in this host or in another one, may have changed them.
+    if (const auto p = state::preferences(); ! (p == content.ui.prefs)) { content.ui.prefs = p; content.ui.reducedMotion = p.calm; }
+    if (content.ui.prefs.tips != (tips != nullptr)) { if (tips) tips.reset(); else tips = std::make_unique<juce::TooltipWindow> (&content, 700); }
+}
+void Editor::timerCallback() { if (++age % 30 == 0) applyPreferences(); if (! content.ui.reducedMotion || ++count % 15 == 0) frame(); }
 void Editor::resized()
 {
     content.setTransform (juce::AffineTransform::scale (float (getWidth()) / Content::width));

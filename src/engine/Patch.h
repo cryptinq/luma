@@ -37,6 +37,7 @@ struct Patch
     std::array<Shape, size_t (P::numOscs) * 2> remaps; // curves of the Remap warps, two for each oscillator
     std::shared_ptr<const Sample> noise = computedNoises()[0];
     FxPatch fx;
+    std::shared_ptr<const Tuning> tuning;        // null: equal temperament. A preset does not change it
     Score score;                                 // the clips, the drawn arpeggios
     int previewClip = -1;                        // the one the browser plays, -1: none
     std::string name = "Init";

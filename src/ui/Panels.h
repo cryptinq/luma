@@ -272,6 +272,13 @@ private:
     juce::OwnedArray<Push> zooms, steps; // steps: how many the variation by voice has
     juce::OwnedArray<Floater> variation;
     juce::OwnedArray<RangeBar> zones;    // keys then velocities, for each oscillator and the arpeggiator
-    juce::ToggleButton calm { "Reduce animations" };
+    void showPreferences();
+    void showTunings();
+    Push prefs, file;
+    Floater a4;
+    Switch mts, noteOn, mpe;
+    Floater mpeBend;
+    juce::Rectangle<int> tuningBox;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 }

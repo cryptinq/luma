@@ -1,3 +1,4 @@
+#include "state/Preferences.h"
 #include "state/State.h"
 #include "state/Factory.h"
 #include "state/InstrumentFile.h"
@@ -158,6 +159,11 @@ bool textToShape (const juce::String& t, Shape& s)
 juce::File userFolder()
 {
     if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
+    if (const auto p = preferences(); p.content.isNotEmpty()) return juce::File (p.content);
+    return usualFolder();
+}
+juce::File usualFolder()
+{
 #if JUCE_MAC
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (HOULE_NAME);
 #elif JUCE_LINUX || JUCE_BSD
@@ -426,6 +432,12 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     for (size_t i = 0; i < p.score.patterns.size(); ++i)
         if (const auto& c = p.score.patterns[i]; c && ! (*c == *Score::plainPattern())) { auto v = toVar (*c); v.getDynamicObject()->setProperty ("slot", int (i) + 1); patterns.add (v); }
     root->setProperty ("clips", clips); root->setProperty ("arpeggios", patterns);
+    if (p.tuning)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", utf8 (p.tuning->name)); o->setProperty ("scale", utf8 (p.tuning->scale)); o->setProperty ("keys", utf8 (p.tuning->keys));
+        root->setProperty ("tuning", o);
+    }
     if (p.previewClip >= 0) root->setProperty ("previewClip", p.previewClip + 1);
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
@@ -591,6 +603,11 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         for (auto& v : *a) if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kNumClips) p.score.clips[size_t (slot)] = std::make_shared<const Clip> (toClip (v));
     if (const auto* a = root["arpeggios"].getArray())
         for (auto& v : *a) if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kNumArps) p.score.patterns[size_t (slot)] = std::make_shared<const ArpPattern> (toPattern (v));
+    if (const auto& t = root["tuning"]; t.isObject())
+    {
+        std::string why; // it was read once already: only a damaged project has something to say, and it plays without
+        p.tuning = Tuning::make (t["name"].toString().substring (0, 200).toStdString(), t["scale"].toString().toStdString(), t["keys"].toString().toStdString(), why);
+    }
     p.previewClip = juce::jlimit (-1, kNumClips - 1, int (root.getProperty ("previewClip", 0)) - 1);
     if (const auto* a = root["drawnFilters"].getArray())
         for (int i = 0; i < a->size() && i < P::numFilters; ++i) p.drawn[size_t (i)] = toDrawn (a->getReference (i));

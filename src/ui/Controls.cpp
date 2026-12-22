@@ -207,7 +207,7 @@ void Floater::mouseUp (const juce::MouseEvent&)
 void Floater::mouseDoubleClick (const juce::MouseEvent& e) { if (isEnabled() && ! e.mods.isPopupMenu() && ! e.mods.isCommandDown()) editText(); }
 void Floater::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (isEnabled() && w.deltaY != 0) ui.p.setParam (param.index, param.getValue() + (w.deltaY > 0 ? 1 : -1) * step (e.mods.isShiftDown()));
+    if (const float d = ui.wheel (w); isEnabled() && d != 0) ui.p.setParam (param.index, param.getValue() + (d > 0 ? 1 : -1) * step (e.mods.isShiftDown()));
 }
 bool Floater::keyPressed (const juce::KeyPress& k)
 {
@@ -290,7 +290,7 @@ void Choice::mouseDown (const juce::MouseEvent& e)
 }
 void Choice::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
 {
-    if (w.deltaY != 0) ui.p.setParam (param.index, param.getValue() + (w.deltaY > 0 ? -1.0f : 1.0f) / float (param.getNumSteps() - 1));
+    if (const float d = ui.wheel (w); d != 0) ui.p.setParam (param.index, param.getValue() + (d > 0 ? -1.0f : 1.0f) / float (param.getNumSteps() - 1));
 }
 bool Choice::keyPressed (const juce::KeyPress& k)
 {

@@ -61,7 +61,8 @@ std::string ParamInfo::text (float norm) const
     switch (unit)
     {
         case Unit::Percent:   return format (min < 0 ? "%+.1f %%" : "%.1f %%", v * 100);
-        case Unit::Hertz:     return v >= 1000 ? format ("%.2f kHz", v / 1000) : v >= 100 ? format ("%.0f Hz", v) : v >= 10 ? format ("%.1f Hz", v) : format ("%.2f Hz", v);
+        case Unit::Hertz:     if (digits == 1) return format ("%.1f Hz", v);
+                              return v >= 1000 ? format ("%.2f kHz", v / 1000) : v >= 100 ? format ("%.0f Hz", v) : v >= 10 ? format ("%.1f Hz", v) : format ("%.2f Hz", v);
         case Unit::Seconds:   return v >= 1 ? format ("%.2f s", v) : v >= 0.1f ? format ("%.0f ms", v * 1000) : format ("%.1f ms", v * 1000);
         case Unit::Gain:      return v <= 1.6e-5f ? "-inf dB" : format ("%.1f dB", 20 * std::log10 (v));
         case Unit::Bipolar:   return format ("%+.0f %%", v * 100);
@@ -207,6 +208,11 @@ std::vector<ParamInfo> build()
 
     b.add ("master_volume", "Main Volume", 0, 1.4125375f, 0.7071068f, Unit::Gain, Curve::Power, 2);
     b.add ("main_tuning", "Main Tuning", -64, 64, 0, Unit::Semitones).scope = Scope::Voice;
+    { auto& a4 = b.add ("a4", "A4", 380, 500, 440, Unit::Hertz); a4.modulatable = false; a4.digits = 1; }
+    b.toggle ("mts_esp", "MTS-ESP", true);
+    b.toggle ("mts_note_on", "MTS-ESP at Note-On Only", false);
+    b.toggle ("mpe", "MPE", false);
+    b.integer ("mpe_bend", "MPE Bend Range", 1, 96, 48, Unit::Semitones);
     { auto& amp = b.level ("amp", "Amp", 1); amp.scope = Scope::Voice; amp.decibels = 1; }
     b.choice ("quality", "Oversampling", { "1x", "2x", "4x" }, 1);
     b.choice ("offline_quality", "Offline Oversampling", { "Same", "1x", "2x", "4x" }, 0);
@@ -297,7 +303,7 @@ std::vector<ParamInfo> build()
         b.choice (i + "route", n + "Route", { "Filters", "No Filter" }, 0);
         b.level (i + "balance", n + "Filter Balance", 0); // 0: filter 1, 50 %: both in full, 100 %: filter 2
         // Replaces octave and semitone: whole multiples of the note, for FM.
-        b.choice (i + "tuning", n + "Tuning", { "Semitones", "Harmonics", "Ratio" }, 0);
+        b.choice (i + "tuning", n + "Tuning", { "Semitones", "Harmonics", "Ratio", "Steps" }, 0);
         b.integer (i + "harmonic", n + "Harmonic", 1, 32, 1).modulatable = true;
         b.integer (i + "ratio_up", n + "Ratio Numerator", 1, 32, 1).modulatable = true;
         b.integer (i + "ratio_down", n + "Ratio Denominator", 1, 32, 1).modulatable = true;

@@ -5,7 +5,7 @@ namespace houle::P
 {
 enum : int
 {
-    MasterVolume, MainTuning, Amp, Quality, OfflineQuality, Polyphony, Mono, Legato, SameNote, StealPriority,
+    MasterVolume, MainTuning, A4, MtsEsp, MtsNoteOn, Mpe, MpeBend, Amp, Quality, OfflineQuality, Polyphony, Mono, Legato, SameNote, StealPriority,
     PortaTime, PortaCurve, PortaAlways, PortaScaled, BendUp, BendDown, GlobalCount
 };
 

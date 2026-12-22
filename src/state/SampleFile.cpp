@@ -61,4 +61,17 @@ bool encodeSample (const Sample& s, juce::MemoryBlock& out)
     const int* sides[2] { whole[0].data(), whole[1].data() };
     return w->write (sides, s.length());
 }
+
+juce::Result writeWav (const juce::File& f, const std::vector<float>& l, const std::vector<float>& r, double rate)
+{
+    const auto no = juce::Result::fail ("\"" + f.getFullPathName() + "\" cannot be written");
+    if (! f.getParentDirectory().createDirectory() || ! f.deleteFile()) return no;
+    std::unique_ptr<juce::OutputStream> stream (f.createOutputStream());
+    if (! stream) return no;
+    juce::WavAudioFormat wav;
+    const auto options = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32).withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    auto w = wav.createWriterFor (stream, options);
+    const float* both[] = { l.data(), r.data() };
+    return w && w->writeFromFloatArrays (both, 2, int (std::min (l.size(), r.size()))) ? juce::Result::ok() : no;
+}
 }

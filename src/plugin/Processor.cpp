@@ -80,6 +80,7 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
     }
     for (auto& c : controllers) c = -1;
     events.resize (8192); phrases();
+    engine.setRetuner (&mts);
     keyboard.addListener (this);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
@@ -99,7 +100,7 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); outgoing.clear(); outgoing.ensureSize (32768); outgoingOurs = true; }
+void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); if (takes.started()) takes.start (rate); outgoing.clear(); outgoing.ensureSize (32768); outgoingOurs = true; }
 void Processor::setNonRealtime (bool b) noexcept { AudioProcessor::setNonRealtime (b); engine.setOffline (b); }
 double Processor::getTailLengthSeconds() const
 {
@@ -145,6 +146,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             }
             events[size_t (count++)] = { m.samplePosition, m.data[0], m.data[1], m.numBytes > 2 ? m.data[2] : uint8_t (0) };
         }
+        else if (m.numBytes > 4 && m.data[0] == 0xF0) mts.message (m.data, m.numBytes);
     midi.clear();
 
     Transport t;
@@ -163,6 +165,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     if (buffer.getNumChannels() < 2 || n == 0) return;
     count = preview.add (events.data(), count, int (events.size()), n, getSampleRate(), t.bpm);
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, events.data(), count, t);
+    takes.add (buffer.getReadPointer (0), buffer.getReadPointer (1), n);
     if (engine.numMidiOut() > 0)
     {
         // The buffer of the host might have to grow: the first time, it gets a large one, which it keeps.
@@ -172,7 +175,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
 }
 
-juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+juce::AudioProcessorEditor* Processor::createEditor() { takes.start (getSampleRate() > 0 ? getSampleRate() : 48000); return new Editor (*this); }
 
 void Processor::getStateInformation (juce::MemoryBlock& out) 
 {
@@ -229,7 +232,9 @@ void Processor::loadPreset (Sound s)
 {
     const auto now = sound();
     module::keepLocked (now, locked(), s);
-    for (int i : { int (P::Quality), int (P::OfflineQuality) }) s.values[size_t (i)] = now.values[size_t (i)];
+    // What suits the computer, the song or the player, and not the sound.
+    s.patch.tuning = now.patch.tuning;
+    for (int i : { int (P::Quality), int (P::OfflineQuality), int (P::A4), int (P::MtsEsp), int (P::MtsNoteOn), int (P::Mpe), int (P::MpeBend) }) s.values[size_t (i)] = now.values[size_t (i)];
     load (s);
 }
 
