@@ -5,6 +5,29 @@
 #include <random>
 using namespace houle;
 
+// Something to read for the oscillators: short, long, loud, empty zones, slices anywhere.
+static void anyRecording (Processor& p, std::mt19937& g)
+{
+    const auto uni = [&] { return float (g() % 1000001) / 1000000.0f; };
+    std::vector<float> x (1 + g() % (g() % 4 ? 30000 : 3)), y (x.size());
+    const float f = uni() * 0.5f;
+    for (size_t i = 0; i < x.size(); ++i) { x[i] = std::sin (f * float (i)); y[i] = 2 * uni() - 1; }
+    const auto s = Sample::create ("any", 8000 + double (g() % 184000), std::move (x), std::move (y));
+    auto set = std::make_shared<Instrument>();
+    for (int k = int (g() % 9); k-- > 0;)
+    {
+        Zone z; z.sample = s; z.root = uni() * 127; z.lowKey = int (g() % 100); z.highKey = z.lowKey + int (g() % 100); z.lowVelocity = int (g() % 64);
+        z.start = uni(); z.end = uni(); z.loop = int (g() % 3); z.loopStart = uni(); z.loopEnd = uni(); z.sequence = 1 + int (g() % 4); z.position = 1 + int (g() % 4);
+        z.env.attack = uni(); z.env.decay = uni(); z.env.sustain = uni(); z.env.release = uni();
+        set->zones.push_back (z);
+    }
+    std::vector<float> slices { 0 }; for (int k = int (g() % 20); k-- > 0;) slices.push_back (uni());
+    std::sort (slices.begin(), slices.end());
+    const int o = int (g() % P::numOscs);
+    p.edit ([&] (Patch& q) { auto& r = q.recordings[size_t (o)]; r.sample = s; if (! set->zones.empty()) r.instrument = set; r.slices = slices; });
+    p.setParam (P::osc (o, P::OscType), registry()[size_t (P::osc (o, P::OscType))].toNorm (float (1 + g() % 2)));
+}
+
 // SPEC 5.2: parameters, MIDI and automation at random during ten minutes of sound, through the plug-in
 // itself. Never a NaN nor an infinity, and silence once the notes are released.
 TEST_CASE ("fuzz")
@@ -56,11 +79,12 @@ TEST_CASE ("fuzz")
             }
             for (int k = pick (4); k-- > 0;) p.parameter (pick (P::Count)).setValueNotifyingHost (pick (4) ? uni() : float (pick (2)));
             if (pick (12) == 0)
-                switch (pick (10))
+                switch (pick (12))
                 {
+                    case 10: case 11: anyRecording (p, g); break;
                     case 0: p.loadPreset (factory::preset (size_t (pick (int (factory::presets().size()))))); break;
                     case 1: p.undo(); break;
-                    case 2: module::addEffect (p, 0, pick (FxKind::Count)); break;
+                    case 2: module::addEffect (p, pick (3), pick (FxKind::Count)); break;
                     case 3: p.addRoute (1 + pick (Source::Count - 1), pick (P::Count), uni() * 2 - 1); break;
                     case 4: if (const auto r = p.patch().fx.racks[0]; ! r.empty()) module::removeEffect (p, r[size_t (pick (int (r.size())))]); break;
                     case 5: // anywhere: another rack, a lane
