@@ -42,6 +42,7 @@ public:
     float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
+    bool heard() const noexcept { return loud.load (std::memory_order_relaxed); } // the last block was not silent
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
@@ -155,5 +156,6 @@ private:
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
+    std::atomic<bool> loud { false };
 };
 }

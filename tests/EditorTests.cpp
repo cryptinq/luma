@@ -341,3 +341,38 @@ TEST_CASE ("A drawn curve being edited closes with its effect", "[quick]")
     editor.frame(); editor.frame();
     CHECK_FALSE (open());
 }
+
+TEST_CASE ("The displays of the effects follow the sound", "[quick]")
+{
+    // With the audio running: each view then reads the engine. Under ASan, this also checks what they write.
+    for (int t = 0; t < FxKind::Count; ++t)
+    {
+        CAPTURE (fxTypes()[size_t (t)].id);
+        Processor p;
+        const int slot = module::addEffect (p, 0, t);
+        p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& editor = dynamic_cast<Editor&> (*e);
+        editor.content.showPage ("fx");
+        juce::AudioBuffer<float> b (2, 512);
+        const auto run = [&] (int blocks, bool note)
+        {
+            for (int i = 0; i < blocks; ++i)
+            {
+                juce::MidiBuffer m;
+                if (note && i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, juce::uint8 (120)), 0);
+                p.processBlock (b, m);
+                editor.frame();
+            }
+        };
+        run (12, false);
+        auto* panel = findPart<EffectPanel> (editor.content, [&] (EffectPanel& x) { return x.slot == slot; });
+        REQUIRE (panel != nullptr);
+        const auto quiet = panel->createComponentSnapshot (panel->getLocalBounds());
+        run (40, true);
+        const auto loud = panel->createComponentSnapshot (panel->getLocalBounds());
+        int changed = 0;
+        for (int y = 0; y < quiet.getHeight(); ++y) for (int x = 0; x < quiet.getWidth(); ++x) changed += quiet.getPixelAt (x, y) != loud.getPixelAt (x, y);
+        if (t == FxKind::Eq || t == FxKind::Compressor) CHECK (changed > 200); // its spectrum, its reduction
+    }
+}

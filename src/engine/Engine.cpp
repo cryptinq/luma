@@ -1043,6 +1043,7 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     shownVoices.store (count, std::memory_order_relaxed);
     float top[2] {};
     for (int i = 0; i < n; ++i) { top[0] = std::max (top[0], std::fabs (l[i])); top[1] = std::max (top[1], std::fabs (r[i])); }
+    loud.store (top[0] + top[1] > 1e-6f, std::memory_order_relaxed);
     for (int c = 0; c < 2; ++c) if (top[c] > peak[c].load (std::memory_order_relaxed)) peak[c].store (top[c], std::memory_order_relaxed);
     show();
 }

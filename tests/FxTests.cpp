@@ -499,7 +499,7 @@ static void everything (Engine& e, Patch& p)
     std::vector<int> all; for (int t = 0; t < FxKind::Count; ++t) all.push_back (t);
     load (e, p, all);
 }
-TEST_CASE ("Effects in the engine: whatever the block, silent and free once finished", "[quick]")
+TEST_CASE ("Effects in the engine: whatever the block, even when they are all there", "[quick]")
 {
     const auto play = [] (int block)
     {
@@ -512,8 +512,13 @@ TEST_CASE ("Effects in the engine: whatever the block, silent and free once fini
     const auto a = play (512);
     for (int block : { 1, 17, 64, 4096 }) measure ("block_invariance", std::max (analysis::differenceDb (a.l, play (block).l), analysis::differenceDb (a.r, play (block).r)), "<=", -100, "dB");
 
+}
+
+// Apart: the sanitizers do not measure time.
+TEST_CASE ("cpu_idle, effects loaded", "[quick]")
+{
     Engine e; Patch p; everything (e, p);
-    for (int k : { 0 }) put (e, FxKind::Reverb, ReverbDecay, 1 + float (k));
+    put (e, FxKind::Reverb, ReverbDecay, 1);
     e.prepare (48000);
     std::vector<float> l (128), r (128);
     const MidiEvent on { 0, 0x90, 60, 100 }, off { 0, 0x80, 60, 0 };

@@ -76,7 +76,7 @@ struct EqView final : View
         const auto fx = ui.p.effect (slot);
         if (! fx || ! fx->scope (x.data(), size)) return false;
         float top = 0; for (float v : x) top = std::max (top, std::fabs (v));
-        const bool silent = top < 1e-5f || ui.p.engine.shownPeak (0) + ui.p.engine.shownPeak (1) < 1e-6f;
+        const bool silent = top < 1e-5f || ! ui.p.engine.heard();
         if (silent && still) return false;
         for (int i = 0; i < size; ++i) work[size_t (i)] = silent ? 0.0 : double (x[size_t (i)]) * (0.5 - 0.5 * std::cos (2 * kPi * i / size));
         fft.forward (work.data());
@@ -148,7 +148,7 @@ struct EqView final : View
         ui.p.setParam (q, juce::jlimit (0.0f, 1.0f, ui.p.parameter (q).getValue() + (w.deltaY > 0 ? 0.03f : -0.03f)));
     }
     Fft fft { size };
-    std::vector<Fft::C> work { size_t (size) };
+    std::vector<Fft::C> work = std::vector<Fft::C> (size_t (size)); // not with braces: that would be a single value
     std::array<float, bars> level_ {};
     int age = 0, held = -1;
     bool still = false;
@@ -164,7 +164,7 @@ struct ReductionView final : View
     {
         bool any = false;
         const auto fx = ui.p.effect (slot);
-        const bool sounds = ui.p.engine.shownPeak (0) + ui.p.engine.shownPeak (1) > 1e-6f;
+        const bool sounds = ui.p.engine.heard();
         for (int b = 0; b < 3; ++b)
         {
             const float v = fx && on && sounds ? fx->meter (b) : 0, now = db[b] + (v - db[b]) * 0.5f;

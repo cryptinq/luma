@@ -39,7 +39,7 @@ int main (int argc, char** argv)
         p.addRoute (Source::Velocity, P::osc (0, P::OscLevel), 0.2f); p.addRoute (Source::Macro1, P::MasterVolume, -0.3f); p.addRoute (Source::Env1, P::osc (0, P::OscPan), -0.3f);
         p.addRoute (Source::Macro1, P::osc (0, P::OscPosition), -0.3f);
         p.setParam (P::osc (0, P::OscPosition), 0.3f); p.setParam (P::osc (0, P::OscUnison), 0.4f); p.setParam (P::osc (1, P::OscOn), 1);
-        p.prepareToPlay (48000, 512);
+        p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
         AudioBuffer<float> b (2, 512);
         for (int i = 0; i < 30; ++i) { MidiBuffer m; if (i == 0) for (int k : { 48, 55, 64 }) m.addEvent (MidiMessage::noteOn (1, k, uint8 (100)), 0); p.processBlock (b, m); }
     }
