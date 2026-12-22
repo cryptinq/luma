@@ -30,7 +30,7 @@ enum Osc : int
     OscOn, OscOctave, OscSemi, OscFine, OscCoarse, OscPhase, OscPhaseRandom, OscPhaseMemory, OscLevel, OscPan, OscKeyTrack,
     OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscParams
 };
-constexpr int numOscs = 1, oscBase = lfoBase + numLfos * LfoParams;
+constexpr int numOscs = 3, oscBase = lfoBase + numLfos * LfoParams;
 constexpr int osc (int o, int p) { return oscBase + o * OscParams + p; }
 
 constexpr int Count = oscBase + numOscs * OscParams;

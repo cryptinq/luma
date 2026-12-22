@@ -46,7 +46,21 @@ static void chunk (juce::OutputStream& s, const char* tag, const void* data, siz
     s.write (data, size);
 }
 
-void write (const Sound& sound, int editorWidth, juce::MemoryBlock& out)
+juce::String shapeToText (const Shape& s) { return juce::JSON::toString (toVar (s), true, 9); }
+bool textToShape (const juce::String& t, Shape& s)
+{
+    const auto v = juce::JSON::parse (t);
+    if (! v["points"].isArray()) return false;
+    s = toShape (v, s);
+    return true;
+}
+juce::File userFolder()
+{
+    if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (HOULE_NAME);
+}
+
+void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 {
     const auto& r = registry();
     const auto& p = sound.patch;
@@ -56,7 +70,11 @@ void write (const Sound& sound, int editorWidth, juce::MemoryBlock& out)
     root->setProperty ("version", formatVersion);
     root->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
     root->setProperty ("params", valuesVar);
-    root->setProperty ("editorWidth", editorWidth);
+    root->setProperty ("editorWidth", extras.editorWidth);
+    juce::Array<var> midi;
+    for (int i = 0; i < 128; ++i)
+        if (const int c = extras.controllers[size_t (i)]; c >= 0) midi.add (juce::Array<var> { i, juce::String (r[size_t (c)].id) });
+    root->setProperty ("midi", midi);
 
     juce::Array<var> routes, lfos, macros;
     const auto straight = Route::straight();
@@ -96,7 +114,7 @@ void write (const Sound& sound, int editorWidth, juce::MemoryBlock& out)
         }
 }
 
-bool read (const void* data, int size, Sound& sound, int& editorWidth)
+bool read (const void* data, int size, Sound& sound, Extras& extras)
 {
     if (data == nullptr || size < 8 || std::memcmp (data, "HOUL", 4) != 0) return false;
     juce::MemoryInputStream s (data, size_t (size), false);
@@ -148,7 +166,11 @@ bool read (const void* data, int size, Sound& sound, int& editorWidth)
         for (int i = 0; i < a->size() && i < kNumMacros; ++i) p.macroNames[size_t (i)] = a->getReference (i).toString().substring (0, 40).toStdString();
     p.velocity = toShape (root["velocityCurve"], Route::straight());
     p.note = toShape (root["noteCurve"], Route::straight());
-    editorWidth = int (root.getProperty ("editorWidth", 0));
+    extras = Extras();
+    extras.editorWidth = juce::jlimit (0, 10000, int (root.getProperty ("editorWidth", 0)));
+    if (const auto* a = root["midi"].getArray())
+        for (auto& v : *a)
+            if (const int cc = int (v[0]); cc >= 0 && cc < 128) extras.controllers[size_t (cc)] = findParam (v[1].toString().toStdString());
     sound = std::move (out);
     return true;
 }

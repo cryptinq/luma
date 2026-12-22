@@ -16,6 +16,7 @@ juce::Font value (float h) { return juce::Font (juce::FontOptions (face (2)).wit
 
 Look::Look()
 {
+    setDefaultSansSerifTypeface (face (0));
     setColour (juce::ResizableWindow::backgroundColourId, background);
     setColour (juce::PopupMenu::backgroundColourId, panel);
     setColour (juce::PopupMenu::textColourId, text);

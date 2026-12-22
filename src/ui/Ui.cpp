@@ -1,0 +1,145 @@
+#include "ui/Ui.h"
+
+namespace houle
+{
+Live::Live (Ui& u) : ui (u) { u.live.push_back (this); }
+Live::~Live() { ui.live.erase (std::remove (ui.live.begin(), ui.live.end(), this), ui.live.end()); }
+
+const Patch& Ui::patch()
+{
+    if (const int v = p.version(); v != seen) { seen = v; copy = p.patch(); }
+    return copy;
+}
+std::vector<int> Ui::routesTo (int param)
+{
+    std::vector<int> r;
+    const auto& routes = patch().routes;
+    for (int i = 0; i < int (routes.size()); ++i) if (routes[size_t (i)].used() && routes[size_t (i)].dest == param) r.push_back (i);
+    return r;
+}
+int Ui::countFrom (int source)
+{
+    int n = 0;
+    for (auto& r : patch().routes) n += r.used() && (r.source == source || r.aux == source);
+    return n;
+}
+bool Ui::isModulated (int param)
+{
+    for (auto& r : patch().routes) if (r.used() && r.on && r.dest == param) return true;
+    return false;
+}
+float Ui::now (int param)
+{
+    auto& q = p.parameter (param);
+    return isModulated (param) && p.engine.activeVoices() > 0 ? q.info.toNorm (p.engine.shownValue (param)) : q.getValue();
+}
+
+bool Ui::visible (const juce::Component& c) const
+{
+    for (auto* x = &c; x != nullptr && x != &root; x = x->getParentComponent()) if (! x->isVisible()) return false;
+    return true;
+}
+void Ui::tick() { for (size_t i = 0; i < live.size(); ++i) live[i]->tick(); }
+
+void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
+{
+    m.setLookAndFeel (&at.getLookAndFeel());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withParentComponent (&root));
+}
+
+// --- Dragging a modulator
+namespace
+{
+struct Ghost final : juce::Component
+{
+    explicit Ghost (int s) : source (s) { setInterceptsMouseClicks (false, false); setSize (110, 24); }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (sourceColour (source));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 12);
+        g.setColour (theme::background);
+        g.setFont (theme::label (12, true));
+        g.drawText (sourceInfo (source).name, getLocalBounds(), juce::Justification::centred);
+    }
+    int source;
+};
+}
+void Ui::dragStart (int source)
+{
+    dragging = source; hovered = -1;
+    ghost = std::make_unique<Ghost> (source);
+    root.addAndMakeVisible (*ghost);
+    root.repaint();
+}
+void Ui::dragMove (juce::Point<int> at)
+{
+    if (! dragging) return;
+    ghost->setCentrePosition (at.translated (0, -20));
+    int now = -1;
+    for (auto* c = root.getComponentAt (at); c != nullptr; c = c->getParentComponent())
+        if (auto* t = dynamic_cast<DropTarget*> (c)) { now = t->dropParam(); break; }
+    if (now >= 0 && ! p.parameter (now).info.modulatable) now = -1;
+    if (now != hovered) { hovered = now; root.repaint(); }
+}
+void Ui::dragEnd (juce::Point<int> at)
+{
+    if (! dragging) return;
+    dragMove (at);
+    const int source = std::exchange (dragging, 0), dest = std::exchange (hovered, -1);
+    ghost.reset();
+    if (dest >= 0) p.addRoute (source, dest);
+    root.repaint();
+}
+
+juce::Colour sourceColour (int s)
+{
+    using namespace Source;
+    static const juce::uint32 env[] = { 0xffffb84d, 0xffffd976, 0xffe8a87c, 0xfff2c14e };
+    static const juce::uint32 lfos[] = { 0xff5cc8ff, 0xff7fe0d4, 0xff9db4ff, 0xffc6a5ff, 0xff6fdc8c, 0xfff598c8, 0xff56b3b4, 0xff8fd3ff, 0xffb3e06f, 0xffd8b4f0 };
+    if (s >= Env1 && s <= Env4) return juce::Colour (env[s - Env1]);
+    if (s >= Lfo1 && s <= LfoY10) return juce::Colour (lfos[(s - Lfo1) % kNumLfos]);
+    if (s >= Macro1 && s <= Macro8) return juce::Colour (0xffff9d7a);
+    if (sourceInfo (s).audio) return juce::Colour (0xffcfe8b5);
+    return juce::Colour (0xffdcd3a2);
+}
+
+void parameterMenu (Ui& ui, int param, juce::Component& at)
+{
+    juce::PopupMenu m;
+    auto& q = ui.p.parameter (param);
+    m.addSectionHeader (q.getName (64));
+    m.addItem ("Reset to default", [&ui, param] { ui.p.setParam (param, ui.p.parameter (param).getDefaultValue()); });
+    if (const auto lines = ui.routesTo (param); ! lines.empty())
+    {
+        m.addSeparator();
+        for (int line : lines)
+        {
+            const auto& r = ui.patch().routes[size_t (line)];
+            juce::PopupMenu sub;
+            sub.addItem (r.on ? "Disable" : "Enable", [&ui, line] { ui.p.edit ([line] (Patch& s) { s.routes[size_t (line)].on ^= true; }); });
+            sub.addItem (r.bipolar ? "Make unipolar" : "Make bipolar", [&ui, line] { ui.p.edit ([line] (Patch& s) { s.routes[size_t (line)].bipolar ^= true; }); });
+            sub.addItem ("Remove", [&ui, line] { ui.p.removeRoute (line); });
+            sub.addItem ("Show in matrix", [&ui, line] { if (ui.showInMatrix) ui.showInMatrix (line); });
+            m.addSubMenu (juce::String (sourceInfo (r.source).name) + "  " + ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0), sub);
+        }
+        m.addItem ("Remove all modulations", [&ui, param]
+        {
+            ui.p.beginEdit();
+            for (int line : ui.routesTo (param)) ui.p.removeRoute (line);
+            ui.p.endEdit();
+        });
+    }
+    if (q.info.modulatable)
+    {
+        juce::PopupMenu add;
+        for (int s = 1; s < Source::Count; ++s) add.addItem (sourceInfo (s).name, [&ui, s, param] { ui.p.addRoute (s, param); });
+        m.addSubMenu ("Modulate with", add);
+    }
+    m.addSeparator();
+    const int cc = ui.p.controllerOf (param);
+    if (ui.p.learning() == param) m.addItem ("Cancel MIDI learn", [&ui] { ui.p.learn (-1); });
+    else m.addItem (cc >= 0 ? "MIDI learn (now CC " + juce::String (cc) + ")" : juce::String ("MIDI learn"), [&ui, param] { ui.p.learn (param); });
+    if (cc >= 0) m.addItem ("Forget the MIDI controller", [&ui, cc] { ui.p.assign (cc, -1); });
+    ui.showMenu (m, at);
+}
+}

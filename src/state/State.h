@@ -1,5 +1,7 @@
 #pragma once
+#include "core/Lfo.h"
 #include <juce_core/juce_core.h>
+#include <array>
 namespace houle { struct Sound; }
 
 // Container: "HOUL", format version, then chunks (4-character tag, size, bytes).
@@ -9,7 +11,17 @@ namespace houle { struct Sound; }
 namespace houle::state
 {
 constexpr int formatVersion = 1;
-void write (const Sound&, int editorWidth, juce::MemoryBlock&);
+struct Extras // saved with the project, not with the sound
+{
+    int editorWidth = 0;
+    std::array<int, 128> controllers;
+    Extras() { controllers.fill (-1); }
+};
+void write (const Sound&, const Extras&, juce::MemoryBlock&);
 // False when the data is damaged: nothing is returned then. Missing values take their default.
-bool read (const void*, int size, Sound&, int& editorWidth);
+bool read (const void*, int size, Sound&, Extras&);
+
+juce::String shapeToText (const Shape&);
+bool textToShape (const juce::String&, Shape&);
+juce::File userFolder(); // Documents/Houle, or $HOULE_USER_DIR
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/Floater.h"
+#include "ui/Panels.h"
 
 namespace houle
 {
@@ -9,23 +9,41 @@ class Content final : public juce::Component
 public:
     static constexpr int width = 1200, height = 760;
     explicit Content (Processor&);
+    ~Content() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool showPage (const juce::String& name); // "osc", "matrix", "global"
+    void showModulator (int source) { mods->choose (source); }
+    Ui ui;
 private:
-    juce::OwnedArray<Floater> knobs;
+    struct Meter;
+    std::unique_ptr<Push> undo, redo, init;
+    std::unique_ptr<Meter> meter;
+    std::unique_ptr<Floater> volume;
+    juce::OwnedArray<Push> tabs;
+    juce::OwnedArray<juce::Component> pages;
+    std::unique_ptr<MacroPanel> macros;
+    std::unique_ptr<ModPanel> mods;
+    std::unique_ptr<VoicePanel> voices;
 };
 
-class Editor final : public juce::AudioProcessorEditor
+class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit Editor (Processor&);
     ~Editor() override;
     void resized() override;
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
-    Content content;
+    void frame() { content.ui.tick(); }
 private:
+    void timerCallback() override;
     Processor& processor;
     juce::SharedResourcePointer<theme::Look> look;
-    juce::TooltipWindow tips { this, 600 };
+public:
+    Content content;
+private:
+    juce::TooltipWindow tips { &content, 700 };
+    int count = 0;
 };
 }

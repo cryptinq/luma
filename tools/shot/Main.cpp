@@ -1,4 +1,4 @@
-// houle-shot --page osc|mix|fx|matrix|global --preset P --scale 1.0 --out a.png
+// houle-shot --page osc|matrix|global --mod lfo1 --demo --preset P --scale 1.0 --out a.png
 #include "Args.h"
 #include "plugin/Processor.h"
 #include "ui/Editor.h"
@@ -18,6 +18,21 @@ int main (int argc, char** argv)
     const double scale = args.num ("--scale", 1.0);
     std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
     e->setSize (roundToInt (houle::Content::width * scale), roundToInt (houle::Content::height * scale));
+    auto& editor = dynamic_cast<houle::Editor&> (*e);
+    if (args.has ("--page") && ! editor.content.showPage (args.get ("--page"))) { std::cerr << "unknown page\n"; return 2; }
+    if (args.has ("--mod")) editor.content.showModulator (houle::findSource (args.get ("--mod").toStdString()));
+    if (args.has ("--demo")) // a few modulations and a note, to see the displays at work
+    {
+        using namespace houle;
+        p.addRoute (Source::Lfo1, P::osc (0, P::OscPosition), 0.5f); p.addRoute (Source::Env1 + 1, P::osc (0, P::OscDetune), 0.4f);
+        p.addRoute (Source::Velocity, P::osc (0, P::OscLevel), 0.2f); p.addRoute (Source::Macro1, P::MasterVolume, -0.3f); p.addRoute (Source::Env1, P::osc (0, P::OscPan), -0.3f);
+        p.addRoute (Source::Macro1, P::osc (0, P::OscPosition), -0.3f);
+        p.setParam (P::osc (0, P::OscPosition), 0.3f); p.setParam (P::osc (0, P::OscUnison), 0.4f); p.setParam (P::osc (1, P::OscOn), 1);
+        p.prepareToPlay (48000, 512);
+        AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 30; ++i) { MidiBuffer m; if (i == 0) for (int k : { 48, 55, 64 }) m.addEvent (MidiMessage::noteOn (1, k, uint8 (100)), 0); p.processBlock (b, m); }
+    }
+    editor.frame();
     const auto image = e->createComponentSnapshot (e->getLocalBounds());
     const auto f = args.file ("--out");
     f.deleteFile();

@@ -9,12 +9,22 @@ Parameter::Parameter (Engine& e, int i)
                                      juce::AudioProcessorParameterWithIDAttributes().withAutomatable (registry()[size_t (i)].automatable)),
       info (registry()[size_t (i)]), index (i), engine (e) {}
 
-// Releases what the audio thread has finished with, even when nothing else happens.
+// Releases what the audio thread has finished with, and tells the host about the parameters moved
+// by MIDI controllers.
 struct Processor::Housekeeper final : juce::Timer
 {
-    explicit Housekeeper (Processor& p) : owner (p) { startTimer (500); }
-    void timerCallback() override { const juce::ScopedLock l (owner.lock); owner.engine.collect(); }
+    explicit Housekeeper (Processor& p) : owner (p) { startTimer (33); }
+    void timerCallback() override
+    {
+        if (++count % 15 == 0) { const juce::ScopedLock l (owner.lock); owner.engine.collect(); }
+        if (const int cc = owner.learned.exchange (-1); cc >= 0)
+            if (const int param = owner.learningParam.exchange (-1); param >= 0) owner.assign (cc, param);
+        for (size_t c = 0; c < 128; ++c)
+            if (owner.turned[c].exchange (false))
+                if (const int i = owner.controllers[c]; i >= 0) owner.parameter (i).sendValueChangedMessageToListeners (owner.parameter (i).getValue());
+    }
     Processor& owner;
+    int count = 0;
 };
 
 Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", juce::AudioChannelSet::stereo(), true))
@@ -25,6 +35,7 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
         params.push_back (p.get());
         addParameter (p.release());
     }
+    for (auto& c : controllers) c = -1;
     events.resize (8192);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
@@ -46,7 +57,19 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     keyboard.processNextMidiBuffer (midi, 0, n, true);
     for (const auto m : midi)
         if (m.numBytes >= 2 && m.numBytes <= 3 && count < int (events.size()))
+        {
+            if ((m.data[0] & 0xF0) == 0xB0 && m.numBytes == 3)
+            {
+                const size_t cc = m.data[1] & 127;
+                if (learningParam.load (std::memory_order_relaxed) >= 0) learned = int (cc);
+                if (const int i = controllers[cc].load (std::memory_order_relaxed); i >= 0)
+                {
+                    engine.setParam (i, params[size_t (i)]->info.snap (float (m.data[2] & 127) / 127));
+                    turned[cc].store (true, std::memory_order_relaxed);
+                }
+            }
             events[size_t (count++)] = { m.samplePosition, m.data[0], m.data[1], m.numBytes > 2 ? m.data[2] : uint8_t (0) };
+        }
     midi.clear();
 
     Transport t;
@@ -68,14 +91,21 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
 
-void Processor::getStateInformation (juce::MemoryBlock& out) { state::write (sound(), editorWidth.load(), out); }
+void Processor::getStateInformation (juce::MemoryBlock& out) 
+{
+    state::Extras x;
+    x.editorWidth = editorWidth;
+    for (size_t i = 0; i < 128; ++i) x.controllers[i] = controllers[i];
+    state::write (sound(), x, out);
+}
 void Processor::setStateInformation (const void* data, int size)
 {
     Sound s;
-    int width = 0;
-    if (! state::read (data, size, s, width)) return;
+    state::Extras x;
+    if (! state::read (data, size, s, x)) return;
     setSound (s);
-    editorWidth = width;
+    editorWidth = x.editorWidth;
+    for (size_t i = 0; i < 128; ++i) controllers[i] = x.controllers[i];
 }
 
 // --- The sound being edited
@@ -189,6 +219,95 @@ void Processor::removeRoute (int line)
     edit ([&] (Patch& p) { p.routes[size_t (line)] = Route(); });
     setParam (P::matrix (line), registry()[size_t (P::matrix (line))].defaultNorm());
     endEdit();
+}
+
+void Processor::rearrange (const std::vector<int>& order)
+{
+    std::vector<int> place (order.size()); // old line -> new line
+    for (size_t i = 0; i < order.size(); ++i) place[size_t (order[i])] = int (i);
+    beginEdit();
+    std::vector<float> amounts;
+    for (int i = 0; i < P::numRoutes; ++i) amounts.push_back (parameter (P::matrix (i)).getValue());
+    edit ([&] (Patch& p)
+    {
+        auto old = p.routes;
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            auto& r = p.routes[i];
+            r = old[size_t (order[i])];
+            // A line that drives the amount of another one follows it.
+            if (r.used() && P::isMatrix (r.dest)) r.dest = P::matrix (place[size_t (r.dest - P::matrix (0))]);
+        }
+    });
+    for (int i = 0; i < P::numRoutes; ++i)
+        if (const float a = amounts[size_t (order[size_t (i)])]; a != parameter (P::matrix (i)).getValue()) setParam (P::matrix (i), a);
+    endEdit();
+}
+
+void Processor::moveRoute (int from, int to)
+{
+    std::vector<int> order;
+    for (int i = 0; i < P::numRoutes; ++i) if (i != from) order.push_back (i);
+    order.insert (order.begin() + juce::jlimit (0, P::numRoutes - 1, to), from);
+    rearrange (order);
+}
+
+void Processor::sortRoutes (RouteOrder by)
+{
+    const auto now = patch();
+    std::vector<int> order;
+    for (int i = 0; i < P::numRoutes; ++i) order.push_back (i);
+    const auto key = [&] (int i)
+    {
+        const auto& r = now.routes[size_t (i)];
+        if (! r.used()) return 1e9f;
+        if (by == RouteOrder::Source) return float (r.source);
+        if (by == RouteOrder::Dest) return float (r.dest);
+        return -std::fabs (registry()[size_t (P::matrix (i))].toReal (parameter (P::matrix (i)).getValue()));
+    };
+    std::stable_sort (order.begin(), order.end(), [&] (int a, int b) { return key (a) < key (b); });
+    rearrange (order);
+}
+
+void Processor::bakeMacro (int m)
+{
+    const auto now = patch();
+    const float value = parameter (P::macro (m)).getValue();
+    beginEdit();
+    for (int i = 0; i < P::numRoutes; ++i)
+    {
+        const auto& r = now.routes[size_t (i)];
+        if (! r.used() || r.source != Source::Macro1 + m) continue;
+        const float shaped = r.curve.at (value) - (r.bipolar ? 0.5f : 0.0f);
+        const float amount = registry()[size_t (P::matrix (i))].toReal (parameter (P::matrix (i)).getValue()) * shaped;
+        if (r.aux != Source::None && r.on)
+        {
+            // It still depends on its auxiliary source: that one becomes the source.
+            edit ([&] (Patch& p)
+            {
+                auto& q = p.routes[size_t (i)];
+                q.source = r.aux; q.curve = r.auxCurve; q.aux = Source::None; q.auxCurve = Route::straight(); q.bipolar = q.invert = false;
+                if (r.invert) for (auto& t : q.curve.points) t.y = 1 - t.y;
+            });
+            setParam (P::matrix (i), registry()[size_t (P::matrix (i))].toNorm (amount));
+            continue;
+        }
+        if (r.on) setParam (r.dest, parameter (r.dest).getValue() + amount);
+        removeRoute (i);
+    }
+    endEdit();
+}
+
+void Processor::assign (int cc, int param)
+{
+    // One controller per parameter.
+    if (param >= 0) for (auto& c : controllers) if (c == param) c = -1;
+    controllers[size_t (cc & 127)] = param;
+}
+int Processor::controllerOf (int param) const
+{
+    for (int i = 0; i < 128; ++i) if (controllers[size_t (i)] == param) return i;
+    return -1;
 }
 
 void Processor::initialise()

@@ -238,3 +238,55 @@ TEST_CASE ("Undo restores everything, step by step", "[quick]")
     p.undo(); p.setParam (P::macro (5), 0.5f);
     CHECK (! p.canRedo());
 }
+
+TEST_CASE ("Matrix lines can be moved and sorted without changing the sound", "[quick]")
+{
+    Processor p;
+    p.addRoute (Source::Lfo1, P::osc (0, P::OscPosition), 0.5f);
+    p.addRoute (Source::Velocity, P::osc (0, P::OscLevel), -0.7f);
+    p.addRoute (Source::Env1 + 1, P::matrix (0), 0.3f); // follows line 0 wherever it goes
+    p.setParam (P::osc (0, P::OscPhaseRandom), 0);
+    const auto before = listen (p);
+    p.moveRoute (0, 10);
+    CHECK (p.patch().routes[10].source == Source::Lfo1);
+    CHECK (p.patch().routes[1].dest == P::matrix (10));
+    CHECK (analysis::differenceDb (before, listen (p)) < -120);
+    p.sortRoutes (Processor::RouteOrder::Amount);
+    CHECK (p.patch().routes[0].source == Source::Velocity);
+    CHECK (analysis::differenceDb (before, listen (p)) < -120);
+    p.undo(); p.undo();
+    CHECK (p.patch().routes[0].source == Source::Lfo1);
+}
+
+TEST_CASE ("Applying a macro then removing it leaves the sound as it is", "[quick]")
+{
+    Processor p;
+    p.setParam (P::macro (2), 0.6f);
+    p.addRoute (Source::Macro1 + 2, P::osc (0, P::OscPosition), 0.5f);
+    p.addRoute (Source::Macro1 + 2, P::osc (0, P::OscLevel), -0.4f);
+    p.edit ([] (Patch& s) { auto& r = s.routes[2]; r.source = Source::Macro1 + 2; r.aux = Source::Velocity; r.dest = P::osc (0, P::OscPan); });
+    p.setParam (P::matrix (2), 0.9f);
+    p.setParam (P::osc (0, P::OscPhaseRandom), 0);
+    const auto before = listen (p);
+    p.bakeMacro (2);
+    for (auto& r : p.patch().routes) CHECK (r.source != Source::Macro1 + 2);
+    CHECK (analysis::differenceDb (before, listen (p)) < -90);
+}
+
+TEST_CASE ("A MIDI controller moves the parameter it is assigned to, and is saved", "[quick]")
+{
+    Processor p;
+    p.assign (21, P::macro (4));
+    p.assign (22, P::macro (4)); // one controller per parameter
+    CHECK (p.controllerOf (P::macro (4)) == 22);
+    juce::MemoryBlock m;
+    p.getStateInformation (m);
+    Processor q;
+    q.setStateInformation (m.getData(), int (m.getSize()));
+    q.prepareToPlay (48000, 64);
+    juce::AudioBuffer<float> b (2, 64);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::controllerEvent (3, 22, 127), 5);
+    q.processBlock (b, midi);
+    CHECK (q.parameter (P::macro (4)).getValue() == 1);
+}

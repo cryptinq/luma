@@ -2,6 +2,7 @@
 #include "engine/Engine.h"
 #include "params/Registry.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
 #include <atomic>
 #include <functional>
 
@@ -76,13 +77,27 @@ public:
     // Modulations. The amount is the parameter of the line.
     int addRoute (int source, int dest, float amount = 0.25f); // the line, or -1 when all 64 are taken
     void removeRoute (int line);
+    void moveRoute (int from, int to);                     // the other lines slide
+    enum class RouteOrder { Source, Dest, Amount };
+    void sortRoutes (RouteOrder);
+    void bakeMacro (int macro);                            // writes its present effect into its targets, then removes it
     void initialise();
+
+    // --- MIDI controllers that move a parameter. They belong to the project, not to the sound.
+    void learn (int param) { learned = -1; learningParam = param; } // -1: stop
+    int learning() const { return learningParam.load(); }
+    void assign (int controller, int param);               // -1: none
+    int controllerOf (int param) const;
+    std::array<std::atomic<int>, 128> controllers;         // parameter, or -1
 
     juce::MidiKeyboardState keyboard;                      // the keyboard on screen
     Engine engine;
     std::atomic<int> editorWidth { 0 };
 
 private:
+    void rearrange (const std::vector<int>& order);        // order[new line] = old line
+    std::atomic<int> learningParam { -1 }, learned { -1 };
+    std::array<std::atomic<bool>, 128> turned {};
     struct Housekeeper;
     std::vector<Parameter*> params;
     std::vector<MidiEvent> events;
