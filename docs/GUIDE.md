@@ -61,6 +61,6 @@ Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to 
 
 ## Your files
 
-Presets, tables, samples, shapes and tunings are ordinary files, in the folder shown in the preferences: `Documents\\Houle` on Windows, `Music/Houle` on macOS, `~/.local/share/houle` on Linux. A preset (`.houle`) contains what it needs, except recordings that come from that folder, which are referred to by name; *Content inside*, when you save, puts them in.
+Presets, tables, samples, shapes and tunings are ordinary files, in the folder shown in the preferences: `Documents\Houle` on Windows, `Music/Houle` on macOS, `~/.local/share/houle` on Linux. A preset (`.houle`) contains what it needs, except recordings that come from that folder, which are referred to by name; *Content inside*, when you save, puts them in.
 
 The button on the right of the header keeps the last minute of what you played. Drag it into your song.
