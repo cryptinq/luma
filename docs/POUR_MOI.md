@@ -29,3 +29,7 @@ Rien ici ne bloque le développement.
 - Reverb : compare les cinq caractères à 50 % de mix, DECAY à 3 s puis 10 s. Dis-moi si l'un sonne métallique.
 - Distortion : passe les 15 formes avec DRIVE à 50 %. Le niveau doit rester comparable.
 - Compressor, 3 BANDS et UPWARD à 100 % : c'est l'équivalent du « multibande » très écrasé. Trop fort, pas assez ?
+
+**Phase 6.** Page OSC, bouton EDIT de l'oscillateur A, une note tenue.
+- Dessine avec FREE, puis tire les barres d'harmoniques : le son suit, sans clic.
+- Dépose un WAV de voix sur l'oscillateur et compare les modes d'import en balayant POS.

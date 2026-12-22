@@ -82,7 +82,22 @@ bool Ui::visible (const juce::Component& c) const
     for (auto* x = &c; x != nullptr && x != &root; x = x->getParentComponent()) if (! x->isVisible()) return false;
     return true;
 }
-void Ui::tick() { for (size_t i = 0; i < live.size(); ++i) live[i]->tick(); }
+void Ui::tick()
+{
+    std::vector<std::function<void()>> now;
+    { const std::lock_guard l (finished->lock); now.swap (finished->list); }
+    for (auto& f : now) f();
+    for (size_t i = 0; i < live.size(); ++i) live[i]->tick();
+}
+void Ui::inBackground (std::function<std::function<void()>()> work)
+{
+    juce::Thread::launch ([work = std::move (work), to = finished]
+    {
+        auto f = work();
+        const std::lock_guard l (to->lock);
+        to->list.push_back (std::move (f));
+    });
+}
 
 void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
 {

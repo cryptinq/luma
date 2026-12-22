@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 #include "plugin/Processor.h"
 #include "ui/Theme.h"
 
@@ -53,6 +54,8 @@ public:
     int countFrom (int source);
 
     void tick();
+    // The work is done on another thread; what it returns is then called here, at the next frame.
+    void inBackground (std::function<std::function<void()>()> work);
     bool visible (const juce::Component&) const; // on the page being shown, window or not
     void showMenu (juce::PopupMenu&, juce::Component& at);
     void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot, const juce::Component* owner = nullptr);
@@ -81,6 +84,8 @@ private:
     std::unique_ptr<juce::CallOutBox> popup;
     const juce::Component* popupOwner = nullptr;
     std::unique_ptr<juce::TextEditor> field;
+    struct Finished { std::mutex lock; std::vector<std::function<void()>> list; };
+    std::shared_ptr<Finished> finished = std::make_shared<Finished>();
     std::shared_ptr<int> alive = std::make_shared<int>();
 };
 

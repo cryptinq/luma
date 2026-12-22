@@ -16,8 +16,8 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.2 Verrou de module | à faire | phase 7, avec les presets |
 | 7.3 256 images, mipmaps, position par paliers et lisse | fait | alias_wavetable, saw_brightness, click_table_change |
 | 7.3 Affichage 2D et 3D animé | fait | « Editor: every page opens », captures |
-| 7.3 Menu à dossiers, flèches, dossier utilisateur | à faire | |
-| 7.3 Dépôt de fichier audio ou PNG, lecture WAV avec `clm ` | à faire | |
+| 7.3 Menu à dossiers, flèches, dossier utilisateur | fait | « Wavetable editor and oscillator: files… », captures |
+| 7.3 Dépôt de fichier audio ou PNG, lecture WAV avec `clm ` | fait | `wavetable_roundtrip`, « A WAV with a clm block… », « A picture gives… » |
 | 7.4 Unisson complet hors warp | fait | « Unison keeps its level and stays centred » |
 | 7.4 Étalement de warp | fait | `param_has_effect`, « Warps: every mode sounds… » |
 | 7.5 Warps, deux emplacements | fait | `alias_warp_bend`, `alias_warp_asym`, `fm_tuning`, `click_warps`, « Warps: the formulas of the specification », « Loops between oscillators… » |
@@ -52,7 +52,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.16 Transposition, gamme, swing | à faire | |
 | 7.17 Arpégiateur | à faire | |
 | 7.18 Clips | à faire | |
-| 7.19 Éditeur de wavetables | à faire | |
+| 7.19 Éditeur de wavetables | fait | `tests/TableTests.cpp`, `tests/TableFileTests.cpp`, « Wavetable editor: drawn, chosen… », « Capture… », « Undo has no end… » |
 | 7.20 MPE | à faire | |
 | 7.20 Accordage Scala, MTS-ESP, A4 | à faire | |
 | 7.20 Suréchantillonnage et rendu hors ligne | fait | alias_wavetable, N3 |
@@ -60,7 +60,8 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.20 Glisser vers le DAW | à faire | |
 | 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | à faire | |
 | 8.1 Pages OSC, FX, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens », « Effects page… » |
-| 8.1 Page MIX, panneaux ARP et CLIP, éditeur de tables | à faire | |
+| 8.1 Éditeur de tables | fait | « Wavetable editor… », captures |
+| 8.1 Page MIX, panneaux ARP et CLIP | à faire | |
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | à faire | |

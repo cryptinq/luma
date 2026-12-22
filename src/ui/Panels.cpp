@@ -147,6 +147,7 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
                                 (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2 }) addAndMakeVisible (c);
+    setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
     for (auto* b : { &previous, &next, &edit }) addAndMakeVisible (b);
     memory.prefix = "Phase memory: ";
     const auto add = [&] (int p, const char* c, const char* help = "") { addAndMakeVisible (knobs.add (new Floater (u, P::osc (o, p), c, help))); };
@@ -223,10 +224,10 @@ void OscPanel::stepTable (int by)
 void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import how)
 {
     table.setButtonText ("Loading...");
-    juce::Thread::launch ([files, how, id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() mutable
+    ui.inBackground ([files, how, id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how);
-        juce::MessageManager::callAsync ([r, id, self = std::move (self)]
+        return [r, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             self->tableName = {}; // shows the name again, whatever happened
@@ -234,7 +235,7 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
             self->tick();
             juce::PopupMenu m; m.addSectionHeader (r.error);
             self->ui.showMenu (m, self->table);
-        });
+        };
     });
 }
 bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }

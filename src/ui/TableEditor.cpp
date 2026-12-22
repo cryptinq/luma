@@ -21,6 +21,9 @@ const std::vector<NamedFormula>& factoryFormulas()
 }
 static juce::File formulaFile() { return state::userFolder().getChildFile ("Formulas.txt"); }
 
+// So that it is not taken for the file it comes from.
+static std::string edited (const std::string& name) { static const std::string end = " (edited)"; return name.ends_with (end) ? name : name + end; }
+
 // Images copied from any oscillator of any instance.
 static table::Frames& clipboard() { static table::Frames f; return f; }
 
@@ -50,6 +53,7 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
         if (! ed.shown) return;
         const float* x = ed.drawing ? ed.work.data() : ed.shown->frame (ed.selected);
         juce::Path p;
+        bool first = true;
         const int points = std::max (2, int (a.getWidth()));
         for (int i = 0; i < points; ++i)
         {
@@ -61,7 +65,7 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
             for (float v : { loFirst ? *lo : *hi, loFirst ? *hi : *lo })
             {
                 const juce::Point<float> q (at, a.getCentreY() - juce::jlimit (-1.04f, 1.04f, v) * a.getHeight() / 2);
-                p.isEmpty() ? p.startNewSubPath (q) : p.lineTo (q);
+                if (std::exchange (first, false)) p.startNewSubPath (q); else p.lineTo (q);
             }
         }
         g.setColour (theme::wave); g.strokePath (p, juce::PathStrokeType (1.6f));
@@ -131,7 +135,8 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
         for (int i = 1; i <= count; ++i)
         {
             const float a = s.amplitude[size_t (i)], x = float (i - 1) * w, wide = std::max (0.7f, w - (w > 3 ? 1.0f : 0.0f));
-            g.setColour ((i % 8 == 1 ? theme::wave : theme::wave.withMultipliedBrightness (0.75f)).withMultipliedAlpha (! phase || a > 1e-4f ? 1.0f : 0.25f));
+            g.setColour ((i % 8 == 1 ? theme::wave : theme::wave.withMultipliedBrightness (0.75f)).withMultipliedAlpha (! phase || a > 1e-3f ? 1.0f : 0.35f));
+            if (phase && a < 1e-5f) continue;
             if (phase) { const float v = s.phase[size_t (i)] / juce::MathConstants<float>::pi * (mid - 2); g.fillRect (x, v > 0 ? mid - v : mid, wide, std::max (1.0f, std::fabs (v))); }
             else { const float v = toY (a) * (h - 2); g.fillRect (x, h - v, wide, v); }
         }
@@ -264,8 +269,6 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
         m.addItem ("The whole sound, effects included", [this] { capture (true); });
         ui.showMenu (m, *buttons[7]);
     }, "Turns the present sound into a wavetable");
-    add ("UNDO", [this] { ui.p.undo(); }, "Undo");
-    add ("REDO", [this] { ui.p.redo(); }, "Redo");
     add ("CLOSE", [this] { close(); }, "Back to the oscillators (Escape)");
     buttons.getLast()->colour = theme::wave;
     add ("FORMULAS", [this] { showFormulas(); }, "Examples, and the formulas you have kept");
@@ -280,7 +283,7 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
     addAndMakeVisible (grids.add (new Push ("GRID Y 8", [grid] { grid (false); }, "Levels from bottom to top")));
     formula.setTitle ("Formula");
     formula.setTextToShowWhenEmpty ("Formula, for example  sin(pi*x) * (1 - y)  -  or the size of an image to import, in samples or as a note", theme::dim);
-    formula.setFont (theme::value (13)); formula.setInputRestrictions (Formula::longest);
+    formula.setFont (theme::label (13)); formula.setInputRestrictions (Formula::longest);
     formula.onReturnKey = [this] { applyFormula (formula.getText()); };
     formula.onEscapeKey = [this] { grabKeyboardFocus(); };
     formula.onTextChange = [this]
@@ -324,7 +327,7 @@ void TableEditor::change (const std::function<void (table::Frames&)>& f)
     auto x = now->source();
     f (x);
     if (x.empty() || x == now->source()) return;
-    take (Wavetable::create (now->name(), x, now.get()));
+    take (Wavetable::create (edited (now->name()), x, now.get()));
 }
 void TableEditor::process (table::Process p, bool all)
 {
@@ -375,7 +378,7 @@ void TableEditor::publish (bool now)
     const auto old = ui.p.patch().tables[size_t (osc)];
     auto x = old->source();
     std::copy (work.begin(), work.end(), table::frame (x, std::min (selected, table::count (x) - 1)));
-    auto t = Wavetable::create (old->name(), x, old.get());
+    auto t = Wavetable::create (edited (old->name()), x, old.get());
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = t; });
     strip->repaint (selected * Strip::step, 0, Strip::step, strip->getHeight());
 }
@@ -431,7 +434,7 @@ void TableEditor::showFormulas()
         if (old.contains (line)) return;
         if (! formulaFile().getParentDirectory().createDirectory() || ! formulaFile().replaceWithText (old + line + "\n")) say ("The formulas could not be saved");
     });
-    ui.showMenu (m, *buttons[11]);
+    ui.showMenu (m, *buttons[9]);
 }
 
 // --- Menus
@@ -562,10 +565,10 @@ void TableEditor::askImport (const juce::Array<juce::File>& files)
 void TableEditor::import (const juce::Array<juce::File>& files, table::Import how)
 {
     say ("Loading...");
-    juce::Thread::launch ([files, how, size = typedSize(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() mutable
+    ui.inBackground ([files, how, size = typedSize(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how, size);
-        juce::MessageManager::callAsync ([r, o, id, self = std::move (self)]
+        return [r, o, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             if (! r.table) { self->say (r.error); return; }
@@ -573,7 +576,7 @@ void TableEditor::import (const juce::Array<juce::File>& files, table::Import ho
             self->tick();
             if (o == self->osc) self->choose (0);
             self->say (r.period > 0 && r.period != N ? "Cut every " + juce::String (r.period, 1) + " samples, " + juce::String (r.table->frames()) + " images" : juce::String());
-        });
+        };
     });
 }
 void TableEditor::showExport()
@@ -585,12 +588,16 @@ void TableEditor::showExport()
         auto f = std::make_shared<table::Frames> (shown->frame (r.first), shown->frame (r.first) + N);
         for (int k = r.first + 1; k <= r.last; ++k) f->insert (f->end(), shown->frame (k), shown->frame (k) + N);
         state::tableFolder().createDirectory();
-        chooser = std::make_unique<juce::FileChooser> ("Export", state::tableFolder().getChildFile (juce::File::createLegalFileName (name()) + ".wav"), "*.wav");
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this, f] (const juce::FileChooser& c)
+        chooser = std::make_unique<juce::FileChooser> ("Export", state::tableFolder().getChildFile (juce::File::createLegalFileName (name().replace (" (edited)", "")) + ".wav"), "*.wav");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this, f, all] (const juce::FileChooser& c)
         {
             if (c.getResult() == juce::File()) return;
             const auto to = c.getResult().withFileExtension ("wav");
-            say (state::saveTable (to, *f) ? "Saved as " + to.getFileName() : "This file could not be written: " + to.getFullPathName());
+            if (! state::saveTable (to, *f)) { say ("This file could not be written: " + to.getFullPathName()); return; }
+            // The table is now that file, unless it has changed in the meantime.
+            const auto now = ui.patch().tables[size_t (osc)];
+            if (all && now && now->source() == *f) take (Wavetable::create (to.getFileNameWithoutExtension().toStdString(), *f, now.get()));
+            say ("Saved as " + to.getFileName());
         });
     };
     m.addItem ("All the images...", shown != nullptr, false, [save] { save (true); });
@@ -600,10 +607,10 @@ void TableEditor::showExport()
 void TableEditor::capture (bool whole)
 {
     say ("Listening...");
-    juce::Thread::launch ([sound = ui.p.sound(), whole, o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() mutable
+    ui.inBackground ([sound = ui.p.sound(), whole, o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto t = state::capture (sound, whole ? -1 : o);
-        juce::MessageManager::callAsync ([t, o, whole, id, self = std::move (self)]
+        return [t, o, whole, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             self->ui.p.beginEdit();
@@ -611,7 +618,7 @@ void TableEditor::capture (bool whole)
             if (! whole) for (int w = 0; w < 2; ++w) self->ui.p.setParam (P::osc (o, P::warp (w, P::WarpKind)), 0); // they are in the table now
             self->ui.p.endEdit();
             self->tick(); self->choose (0); self->say ({});
-        });
+        };
     });
 }
 
@@ -643,12 +650,12 @@ void TableEditor::resized()
     auto r = getLocalBounds().reduced (8, 6);
     auto top = r.removeFromTop (24);
     top.removeFromLeft (340);
-    const int widths[] = { 66, 66, 66, 72, 96, 62, 52, 72, 50, 50, 62 };
-    for (int i = 0; i < 11; ++i) { if (i == 10) top.removeFromLeft (std::max (0, top.getWidth() - widths[i])); buttons[i]->setBounds (top.removeFromLeft (widths[i])); top.removeFromLeft (4); }
+    const int widths[] = { 66, 66, 66, 72, 96, 62, 52, 72, 62 };
+    for (int i = 0; i < 9; ++i) { if (i == 8) top.removeFromLeft (std::max (0, top.getWidth() - widths[i])); buttons[i]->setBounds (top.removeFromLeft (widths[i])); top.removeFromLeft (4); }
     r.removeFromTop (6);
     auto line = r.removeFromTop (24);
-    buttons[12]->setBounds (line.removeFromRight (66)); line.removeFromRight (4);
-    buttons[11]->setBounds (line.removeFromRight (80)); line.removeFromRight (4);
+    buttons[10]->setBounds (line.removeFromRight (66)); line.removeFromRight (4);
+    buttons[9]->setBounds (line.removeFromRight (80)); line.removeFromRight (4);
     formula.setBounds (line);
     r.removeFromTop (17);
     stripView.setBounds (r.removeFromBottom (74)); r.removeFromBottom (6);

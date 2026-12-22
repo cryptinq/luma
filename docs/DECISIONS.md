@@ -100,3 +100,13 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 - **Pas d'un échantillon** : une voix compte les pas depuis que rien n'a bougé hors des routes (réglages, hauteur, interrupteurs). À partir du troisième, oscillateurs, gains et glissements ne sont plus recalculés. Le filtre, lui, ne recalcule que ce qui suit la coupure. `steps_skipped` compare avec le calcul complet : −117 dB. Sur la CI Windows, `cpu_filters_fast` passe de 124 % à 65 %.
 - **N9** : pistes à −18 dB. À plein niveau, huit sons dépassent 0 dBFS et l'export de Nova écrête, ce qui n'est pas ce que l'on mesure.
+
+## Phase 6 : éditeur de wavetables
+
+- **Place** : l'éditeur couvre la page et les modulateurs, pas l'en-tête ni le clavier. Choisir une image déplace la position de l'oscillateur : on entend ce que l'on voit.
+- **Dessin entendu en direct** : la table est republiée au plus six fois par seconde, car chaque remplacement est un court silence. Un geste reste un seul pas d'annulation.
+- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer.
+- **WAV sans bloc `clm `** : lu tel quel si sa longueur est un multiple de 2048 échantillons et tient en 256 images. Sinon, l'import propose ses modes.
+- **Capture** : à la note où un tour dure 2048 échantillons. L'oscillateur seul est pris sans modulation ni accord, une image par position ; ses warps passent alors à Off, puisqu'ils sont dans la table.
+- **Nom** : une table modifiée porte « (edited) » jusqu'à son export.
+- **Chargements** : le travail se fait sur un autre thread, son résultat est appliqué à l'image suivante de l'interface (`Ui::inBackground`).
