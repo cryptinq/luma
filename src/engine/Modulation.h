@@ -42,6 +42,8 @@ struct ModPlan
     std::vector<Entry> voice, global; // sorted by destination, matrix amounts and macros first
     bool audioRate = false;           // an audio source is used: steps of one sample
     uint32_t lfosUsed = 0;
+    enum : uint32_t { Other = 1u << 31 };
+    uint32_t touched = 0;             // by a route, in each voice: a bit for each oscillator, Other for what the rest of the voice relies on
     std::array<uint8_t, P::Count> toVoice {}, toGlobal {}; // destinations of the two lists
     std::array<ShapeTable, kNumLfos> lfo;
     ShapeTable velocity, note;

@@ -1,4 +1,4 @@
-// houle-shot --page osc|matrix|global --mod lfo1 --demo --preset P --scale 1.0 --out a.png
+// houle-shot --page osc|fx|matrix|global --fx distortion,delay --mod lfo1 --demo --preset P --scale 1.0 --out a.png
 #include "Args.h"
 #include "Sounds.h"
 #include "plugin/Processor.h"
@@ -17,12 +17,13 @@ int main (int argc, char** argv)
         p.setStateInformation (d.getData(), int (d.getSize()));
     }
     if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
+    if (args.has ("--fx") && ! addEffects (p, args.get ("--fx"))) { std::cerr << "unknown effect\n"; return 2; }
     for (const auto& [name, setting] : args.list)
         if (name == "--set")
         {
             const int k = houle::findParam (setting.upToFirstOccurrenceOf ("=", false, false).toStdString());
             float n;
-            if (k < 0 || ! houle::registry()[size_t (k)].parse (setting.fromFirstOccurrenceOf ("=", false, false).toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
+            if (k < 0 || ! p.parameter (k).info().parse (setting.fromFirstOccurrenceOf ("=", false, false).toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
             p.parameter (k).setValueNotifyingHost (n);
         }
     const double scale = args.num ("--scale", 1.0);
@@ -38,11 +39,11 @@ int main (int argc, char** argv)
         p.addRoute (Source::Velocity, P::osc (0, P::OscLevel), 0.2f); p.addRoute (Source::Macro1, P::MasterVolume, -0.3f); p.addRoute (Source::Env1, P::osc (0, P::OscPan), -0.3f);
         p.addRoute (Source::Macro1, P::osc (0, P::OscPosition), -0.3f);
         p.setParam (P::osc (0, P::OscPosition), 0.3f); p.setParam (P::osc (0, P::OscUnison), 0.4f); p.setParam (P::osc (1, P::OscOn), 1);
-        p.prepareToPlay (48000, 512);
+        p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
         AudioBuffer<float> b (2, 512);
         for (int i = 0; i < 30; ++i) { MidiBuffer m; if (i == 0) for (int k : { 48, 55, 64 }) m.addEvent (MidiMessage::noteOn (1, k, uint8 (100)), 0); p.processBlock (b, m); }
     }
-    editor.frame();
+    for (int i = 0; i < 6; ++i) editor.frame(); // some displays take a few to settle
     const auto image = e->createComponentSnapshot (e->getLocalBounds());
     const auto f = args.file ("--out");
     f.deleteFile();

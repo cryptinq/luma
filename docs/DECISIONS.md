@@ -81,3 +81,22 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Copier un oscillateur sur celui qui le module** : A modulé par B, collé sur B, devient B modulé par A.
 - **Échanger deux oscillateurs** : les warps et les lignes de la matrice qui les écoutent suivent. Le son ne change pas.
 - **Mesures `cpu_*`** : la meilleure de cinq passes, pour ne pas compter le travail des autres programmes. Les seuils sont inchangés.
+
+## Phase 5 : effets de base
+
+- **Réserve de 32 modules** pour les trois racks. Chacun occupe un emplacement qui porte ses paramètres (`fxN_on`, `fxN_mix`, `fxN_p1` à `p13`). L'ordre du rack est dans le patch. Déplacer un module ne change donc ni ses réglages, ni son automation, ni ses modulations.
+- **Sens des paramètres** : il dépend du module chargé (`fxMeaning`). L'hôte est prévenu quand les noms changent. L'automation écrite pour un module agit sur celui qui le remplace au même emplacement : c'est le prix d'une liste de paramètres fixe, imposée par le VST3.
+- **Changement d'ordre** : les modules qui gardent leur place relative continuent de sonner (plus longue suite commune). Les autres s'effacent en 8 ms, le nouvel ordre est pris, puis ils reviennent. Leur entrée revient aussi en fondu, sinon une ligne à retard répéterait la marche. Un fondu commencé va jusqu'au bout.
+- **Place du rack** : après la descente en fréquence, avant le volume général. Distorsion et filtre suréchantillonnent chez eux.
+- **Mix du delay et de la reverb** : à 50 %, l'original et l'effet sont tous deux entiers. Ailleurs, c'est un fondu simple.
+- **Mix de la distorsion et du filtre** : fait à la fréquence haute, pour que l'original et l'effet restent en phase.
+- **Caractères de reverb** : Plate, Hall, Vintage, Abyss (remonte d'octave en octave) et Fog (sans attaque). La diffusion raccourcit avec la durée demandée, sinon elle sonnerait plus longtemps que la pièce.
+- **Divisions du delay** : une mesure au plus. À un tempo très lent, le temps est divisé par deux jusqu'à tenir dans les 6 secondes de mémoire.
+- **Réglages non modulables des effets** : les choix (forme, mode, type de filtre, caractère) et les interrupteurs, comme dans le reste du synthé. Tout ce qui est continu se module.
+- **Un module arrive avec ses réglages** : le nouvel agencement attend qu'ils soient écrits (`EffectsHeld`), et les valeurs d'un emplacement que personne n'entend sautent au lieu de glisser.
+- **Retour au silence** : quand tout s'est tu, les effets repartent de zéro. Le premier son suivant est donc toujours le même.
+- **Filtre d'effet à résonance maximale** : il chante tant qu'un son entre. Deux secondes après le dernier son, sa résonance baisse, sinon le synthé ne se tairait jamais.
+- **CI à la demande** : `gh workflow run ci.yml --ref BRANCHE -f only=windows` vérifie un seul système, pour ne pas dépenser les minutes de macOS.
+
+- **Pas d'un échantillon** : une voix compte les pas depuis que rien n'a bougé hors des routes (réglages, hauteur, interrupteurs). À partir du troisième, oscillateurs, gains et glissements ne sont plus recalculés. Le filtre, lui, ne recalcule que ce qui suit la coupure. `steps_skipped` compare avec le calcul complet : −117 dB. Sur la CI Windows, `cpu_filters_fast` passe de 124 % à 65 %.
+- **N9** : pistes à −18 dB. À plein niveau, huit sons dépassent 0 dBFS et l'export de Nova écrête, ce qui n'est pas ce que l'on mesure.

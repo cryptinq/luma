@@ -53,7 +53,7 @@ void Floater::paint (juce::Graphics& g)
     const bool showValue = ! compact() || isMouseOver (true) || gesture || hasKeyboardFocus (false);
     const auto d = disc();
     const float v = param.getValue();
-    const bool dim = ui.dragging && ! param.info.modulatable;
+    const bool dim = ui.dragging && ! param.info().modulatable;
     const float strength = isEnabled() && ! dim ? 1.0f : 0.35f;
 
     juce::Path clip;
@@ -64,7 +64,7 @@ void Floater::paint (juce::Graphics& g)
         const juce::Graphics::ScopedSaveState s (g);
         g.reduceClipRegion (clip);
         // From the middle when the value has a sign.
-        const float zero = param.info.min < 0 && param.info.max > 0 ? param.info.toNorm (0) : 0;
+        const float zero = param.info().min < 0 && param.info().max > 0 ? param.info().toNorm (0) : 0;
         const auto y = [&] (float n) { return d.getBottom() - n * d.getHeight(); };
         g.setColour (theme::wave.withAlpha (0.28f * strength));
         g.fillRect (juce::Rectangle<float>::leftTopRightBottom (d.getX(), y (std::max (v, zero)), d.getRight(), y (std::min (v, zero))));
@@ -83,7 +83,7 @@ void Floater::paint (juce::Graphics& g)
     for (int l : ui.routesTo (param.index))
     {
         const auto& r = ui.patch().routes[size_t (l)];
-        const float amount = ui.p.parameter (P::matrix (l)).info.toReal (ui.p.parameter (P::matrix (l)).getValue());
+        const float amount = ui.p.parameter (P::matrix (l)).info().toReal (ui.p.parameter (P::matrix (l)).getValue());
         const float from = r.bipolar ? v - amount / 2 : v, to = r.bipolar ? v + amount / 2 : v + amount;
         const float a = rimAngle (from), b = rimAngle (to), radius = d.getWidth() / 2 + 2.2f + float (k / 2) * 2.8f, side = k % 2 ? -1.0f : 1.0f;
         juce::Path band;
@@ -92,7 +92,7 @@ void Floater::paint (juce::Graphics& g)
         g.strokePath (band, juce::PathStrokeType (overRim ? 3.4f : 2.4f));
         ++k;
     }
-    if (ui.dragging && param.info.modulatable)
+    if (ui.dragging && param.info().modulatable)
     {
         const bool here = ui.hovered == param.index;
         g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.45f));
@@ -123,7 +123,7 @@ int Floater::lineAt (juce::Point<float> p)
     return lines[size_t (std::min (k, int (lines.size()) - 1))];
 }
 
-void Floater::set (float n) { param.change (param.info.snap (juce::jlimit (0.0f, 1.0f, n))); }
+void Floater::set (float n) { param.change (param.info().snap (juce::jlimit (0.0f, 1.0f, n))); }
 
 void Floater::mouseMove (const juce::MouseEvent& e)
 {
@@ -266,7 +266,7 @@ bool Choice::keyPressed (const juce::KeyPress& k)
 void Choice::clicked()
 {
     juce::PopupMenu m;
-    const int now = int (param.info.toReal (param.getValue()) - param.info.min + 0.5f), n = param.getNumSteps();
+    const int now = int (param.info().toReal (param.getValue()) - param.info().min + 0.5f), n = param.getNumSteps();
     for (int i = 0; i < n; ++i)
     {
         const float norm = float (i) / float (n - 1);
@@ -289,7 +289,7 @@ void Choice::paintButton (juce::Graphics& g, bool over, bool)
     const auto f = r.toFloat().reduced (0.5f);
     g.setColour (theme::well);
     g.fillRoundedRectangle (f, 3);
-    const bool target = ui.dragging && param.info.modulatable;
+    const bool target = ui.dragging && param.info().modulatable;
     g.setColour (target ? sourceColour (ui.dragging) : hasKeyboardFocus (false) ? theme::action : over ? theme::dim : theme::line);
     g.drawRoundedRectangle (f, 3, target && ui.hovered == param.index ? 2.5f : 1);
     juce::Path arrow;

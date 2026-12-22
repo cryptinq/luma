@@ -56,7 +56,7 @@ public:
 private:
     friend void filterResponse (const FilterSettings&, double, const float*, float*, int, float*, int);
     struct Coefs { V c[numCoefs]; };
-    void design (const FilterSettings&, Coefs&) const noexcept;
+    void design (const FilterSettings&, Coefs&, bool cutoffOnly = false) const noexcept;
     template <class Tick> void loop (float* l, float* r, int n, Tick&&) noexcept;
     template <bool Ramp, class Tick> void run (float* l, float* r, int n, Tick&&) noexcept;
     // The memory is shared between a few parallel lines, interleaved.
@@ -74,6 +74,7 @@ private:
     float driveOf = 0, preOf = 1, louderOf = 1; // the gains of this drive
     FilterSettings designed;     // what `now` tends to: nothing is computed again while it stands
     int sinceCheck = 16;
+    bool plain = false;          // no drive, no gate, all of the filtered sound and nothing gliding: only the filter itself is computed
     bool settled = false, ramping = false; // ramping: the coefficients move within the step
     V s[numStates];
     float cleanly = 0;           // 0: saturated drive, 1: clean drive. Glides, so that the switch does not click

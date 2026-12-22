@@ -23,3 +23,9 @@ Rien ici ne bloque le développement.
 **Phase 4.** Page OSC, oscillateur A en scie.
 - Chaque warp : tourne WARP 1 de 0 à 100 % sur une note tenue. Aucun grain, et le niveau reste comparable d'un mode à l'autre.
 - FM depuis B, accord de B en « Ratio » : la note doit rester juste à toute profondeur.
+
+**Phase 5.** Page FX, une note courte en scie avec un peu de décroissance.
+- Ajoute Distortion, Delay et Reverb, tiens un accord et glisse les modules dans la liste : aucun clic.
+- Reverb : compare les cinq caractères à 50 % de mix, DECAY à 3 s puis 10 s. Dis-moi si l'un sonne métallique.
+- Distortion : passe les 15 formes avec DRIVE à 50 %. Le niveau doit rester comparable.
+- Compressor, 3 BANDS et UPWARD à 100 % : c'est l'équivalent du « multibande » très écrasé. Trop fort, pas assez ?

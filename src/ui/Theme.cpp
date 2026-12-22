@@ -18,6 +18,7 @@ Look::Look()
 {
     setDefaultSansSerifTypeface (face (0));
     setColour (juce::ResizableWindow::backgroundColourId, background);
+    setColour (juce::ScrollBar::thumbColourId, line.brighter (0.3f));
     setColour (juce::PopupMenu::backgroundColourId, panel);
     setColour (juce::PopupMenu::textColourId, text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, action);

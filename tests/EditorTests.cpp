@@ -17,6 +17,12 @@ TEST_CASE ("Editor: opens at its normal size, then remembers the one that was ch
     CHECK (e->getWidth() == 1500);
 }
 
+static void sound (Processor& p)
+{
+    p.prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> b (2, 512);
+    for (int i = 0; i < 20; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, juce::uint8 (100)), 0); p.processBlock (b, m); CHECK (std::isfinite (b.getMagnitude (0, 512))); }
+}
 static juce::Component* findControl (juce::Component& c, int param)
 {
     if (auto* f = dynamic_cast<Floater*> (&c); f && f->dropParam() == param) return f;
@@ -37,7 +43,7 @@ TEST_CASE ("Editor: every page opens, and dropping a modulator on a control crea
     Processor p;
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e);
-    for (const char* page : { "osc", "matrix", "global" }) { REQUIRE (editor.content.showPage (page)); editor.frame(); e->createComponentSnapshot (e->getLocalBounds()); }
+    for (const char* page : { "osc", "fx", "matrix", "global" }) { REQUIRE (editor.content.showPage (page)); editor.frame(); e->createComponentSnapshot (e->getLocalBounds()); }
     for (int s = Source::Env1; s <= Source::Lfo10; ++s) { editor.content.showModulator (s); editor.frame(); }
     editor.content.showPage ("osc");
 
@@ -160,7 +166,7 @@ TEST_CASE ("Filter panel: types, curve, sources and the drawn path do what they 
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e);
     editor.content.showPage ("osc"); editor.frame();
-    const auto real = [&] (int i) { auto& q = p.parameter (i); return q.info.toReal (q.getValue()); };
+    const auto real = [&] (int i) { auto& q = p.parameter (i); return q.info().toReal (q.getValue()); };
     for (int f = 0; f < 2; ++f)
     {
         auto* panel = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (f, P::FltRes)) != nullptr; });
@@ -217,4 +223,156 @@ TEST_CASE ("Filter panel: types, curve, sources and the drawn path do what they 
     flips (P::filter (0, P::FltOn), 0.3f, 0.5f);
     flips (P::filter (1, P::FltOn), 0.55f, 0.5f);
     flips (P::FilterSeries, 0.27f + 0.5f * (0.25f + 84.0f / float (path->getWidth())), 0.5f);
+}
+
+TEST_CASE ("Effects page: added, set, moved, copied, removed, and each step undone", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("fx"); editor.frame();
+    auto* page = findPart<FxPage> (editor.content, [] (FxPage&) { return true; });
+    REQUIRE (page != nullptr);
+    const auto rack = [&] { std::vector<int> t; const auto q = p.patch(); for (int s : q.fx.racks[0]) t.push_back (q.fx.slots[size_t (s)].type); return t; };
+    const auto panel = [&] (int slot) { return findPart<EffectPanel> (*page, [&] (EffectPanel& x) { return x.slot == slot; }); };
+    const auto empty = p.patch();
+
+    // Every module: its panel opens, each of its knobs moves its own parameter, whatever the choices.
+    for (int t = 0; t < FxKind::Count; ++t)
+    {
+        const int slot = module::addEffect (p, 0, t);
+        REQUIRE (slot == 0);
+        editor.frame();
+        REQUIRE (panel (slot) != nullptr);
+        CHECK (panel (slot)->type == t);
+        const auto& list = fxTypes()[size_t (t)].params;
+        for (int k = 0; k < int (list.size()); ++k)
+        {
+            const int d = P::fx (slot, P::FxFirst + k);
+            CHECK (p.parameter (d).getValue() == Catch::Approx (list[size_t (k)].defaultNorm()));
+            if (list[size_t (k)].discrete()) for (int v = 0; v < p.parameter (d).getNumSteps(); ++v) { p.setParam (d, float (v) / float (p.parameter (d).getNumSteps() - 1)); editor.frame(); }
+            else if (auto* knob = findControl (*page, d))
+            {
+                const auto c = dynamic_cast<Floater&> (*knob).disc().getCentre();
+                const float before = p.parameter (d).getValue();
+                mouse (*knob, c, c.translated (0, before > 0.5f ? 30.0f : -30.0f));
+                CAPTURE (fxTypes()[size_t (t)].id, list[size_t (k)].id);
+                CHECK (std::fabs (p.parameter (d).getValue() - before) > 0.05f);
+            }
+            CHECK (p.parameter (d).getName (200).contains (juce::String (list[size_t (k)].name)));
+        }
+        e->createComponentSnapshot (e->getLocalBounds());
+        while (p.canUndo()) p.undo();
+        CHECK (p.patch() == empty);
+        editor.frame();
+        CHECK (panel (slot) == nullptr);
+    }
+
+    for (int t : { 0, 4, 6 }) module::addEffect (p, 0, t);
+    p.addRoute (Source::Lfo1, P::fx (1, P::FxFirst + int (FxP::DelayFeedback)), 0.3f);
+    p.setParam (P::fx (1, P::FxFirst + int (FxP::DelayFeedback)), 0.77f);
+    CHECK (rack() == std::vector<int> { 0, 4, 6 });
+    // Moved: its settings and its modulation go with it.
+    module::moveEffect (p, 1, 0, 0); CHECK (rack() == std::vector<int> { 4, 0, 6 });
+    module::moveEffect (p, 1, 0, 3); CHECK (rack() == std::vector<int> { 0, 6, 4 });
+    CHECK (p.parameter (P::fx (1, P::FxFirst + int (FxP::DelayFeedback))).getValue() == 0.77f);
+    const int twin = module::duplicateEffect (p, 1);
+    REQUIRE (twin == 3);
+    CHECK (rack() == std::vector<int> { 0, 6, 4, 4 });
+    CHECK (p.parameter (P::fx (3, P::FxFirst + int (FxP::DelayFeedback))).getValue() == 0.77f);
+    CHECK (p.patch().routes[1].dest == P::fx (3, P::FxFirst + int (FxP::DelayFeedback)));
+    module::removeEffect (p, 1);
+    CHECK (rack() == std::vector<int> { 0, 6, 4 }); CHECK (! p.patch().routes[0].used());
+    p.undo(); CHECK (rack() == std::vector<int> { 0, 6, 4, 4 }); CHECK (p.patch().routes[0].used()); CHECK (p.parameter (P::fx (1, P::FxFirst + int (FxP::DelayFeedback))).getValue() == 0.77f);
+    p.undo(); CHECK (rack() == std::vector<int> { 0, 6, 4 });
+
+    // By dragging in the list: the first one, below the second.
+    editor.frame();
+    auto* row = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle().startsWith ("Distortion, in"); });
+    REQUIRE (row != nullptr);
+    mouse (*row, { 60, 12 }, { 60, 60 });
+    CHECK (rack() == std::vector<int> { 6, 0, 4 });
+    editor.frame();
+    row = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle().startsWith ("Distortion, in"); });
+    row->keyPressed (juce::KeyPress (juce::KeyPress::upKey, juce::ModifierKeys::altModifier, 0));
+    CHECK (rack() == std::vector<int> { 0, 6, 4 });
+
+    // Everything comes back from the state, in a new instance.
+    p.edit ([] (Patch& q) { q.fx.slots[0].curves[1].points = { { 0, 0.5f, 0 }, { 1, 1, 0 } }; });
+    juce::MemoryBlock d; p.getStateInformation (d);
+    Processor q; q.setStateInformation (d.getData(), int (d.getSize()));
+    CHECK (q.patch().fx == p.patch().fx);
+    for (int i = 0; i < P::Count; ++i) if (p.parameter (i).used()) CHECK (q.parameter (i).getValue() == p.parameter (i).getValue());
+
+    // A word missing in the saved text, or something else in its place: read as well as possible, never a crash.
+    int broken = 0;
+    for (const char* key : { "\"curves\"", "\"effects\"", "\"racks\"", "\"slot\"", "\"type\"", "\"distortion\"", "[1", "[[" })
+    {
+        auto bad = d;
+        const std::string_view all (static_cast<const char*> (d.getData()), d.getSize());
+        for (size_t at = all.find (key); at != all.npos; at = all.find (key, at + 1), ++broken) static_cast<char*> (bad.getData())[at + 1] = key[0] == '[' ? '9' : 'X';
+        Processor r; r.setStateInformation (bad.getData(), int (bad.getSize()));
+        sound (r);
+    }
+    CHECK (broken >= 8);
+
+    // As many as there is room for, and no more.
+    while (module::addEffect (p, 0, FxKind::Eq) >= 0) {}
+    CHECK (rack().size() == size_t (kFxSlots));
+    editor.frame(); e->createComponentSnapshot (e->getLocalBounds());
+}
+
+TEST_CASE ("A drawn curve being edited closes with its effect", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("fx");
+    REQUIRE (module::addEffect (p, 0, FxKind::Drive) == 0);
+    editor.frame();
+    p.setParam (P::fx (0, P::FxFirst + int (FxP::DriveShape)), 1);
+    editor.frame();
+    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "CURVE 2"; });
+    REQUIRE (b != nullptr);
+    b->onClick(); editor.frame();
+    const auto open = [&] { return findPart<juce::CallOutBox> (editor.content, [] (juce::CallOutBox&) { return true; }) != nullptr; };
+    CHECK (open());
+    while (p.canUndo()) p.undo();
+    editor.frame(); editor.frame();
+    CHECK_FALSE (open());
+}
+
+TEST_CASE ("The displays of the effects follow the sound", "[quick]")
+{
+    // With the audio running: each view then reads the engine. Under ASan, this also checks what they write.
+    for (int t = 0; t < FxKind::Count; ++t)
+    {
+        CAPTURE (fxTypes()[size_t (t)].id);
+        Processor p;
+        const int slot = module::addEffect (p, 0, t);
+        p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& editor = dynamic_cast<Editor&> (*e);
+        editor.content.showPage ("fx");
+        juce::AudioBuffer<float> b (2, 512);
+        const auto run = [&] (int blocks, bool note)
+        {
+            for (int i = 0; i < blocks; ++i)
+            {
+                juce::MidiBuffer m;
+                if (note && i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, juce::uint8 (120)), 0);
+                p.processBlock (b, m);
+                editor.frame();
+            }
+        };
+        run (12, false);
+        auto* panel = findPart<EffectPanel> (editor.content, [&] (EffectPanel& x) { return x.slot == slot; });
+        REQUIRE (panel != nullptr);
+        const auto quiet = panel->createComponentSnapshot (panel->getLocalBounds());
+        run (40, true);
+        const auto loud = panel->createComponentSnapshot (panel->getLocalBounds());
+        int changed = 0;
+        for (int y = 0; y < quiet.getHeight(); ++y) for (int x = 0; x < quiet.getWidth(); ++x) changed += quiet.getPixelAt (x, y) != loud.getPixelAt (x, y);
+        if (t == FxKind::Eq || t == FxKind::Compressor) CHECK (changed > 200); // its spectrum, its reduction
+    }
 }

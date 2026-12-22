@@ -8,7 +8,16 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
 {
     Engine e;
     Patch p;
-    const auto put = [&] (int i, float real) { e.setParam (i, registry()[size_t (i)].toNorm (real)); };
+    const auto put = [&] (int i, float real) { e.setParam (i, e.info (i).toNorm (real)); };
+    if (const int slot = fxSlotOf (d); slot >= 0) // in a module that uses it: the delay has as many as a module can have
+    {
+        p.fx.slots[size_t (slot)].type = FxKind::Delay; p.fx.racks[0] = { slot };
+        e.setPatch (p);
+        for (int k = 0; k < P::FxSlotParams; ++k) e.setParam (P::fx (slot, k), e.info (P::fx (slot, k)).defaultNorm());
+        const auto own = [&] (int k) { return P::fx (slot, P::FxFirst + k); };
+        const bool free = d == own (FxP::DelayLeft) || d == own (FxP::DelayRight) || d == own (FxP::DelayHq);
+        put (own (FxP::DelaySync), free ? 0.0f : 1.0f); put (own (FxP::DelayLeft), 0.0503f); put (own (FxP::DelayRight), 0.0707f); put (own (FxP::DelayDivLeft), 11); put (own (FxP::DelayDivRight), 10); put (own (FxP::DelayFreq), 5000);
+    }
     for (int o = 0; o < P::numOscs; ++o) { put (P::osc (o, P::OscOn), 1); put (P::osc (o, P::OscPosition), 0.3f); put (P::osc (o, P::OscPhaseRandom), 0.3f); put (P::osc (o, P::OscLevel), 0.6f); }
     if (d >= P::oscBase && d < P::subBase)
     {
@@ -23,7 +32,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
             put (P::osc (o, P::warp (slot, P::WarpAmount)), 0.4f);
         }
     }
-    if (d >= P::varyBase || d == P::VarySteps) { put (P::VarySteps, 8); put (P::vary (1, P::VaryTune), 60); }
+    if ((d >= P::varyBase && d < P::fxBase) || d == P::VarySteps) { put (P::VarySteps, 8); put (P::vary (1, P::VaryTune), 60); }
     if (d >= P::subBase && d < P::noiseBase) put (P::sub (P::SubOn), 1);
     if (d >= P::noiseBase && d < P::filterBase) { put (P::noise (P::NoiseOn), 1); put (P::noise (P::NoiseStartRandom), d == P::noise (P::NoiseStartRandom) ? 0.3f : 0.0f); if (d == P::noise (P::NoiseLoop)) put (P::noise (P::NoiseCoarse), 40); }
     put (P::PortaTime, 0.1f); put (P::BendUp, 5);
@@ -60,7 +69,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
 
     std::vector<Note> notes { { 0, 0.5, 48 }, { 0.3, 0.6, 55 } };
     double seconds = 0.8;
-    if (d >= P::varyBase || d == P::VarySteps) // one note for each step of the variation
+    if ((d >= P::varyBase && d < P::fxBase) || d == P::VarySteps) // one note for each step of the variation
     {
         notes.clear(); seconds = 1.8;
         for (int s = 0; s < P::maxVarySteps; ++s) notes.push_back ({ s * 0.2, s * 0.2 + 0.15, 48 + s });
@@ -92,6 +101,7 @@ TEST_CASE ("Every destination changes the sound, not only the display", "[quick]
     {
         const auto& info = registry()[size_t (d)];
         if (! info.modulatable || d == P::matrix (63)) continue;
+        if (P::isFx (d) && ! fxMeaning (d, FxKind::Delay)->modulatable) continue;
         for (int variant = 0; variant < 2; ++variant) // LFOs: shared by the voices, then one for each
         {
             if (variant == 1 && ! P::isLfo (d)) continue;

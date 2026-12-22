@@ -55,7 +55,8 @@ public:
     void tick();
     bool visible (const juce::Component&) const; // on the page being shown, window or not
     void showMenu (juce::PopupMenu&, juce::Component& at);
-    void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot);
+    void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot, const juce::Component* owner = nullptr);
+    void closePopupOf (const juce::Component* owner) { if (popupOwner == owner) closePopup(); } // it goes away with what it speaks to
     void closePopup();
     // Opens a field over a control to type its value.
     void typeValue (int param, juce::Component& over, juce::Rectangle<int> place);
@@ -77,6 +78,7 @@ private:
     int seen = -1;
     std::unique_ptr<juce::Component> ghost, popupContent;
     std::unique_ptr<juce::CallOutBox> popup;
+    const juce::Component* popupOwner = nullptr;
     std::unique_ptr<juce::TextEditor> field;
     std::shared_ptr<int> alive = std::make_shared<int>();
 };

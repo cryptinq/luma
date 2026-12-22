@@ -60,6 +60,9 @@ const std::vector<Spec>& specs()
     return list;
 }
 
+const int numTypes = int (specs().size());
+const Spec* const spec = specs().data(); // the audio thread asks for it several times a step
+
 inline float tanhFast (float x) noexcept { x = clamp (x, -3.0f, 3.0f); const float q = x * x; return x * (27 + q) / (27 + 9 * q); }
 inline V sat (V x) noexcept { return { tanhFast (x.l), tanhFast (x.r) }; }
 // tanhFast (x) / x
@@ -165,7 +168,7 @@ void Filter::start() noexcept
     // Something for a filter on the edge of oscillation to start from.
     s[0] = 1e-4f;
     sinceCheck = 16;
-    head = filled = 0; fresh = true; gate = 1; gateStep = 0; type = -1;
+    head = filled = 0; fresh = true; plain = false; gate = 1; gateStep = 0; type = -1;
     phase[0] = phase[1] = 0;
     random.seed (3);
 }
@@ -192,10 +195,14 @@ V Filter::read (int which, V delay) const noexcept
 }
 
 // --- Coefficients at the end of the step
-void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
+// cutoffOnly: `o` already holds these settings at another cutoff. The usual types then compute no more
+// than what follows it: with fast modulation, that is every sample.
+void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const noexcept
 {
-    const auto& sp = specs()[size_t (p.type)];
-    for (auto& c : o.c) c = 0;
+    const auto& sp = spec[p.type];
+    const bool usual = sp.kernel <= Dirty || (sp.kernel == Svf && sp.mode == Plain && (sp.b == 2 || sp.b == 4));
+    cutoffOnly &= usual;
+    if (! cutoffOnly) for (auto& c : o.c) c = 0;
     V* c = o.c;
     const float nyquist = float (fs) * 0.49f, res = clamp (p.resonance, 0.0f, 1.0f), var = clamp (p.var, 0.0f, 1.0f);
     const bool same = p.spread == 0;       // left and right: one tangent is enough
@@ -221,6 +228,16 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
     const auto narrow = [] (int which) { return which == Pk || which == Nt; };
     const auto damping = [] (float r, float open) { return open * (1 - r) - 0.02f * r; }; // below 0: oscillates
 
+    // Divisions done once for the step.
+    const auto solve = [&] (int g, int k, int a1, int a3) { c[a1] = V (1) / (V (1) + c[g] * (c[g] + c[k])); c[a3] = c[g] * c[g] * c[a1]; c[g] = c[g] * c[a1]; };
+    const auto often = [] (V g, float k) { return V (std::min (1.0f, g.l * k), std::min (1.0f, g.r * k)); };
+    const auto sections = [&]
+    {
+        c[17] = often (c[0], sp.kernel == Wasp ? 6.0f : 14.0f); solve (0, 1, 14, 19);
+        if (sp.kernel == Svf) { c[18] = often (c[5], 14); solve (5, 6, 15, 20); }
+    };
+    if (cutoffOnly && sp.kernel == Svf) { c[0] = c[5] = g (f); sections(); return; }
+
     switch (sp.kernel)
     {
         case Ladder: case Transistor: case Acid: case Diode: case Dirty:
@@ -229,6 +246,11 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
             const float corner = std::min (120.0f, acidCorner * p.cutoff), h = sp.kernel == Acid ? corner / std::max (p.cutoff, 5.0f) / acidCorner : 0;
             c[0] = g (f) * (1 / (sp.kernel == Acid ? lerp (shape.ratio, acidShapeHp.ratio, h) : shape.ratio));
             c[1] = (sp.kernel == Acid ? lerp (shape.critical, acidShapeHp.critical, h) : shape.critical) * res * 1.06f;
+            c[8] = 1 + c[1].l * 0.35f; // part of the level that the feedback takes away
+            if (sp.kernel == Acid) c[9] = pole (corner); // no feedback in the bass
+            for (int k = 0; k < 4; ++k) { const V x = c[0] * shape.poles[k]; c[10 + k] = x / (V (1) + x); }
+            c[15] = V (1) / (V (1) + c[1] * (V (1) - c[9]) * c[10] * c[11] * c[12] * c[13]);
+            if (cutoffOnly) break;
             c[2] = 0.4f + 3.2f * var * var;
             V* w = c + 3; // weights of the input and of the four stages
             if (sp.mode == Mix || sp.mode == MixBp)
@@ -240,11 +262,7 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
                 c[2] = 0.7f;
             }
             else w[sp.a] = 1;
-            c[8] = 1 + c[1].l * 0.35f; // part of the level that the feedback takes away
-            if (sp.kernel == Acid) c[9] = pole (corner); // no feedback in the bass
-            for (int k = 0; k < 4; ++k) { const V x = c[0] * shape.poles[k]; c[10 + k] = x / (V (1) + x); }
             c[14] = V (1) / c[2];
-            c[15] = V (1) / (V (1) + c[1] * (V (1) - c[9]) * c[10] * c[11] * c[12] * c[13]);
             break;
         }
         case Svf: case Wasp:
@@ -374,27 +392,19 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
             part (c + 4, sp.a ? Bp : Lp, c[1].l, 0);
             break;
     }
-    // Divisions done once for the step.
-    const auto solve = [&] (int g, int k, int a1, int a3) { c[a1] = V (1) / (V (1) + c[g] * (c[g] + c[k])); c[a3] = c[g] * c[g] * c[a1]; c[g] = c[g] * c[a1]; };
-    const auto often = [] (V g, float k) { return V (std::min (1.0f, g.l * k), std::min (1.0f, g.r * k)); };
-    if (sp.kernel == Svf || sp.kernel == Wasp || sp.kernel == Scream) { c[17] = often (c[0], sp.kernel == Wasp ? 6.0f : 14.0f); solve (0, 1, 14, 19); }
-    if (sp.kernel == Svf)
-    {
-        c[18] = often (c[5], 14);
-        solve (5, 6, 15, 20);
-        c[16] = c[10].l > 0 ? V (1) / c[10] : V (1);
-    }
+    if (sp.kernel == Svf || sp.kernel == Wasp || sp.kernel == Scream) sections();
+    if (sp.kernel == Svf) c[16] = c[10].l > 0 ? V (1) / c[10] : V (1);
     if (sp.kernel == Formant) for (int i = 0; i < 3; ++i) solve (i, 3 + i, 14 + i, 17 + i);
 }
 
 void Filter::step (const FilterSettings& p, int n) noexcept
 {
-    const int t = clamp (p.type, 0, int (specs().size()) - 1);
+    const int t = clamp (p.type, 0, numTypes - 1);
     if (t != type && (type < 0 || gate <= 0))
     {
         gate = type < 0 ? 1.0f : 0.0f;
         type = t;
-        const auto k = specs()[size_t (t)].kernel;
+        const auto k = spec[t].kernel;
         for (auto& x : s) x = 0;
         s[0] = 1e-4f;
         split (k == Cluster || k == Room ? 4 : k == DualComb ? 2 : k == Smear ? 8 : 1);
@@ -410,13 +420,22 @@ void Filter::step (const FilterSettings& p, int n) noexcept
     const float w = 1.0f / float (std::max (1, n));
     if (ramping || ! same)
     {
-        Coefs to;
-        design (q, to);
+        designed.cutoff = q.cutoff; // compared without it
+        const bool cutoffOnly = settled && ! fresh && ! ramping && q == designed;
         ramping = ! fresh && ! same && n > 4;
-        if (ramping) for (int i = 0; i < numCoefs; ++i) delta.c[i] = (to.c[i] - now.c[i]) * w;
-        else now = to;
+        if (ramping)
+        {
+            Coefs to;
+            if (cutoffOnly) to = now;
+            design (q, to, cutoffOnly);
+            for (int i = 0; i < numCoefs; ++i) delta.c[i] = (to.c[i] - now.c[i]) * w;
+        }
+        else design (q, now, cutoffOnly);
     }
     designed = q; settled = true;
+    const bool nothing = p.drive <= 0 && ! p.clean && p.mix >= 1 && p.level == 1 && t == type;
+    if (! (plain && nothing))
+    {
     const float d = clamp (p.drive, 0.0f, 1.0f);
     if (d != driveOf) { driveOf = d; preOf = dbToGain (36 * d); louderOf = dbToGain (24 * d); }
     const V toPre = preOf, toLouder = p.clean || fresh ? louderOf : std::min (louder.l, louderOf), /* no burst while it is being left */ toWet = clamp (p.mix, 0.0f, 1.0f), toGain = p.level;
@@ -425,6 +444,10 @@ void Filter::step (const FilterSettings& p, int n) noexcept
     dpre = (toPre - pre) * w; dwet = (toWet - wet) * w; dgain = (toGain - gain) * w; ddrive = (toDrive - drive) * w;
     dlouder = (toLouder - louder) * w;
     cleanStep = float (p.clean ? 1 : -1) / float (fs * 0.005);
+    const auto one = [] (float x) { return std::fabs (x - 1) < 1e-6f; };
+    plain = nothing && one (pre.l) && one (wet.l) && one (gain.l) && drive < 1e-6f && cleanly <= 0 && gate >= 1;
+    if (plain) { pre = wet = gain = 1; drive = 0; }
+    }
     // Never carries on with a broken state.
     // Steps of a sample or two: now and then is enough.
     if ((sinceCheck += n) >= 16)
@@ -444,6 +467,18 @@ template <bool Ramp, class Tick>
 void Filter::run (float* l, float* r, int n, Tick&& tick) noexcept
 {
     std::conditional_t<Ramp, Coefs, const Coefs&> c = now;
+    if (plain)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            if constexpr (Ramp) for (int k = 0; k < numCoefs; ++k) c.c[k] += delta.c[k];
+            V y;
+            if constexpr (std::is_invocable_v<Tick, Filter&, const V*, V>) y = tick (*this, c.c, V (l[i], r[i])); else y = tick (c.c, V (l[i], r[i]));
+            l[i] = y.l; r[i] = y.r;
+        }
+        if constexpr (Ramp) now = c;
+        return;
+    }
     V p = pre, w = wet, a = gain, more = louder;
     float d = drive;
     const bool fading = gate < 1 || gateStep < 0;
@@ -475,7 +510,7 @@ void Filter::run (float* l, float* r, int n, Tick&& tick) noexcept
 void Filter::render (float* l, float* r, int n) noexcept
 {
     if (type < 0) return;
-    const auto& sp = specs()[size_t (type)];
+    const auto& sp = spec[type];
     // Two-pole section without delay in its loop. The band-pass state saturates.
     // a1, a2, a3: 1, g and g squared, over 1 + g (g + k). Going from one stable set to another in a
     // straight line stays stable, however far they are. often: share of the saturation for each sample.
@@ -492,9 +527,10 @@ void Filter::render (float* l, float* r, int n) noexcept
     // The kind is known when it is compiled: nothing is asked again for each sample.
     const auto ladder = [&] (auto fixed)
     {
-        constexpr int kind = decltype (fixed)::value;
+        using Fixed = decltype (fixed);
         loop (l, r, n, [] (Filter& self, const V* c, V x)
         {
+            constexpr int kind = Fixed::value; // in here: MSVC does not see it from outside
             auto& s = self.s;
             V G[4], S = 0;
             for (int i = 0; i < 4; ++i)

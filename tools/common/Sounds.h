@@ -1,6 +1,15 @@
 #pragma once
+#include "plugin/Modules.h"
 #include "plugin/Processor.h"
 #include "core/Filter.h"
+
+// "distortion,delay": these effects in the main rack, with their usual settings.
+inline bool addEffects (houle::Processor& p, const juce::String& names)
+{
+    for (auto& n : juce::StringArray::fromTokens (names, ",", ""))
+        if (const int t = houle::findFxType (n.trim().toStdString()); t < 0 || houle::module::addEffect (p, 0, t) < 0) return false;
+    return true;
+}
 
 // Sounds made for the tests, by name. Every render that uses them is reproducible.
 inline bool makeSound (houle::Processor& p, const juce::String& name)
@@ -34,6 +43,13 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         p.addRoute (Source::Lfo1, P::filter (1, P::FltCutoff), 0.2f);
         return true;
     }
+    if (name == "effects") // six of them, one moved by an LFO
+    {
+        put (P::osc (0, P::OscPosition), 2.0f / 7); put (P::osc (0, P::OscPhaseRandom), 0); put (P::env (0, P::EnvDecay), 0.3f); put (P::env (0, P::EnvSustain), 0.3f);
+        if (! addEffects (p, "distortion,chorus,delay,eq,compressor,reverb")) return false;
+        p.addRoute (Source::Lfo1, P::fx (0, P::FxFirst + int (FxP::DriveAmount)), 0.4f);
+        return true;
+    }
     if (name == "everything") // something in every part of the state
     {
         put (P::osc (0, P::OscUnison), 5); put (P::osc (0, P::OscSmooth), 1); put (P::osc (1, P::OscOn), 1); put (P::osc (1, P::OscSemi), 7);
@@ -43,8 +59,12 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         p.addRoute (Source::Velocity, P::osc (0, P::OscPan), -0.5f);
         p.addRoute (Source::Macro1 + 3, P::osc (1, P::OscLevel), 0.4f);
         p.addRoute (Source::Random1, P::osc (0, P::OscFine), 0.05f);
+        addEffects (p, "distortion,flanger,delay,reverb");
+        module::moveEffect (p, 2, 0, 0); p.setParam (P::fx (1, P::FxOn), 0);
+        p.addRoute (Source::Lfo1 + 2, P::fx (2, P::FxFirst + int (FxP::DelayFeedback)), 0.3f);
         p.edit ([] (Patch& s)
         {
+            s.fx.slots[0].curves[1].points = { { 0, 0.2f, 0 }, { 0.4f, 0.8f, 0.1f }, { 1, 1, 0 } };
             s.name = "Everything";
             s.routes[2].aux = Source::NoteNumber; s.routes[2].curve.points = { { 0, 0, 0.5f }, { 1, 1, 0 } };
             s.lfos[2].points = { { 0, 0.2f, 0.4f }, { 0.3f, 1, -0.4f }, { 1, 0, 0 } };

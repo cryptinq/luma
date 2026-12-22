@@ -14,13 +14,20 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
 {
     juce::PopupMenu menu;
     auto* p = &ui.p;
-    menu.addSectionHeader (module::name (m));
+    const int slot = m - module::Fx1;
+    menu.addSectionHeader (slot < 0 ? juce::String (module::name (m)) : juce::String (fxTypes()[size_t (std::max (0, ui.patch().fx.slots[size_t (slot)].type))].name));
     menu.addItem ("Initialise", [p, m] { module::initialise (*p, m); });
     menu.addSeparator();
     menu.addItem ("Copy", [p, m] { clipboard() = module::copy (*p, m); });
     const bool fits = module::alike (clipboard().from, m);
     menu.addItem ("Paste", fits, false, [p, m] { module::paste (*p, m, clipboard(), false); });
     menu.addItem ("Paste with modulations", fits, false, [p, m] { module::paste (*p, m, clipboard(), true); });
+    if (slot >= 0)
+    {
+        menu.addSeparator();
+        menu.addItem ("Duplicate", [p, slot] { module::duplicateEffect (*p, slot); });
+        menu.addItem ("Remove", [p, slot] { module::removeEffect (*p, slot); });
+    }
     if (m <= module::OscC)
     {
         menu.addSeparator();
@@ -81,7 +88,7 @@ WarpSlot::WarpSlot (Ui& u, int o, int s)
 void WarpSlot::tick()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::warp (slot, P::WarpKind)));
-    const int m = int (q.info.toReal (q.getValue()) + 0.5f);
+    const int m = int (q.info().toReal (q.getValue()) + 0.5f);
     if (m == mode) return;
     mode = m;
     const auto& i = warpInfo (m);
@@ -95,7 +102,7 @@ void WarpSlot::choose (int m)
 {
     ui.p.beginEdit();
     const auto& q = ui.p.parameter (P::osc (osc, P::warp (slot, P::WarpKind)));
-    ui.p.setParam (P::osc (osc, P::warp (slot, P::WarpKind)), q.info.toNorm (float (m)));
+    ui.p.setParam (P::osc (osc, P::warp (slot, P::WarpKind)), q.info().toNorm (float (m)));
     // Where the mode does nothing yet, unless the amount already means the same thing.
     if (mode < 0 || juce::String (warpInfo (m).group) != warpInfo (mode).group || warpInfo (m).amount != warpInfo (mode).amount)
         ui.p.setParam (P::osc (osc, P::warp (slot, P::WarpAmount)), warpInfo (m).amount);

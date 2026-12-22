@@ -16,9 +16,10 @@ Gesture::~Gesture()
     p.endEdit();
 }
 
-void Ui::showPopup (std::unique_ptr<juce::Component> c, juce::Rectangle<int> around)
+void Ui::showPopup (std::unique_ptr<juce::Component> c, juce::Rectangle<int> around, const juce::Component* owner)
 {
     closePopup();
+    popupOwner = owner;
     popupContent = std::move (c);
     popup = std::make_unique<juce::CallOutBox> (*popupContent, around, &root);
     popup->setVisible (true);
@@ -73,7 +74,7 @@ bool Ui::isModulated (int param)
 float Ui::now (int param)
 {
     auto& q = p.parameter (param);
-    return isModulated (param) && p.engine.activeVoices() > 0 ? q.info.toNorm (p.engine.shownValue (param)) : q.getValue();
+    return isModulated (param) && p.engine.activeVoices() > 0 ? q.info().toNorm (p.engine.shownValue (param)) : q.getValue();
 }
 
 bool Ui::visible (const juce::Component& c) const
@@ -86,7 +87,7 @@ void Ui::tick() { for (size_t i = 0; i < live.size(); ++i) live[i]->tick(); }
 void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
 {
     m.setLookAndFeel (&at.getLookAndFeel());
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withParentComponent (&root));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (at).withDeletionCheck (at).withParentComponent (&root));
 }
 
 // --- Dragging a modulator
@@ -120,7 +121,7 @@ void Ui::dragMove (juce::Point<int> at)
     int now = -1;
     for (auto* c = root.getComponentAt (at); c != nullptr; c = c->getParentComponent())
         if (auto* t = dynamic_cast<DropTarget*> (c)) { now = t->dropParam(); break; }
-    if (now >= 0 && ! p.parameter (now).info.modulatable) now = -1;
+    if (now >= 0 && ! p.parameter (now).info().modulatable) now = -1;
     if (now != hovered) { hovered = now; root.repaint(); }
 }
 void Ui::dragEnd (juce::Point<int> at)
@@ -172,7 +173,7 @@ void parameterMenu (Ui& ui, int param, juce::Component& at)
             ui.p.endEdit();
         });
     }
-    if (q.info.modulatable)
+    if (q.info().modulatable)
     {
         juce::PopupMenu add;
         for (int s = 1; s < Source::Count; ++s) if (sourceInfo (s).available) add.addItem (sourceInfo (s).name, [&ui, s, param] { ui.p.addRoute (s, param); });

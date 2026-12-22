@@ -22,7 +22,7 @@ void WaveView::tick()
     for (int s = 0; s < 2; ++s)
     {
         const auto& kind = ui.p.parameter (P::osc (osc, P::warp (s, P::WarpKind)));
-        w.mode[s] = int (kind.info.toReal (kind.getValue()) + 0.5f);
+        w.mode[s] = int (kind.info().toReal (kind.getValue()) + 0.5f);
         w.amount[s] = ui.now (P::osc (osc, P::warp (s, P::WarpAmount))); w.var[s] = ui.now (P::osc (osc, P::warp (s, P::WarpVar)));
         same &= w.mode[s] == warp.mode[s] && (w.mode[s] == 0 || (std::fabs (w.amount[s] - warp.amount[s]) < 0.002f && std::fabs (w.var[s] - warp.var[s]) < 0.002f));
         if (const auto& c = ui.patch().remaps[size_t (osc * 2 + s)]; WarpMode::isRemap (w.mode[s]) && (! remaps[size_t (s)] || ! (c == curves[size_t (s)])))
@@ -167,13 +167,13 @@ void OscPanel::setExpanded (bool b)
 void OscPanel::showTuning()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning));
-    tuningMode = int (q.info.toReal (q.getValue()) + 0.5f);
+    tuningMode = int (q.info().toReal (q.getValue()) + 0.5f);
     const int which[] = { 0, 0, 1, 2, 2 }, knob[] = { 0, 1, 15, 16, 17 };
     for (int i = 0; i < 5; ++i) knobs[knob[i]]->setVisible (expanded && tuningMode == which[i]);
 }
 void OscPanel::tick()
 {
-    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info.toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
+    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
@@ -242,7 +242,12 @@ static void sendThrough (Ui& ui, int o, bool first, bool second)
     ui.p.endEdit();
 }
 
-FilterView::FilterView (Ui& u, int f) : Live (u), filter (f)
+FilterParams paramsOf (int f)
+{
+    const auto at = [f] (int p) { return P::filter (f, p); };
+    return { at (P::FltOn), at (P::FltType), at (P::FltCutoff), at (P::FltRes), at (P::FltDrive), at (P::FltClean), at (P::FltVar), at (P::FltMix), at (P::FltLevel), at (P::FltSpread) };
+}
+FilterView::FilterView (Ui& u, FilterParams a, int f) : Live (u), at (a), filter (f)
 {
     setTitle ("Filter response");
     setTooltip ("Drag: cutoff from left to right, resonance upwards");
@@ -251,12 +256,12 @@ FilterView::FilterView (Ui& u, int f) : Live (u), filter (f)
 void FilterView::tick()
 {
     if (! ui.visible (*this)) return;
-    const auto now = [&] (int p) { const int i = P::filter (filter, p); return ui.p.parameter (i).info.toReal (ui.now (i)); };
+    const auto now = [&] (int i) { return ui.p.parameter (i).info().toReal (ui.now (i)); };
     FilterSettings s;
-    s.type = int (now (P::FltType)); s.cutoff = now (P::FltCutoff); s.resonance = now (P::FltRes); s.var = now (P::FltVar); s.mix = now (P::FltMix); s.level = now (P::FltLevel);
-    s.spread = now (P::FltSpread) * 0.5f; s.drive = now (P::FltDrive); s.clean = now (P::FltClean) > 0.5f;
-    if (const float c = ui.p.engine.shownCutoff (filter); c > 0) s.cutoff = c; // key tracking and variation included
-    const bool o = now (P::FltOn) > 0.5f;
+    s.type = int (now (at.type)); s.cutoff = now (at.cutoff); s.resonance = now (at.resonance); s.var = now (at.var); s.mix = now (at.mix); s.level = now (at.level);
+    s.spread = now (at.spread) * 0.5f; s.drive = now (at.drive); s.clean = now (at.clean) > 0.5f;
+    if (filter >= 0) if (const float c = ui.p.engine.shownCutoff (filter); c > 0) s.cutoff = c; // key tracking and variation included
+    const bool o = now (at.on) > 0.5f;
     const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
     if (o == on && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
         && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
@@ -302,7 +307,7 @@ void FilterView::paint (juce::Graphics& g)
 void FilterView::mouseDown (const juce::MouseEvent& e)
 {
     gesture.reset();
-    const int cut = P::filter (filter, P::FltCutoff), res = P::filter (filter, P::FltRes);
+    const int cut = at.cutoff, res = at.resonance;
     if (e.mods.isPopupMenu()) { parameterMenu (ui, cut, *this); return; }
     if (e.mods.isCommandDown())
     {
@@ -318,13 +323,13 @@ void FilterView::mouseDrag (const juce::MouseEvent& e)
 {
     if (! gesture) return;
     const float fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
-    ui.p.parameter (P::filter (filter, P::FltCutoff)).change (juce::jlimit (0.0f, 1.0f, startX + float (e.getDistanceFromDragStartX()) / float (getWidth()) * fine));
-    ui.p.parameter (P::filter (filter, P::FltRes)).change (juce::jlimit (0.0f, 1.0f, startY - float (e.getDistanceFromDragStartY()) / float (getHeight()) * fine));
+    ui.p.parameter (at.cutoff).change (juce::jlimit (0.0f, 1.0f, startX + float (e.getDistanceFromDragStartX()) / float (getWidth()) * fine));
+    ui.p.parameter (at.resonance).change (juce::jlimit (0.0f, 1.0f, startY - float (e.getDistanceFromDragStartY()) / float (getHeight()) * fine));
 }
 
 FilterPanel::FilterPanel (Ui& u, int f)
     : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"), menu (u, module::Filter1 + f),
-      name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, f)
+      name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, paramsOf (f), f)
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &menu, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, P::filter (f, p), c, h))); };
@@ -348,24 +353,25 @@ void FilterPanel::chooseType (int t)
     ui.p.setParam (P::filter (filter, P::FltVar), filterTypes()[size_t (t)].varDefault);
     ui.p.endEdit();
 }
-void FilterPanel::showTypes()
+void filterTypeMenu (Ui& ui, juce::Component& at, int now, std::function<void (int)> chosen)
 {
     juce::PopupMenu m, sub;
     juce::String family;
     const auto& all = filterTypes();
-    const auto flush = [&] { if (sub.getNumItems() > 0) m.addSubMenu (family, sub, true, nullptr, type >= 0 && family == all[size_t (type)].family); sub = {}; };
+    const auto flush = [&] { if (sub.getNumItems() > 0) m.addSubMenu (family, sub, true, nullptr, now >= 0 && family == all[size_t (now)].family); sub = {}; };
     for (int i = 0; i < int (all.size()); ++i)
     {
         if (family != all[size_t (i)].family) { flush(); family = all[size_t (i)].family; }
-        sub.addItem (all[size_t (i)].name, true, i == type, [this, i] { chooseType (i); });
+        sub.addItem (all[size_t (i)].name, true, i == now, [chosen, i] { chosen (i); });
     }
     flush();
-    ui.showMenu (m, name);
+    ui.showMenu (m, at);
 }
+void FilterPanel::showTypes() { filterTypeMenu (ui, name, type, [this] (int t) { chooseType (t); }); }
 void FilterPanel::tick()
 {
     const auto& q = ui.p.parameter (P::filter (filter, P::FltType));
-    if (const int t = int (q.info.toReal (q.getValue())); t != type)
+    if (const int t = int (q.info().toReal (q.getValue())); t != type)
     {
         type = t;
         const auto& x = filterTypes()[size_t (t)];
@@ -811,11 +817,11 @@ static void destinationMenu (Ui& ui, juce::Component& at, int now, std::function
     std::vector<std::pair<juce::String, juce::PopupMenu>> groups;
     for (int i = 0; i < P::Count; ++i)
     {
-        const auto& info = registry()[size_t (i)];
-        if (! info.modulatable) continue;
-        const juce::String name (info.name);
+        const auto& q = ui.p.parameter (i);
+        if (! q.info().modulatable || ! q.used()) continue;
+        const juce::String name (q.getName (200));
         const auto words = juce::StringArray::fromTokens (name, " ", "");
-        const juce::String group = P::isMatrix (i) ? "Matrix" : P::isMacro (i) ? "Macros" : i < P::GlobalCount ? "Global" : words[0] + (words[1].length() < 3 ? " " + words[1] : juce::String());
+        const juce::String group = P::isMatrix (i) ? "Matrix" : P::isMacro (i) ? "Macros" : i < P::GlobalCount ? "Global" : P::isFx (i) ? words[0] + " " + words[1] + " " + words[2] : words[0] + (words[1].length() < 3 ? " " + words[1] : juce::String());
         auto g = std::find_if (groups.begin(), groups.end(), [&] (auto& x) { return x.first == group; });
         if (g == groups.end()) g = groups.insert (groups.end(), { group, {} });
         g->second.addItem (name.startsWith (group) && name != group ? name.substring (group.length()).trim() : name, true, i == now, [chosen, i] { chosen (i); });
@@ -858,7 +864,7 @@ struct MatrixPage::Row final : juce::Component, Live
         const auto& r = route();
         on.setButtonText (juce::String (line + 1)); on.selected = r.used() && r.on; on.colour = sourceColour (r.source);
         source.setButtonText (r.source ? sourceInfo (r.source).name : "-");
-        dest.setButtonText (r.dest >= 0 ? juce::String (registry()[size_t (r.dest)].name) : juce::String ("-"));
+        dest.setButtonText (r.dest >= 0 ? ui.p.parameter (r.dest).getName (200) : juce::String ("-"));
         aux.setButtonText (r.aux ? sourceInfo (r.aux).name : "-");
         polarity.setButtonText (r.bipolar ? "BI" : "UNI");
         invert.selected = r.invert;
@@ -1027,7 +1033,7 @@ GlobalPage::~GlobalPage() = default;
 void GlobalPage::tick()
 {
     const auto& q = ui.p.parameter (P::VarySteps);
-    const int n = juce::roundToInt (q.info.toReal (q.getValue()));
+    const int n = juce::roundToInt (q.info().toReal (q.getValue()));
     if (n == shownSteps) return;
     shownSteps = n;
     for (int s = 0; s < steps.size(); ++s)

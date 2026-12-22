@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/Panels.h"
+#include "ui/Effects.h"
 
 namespace houle
 {
@@ -13,7 +13,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
-    bool showPage (const juce::String& name); // "osc", "matrix", "global"
+    bool showPage (const juce::String& name); // "osc", "fx", "matrix", "global"
     void showModulator (int source) { mods->choose (source); }
     Ui ui;
 private:

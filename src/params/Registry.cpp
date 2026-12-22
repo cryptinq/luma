@@ -18,7 +18,7 @@ float ParamInfo::toReal (float n) const noexcept
     switch (curve)
     {
         case Curve::Linear:      return min + (max - min) * n;
-        case Curve::Exponential: return min * std::exp (n * std::log (max / min));
+        case Curve::Exponential: return min * std::exp (n * octaves);
         case Curve::Power:       return min + (max - min) * std::pow (n, skew);
         case Curve::Integer:
         case Curve::Choice:
@@ -150,7 +150,7 @@ struct Builder
     {
         ParamInfo p;
         p.id = std::move (id); p.name = std::move (name);
-        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew;
+        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? std::log (mx / mn) : 0;
         list.push_back (std::move (p));
         return list.back();
     }
@@ -340,8 +340,17 @@ std::vector<ParamInfo> build()
         b.add (i + "cutoff", n + "Cutoff", -48, 48, 0, Unit::Semitones);
         b.add (i + "time", n + "Envelope Time", -1, 1, 0, Unit::Percent); // two octaves of time each way
     }
-    assert (int (b.list.size()) == P::Count);
+    assert (int (b.list.size()) == P::fxBase);
     voice (from);
+
+    for (int s = 0; s < P::numFxSlots; ++s)
+    {
+        const std::string i = "fx" + std::to_string (s + 1) + "_", n = "FX " + std::to_string (s + 1) + " ";
+        b.toggle (i + "on", n + "On", true);
+        b.level (i + "mix", n + "Mix", 1);
+        for (int k = 1; k <= P::FxSlotParams - P::FxFirst; ++k) b.add (i + "p" + std::to_string (k), n + "Parameter " + std::to_string (k), 0, 1, 0);
+    }
+    assert (int (b.list.size()) == P::Count);
     return std::move (b.list);
 }
 }

@@ -329,7 +329,7 @@ void ShapeEditor::showMenu (juce::Component& at)
 
 // --- Envelope
 EnvEditor::EnvEditor (Ui& u, int e) : Live (u), env (e) { setTitle ("Envelope"); }
-float EnvEditor::real (int p) const { auto& q = ui.p.parameter (P::env (env, p)); return q.info.toReal (q.getValue()); }
+float EnvEditor::real (int p) const { auto& q = ui.p.parameter (P::env (env, p)); return q.info().toReal (q.getValue()); }
 
 EnvEditor::Layout EnvEditor::layout() const
 {
@@ -463,7 +463,7 @@ void EnvEditor::mouseDrag (const juce::MouseEvent& e)
 {
     if (! gesture) return;
     const int which = handles()[size_t (grabbed)].first;
-    const auto put = [&] (int p, float v) { auto& q = ui.p.parameter (P::env (env, p)); q.change (q.info.toNorm (v)); };
+    const auto put = [&] (int p, float v) { auto& q = ui.p.parameter (P::env (env, p)); q.change (q.info().toNorm (v)); };
     const float fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
     if (which >= P::EnvCurveA && which <= P::EnvCurveR)
         put (which, juce::jlimit (-1.0f, 1.0f, startValue + float (e.getDistanceFromDragStartY()) * (which == P::EnvCurveA ? -1.0f : 1.0f) * 0.008f * fine));

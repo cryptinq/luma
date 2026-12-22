@@ -299,8 +299,13 @@ TEST_CASE ("Audio sources of the matrix are heard", "[quick]")
 
 TEST_CASE ("cpu_heavy")
 {
-    // 8 notes, 3 oscillators, 7 voices of unison, 2 filters. The effects come with phase 5.
+    // 8 notes, 3 oscillators, 7 voices of unison, 2 filters, 6 effects.
     Engine e;
+    Patch p;
+    const int effects[] = { FxKind::Drive, FxKind::Chorus, FxKind::Delay, FxKind::Eq, FxKind::Compressor, FxKind::Reverb };
+    for (int i = 0; i < 6; ++i) { p.fx.slots[size_t (i)].type = effects[i]; p.fx.racks[0].push_back (i); }
+    e.setPatch (p);
+    for (int i = 0; i < 6 * P::FxSlotParams; ++i) e.setParam (P::fxBase + i, e.info (P::fxBase + i).defaultNorm());
     for (const char* o : { "osc_a_", "osc_b_", "osc_c_" }) { const std::string i (o); set (e, (i + "on").c_str(), 1); set (e, (i + "unison").c_str(), 7); set (e, (i + "position").c_str(), 2.0f / 7); }
     set (e, "filter1_on", 1); set (e, "filter2_on", 1); set (e, "filter_series", 1);
     e.prepare (48000);

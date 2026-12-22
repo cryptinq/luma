@@ -14,14 +14,16 @@ class Parameter final : public juce::AudioProcessorParameterWithID
 public:
     Parameter (Processor&, Engine&, int index);
     void change (float norm); // by the user: what undo goes back on. Between beginEdit() and endEdit().
-    const ParamInfo& info;
+    const ParamInfo& info() const noexcept { return engine.info (index); } // that of an effect changes with its module
     const int index;
+    juce::String getName (int most) const override;
+    bool used() const;                                     // false for a parameter of an effect that is not there
     float getValue() const override { return engine.getParam (index); }
-    void setValue (float v) override { engine.setParam (index, info.snap (juce::jlimit (0.0f, 1.0f, v))); }
-    float getDefaultValue() const override { return info.defaultNorm(); }
-    int getNumSteps() const override { return info.discrete() ? info.steps() : AudioProcessorParameter::getNumSteps(); }
-    bool isDiscrete() const override { return info.discrete(); }
-    bool isBoolean() const override { return info.curve == Curve::Toggle; }
+    void setValue (float v) override { engine.setParam (index, info().snap (juce::jlimit (0.0f, 1.0f, v))); }
+    float getDefaultValue() const override { return info().defaultNorm(); }
+    int getNumSteps() const override { return info().discrete() ? info().steps() : AudioProcessorParameter::getNumSteps(); }
+    bool isDiscrete() const override { return info().discrete(); }
+    bool isBoolean() const override { return info().curve == Curve::Toggle; }
     juce::String getText (float v, int) const override;    // in the unit that suits the other settings
     bool parse (const juce::String&, float& norm) const;
     float getValueForText (const juce::String& t) const override { float n = 0; parse (t, n); return n; }
@@ -80,6 +82,7 @@ public:
     bool canUndo() { forgetIfAsked(); return ! undoList.empty(); }
     bool canRedo() { forgetIfAsked(); return ! redoList.empty(); }
     void touch (int param);
+    std::shared_ptr<const Effect> effect (int slot) const; // for its meters
 
     // Modulations. The amount is the parameter of the line.
     int addRoute (int source, int dest, float amount = 0.25f); // the line, or -1 when all 64 are taken
@@ -119,6 +122,7 @@ private:
         std::shared_ptr<const Patch> from, to;             // empty when the patch did not change
     };
     void go (const Step&, bool back);
+    void tellHost (const FxPatch& old, const FxPatch& now);
     void forgetIfAsked();
     std::vector<Step::Value> touched;
     Patch before;
@@ -135,5 +139,13 @@ private:
     std::array<bool, 128> keyShown {};
     bool mirroring = false;
     std::unique_ptr<Housekeeper> housekeeper;
+};
+
+// While it lives, a new arrangement of the effects waits for its settings.
+struct EffectsHeld
+{
+    explicit EffectsHeld (Processor& x) : p (x) { p.engine.holdEffects (true); }
+    ~EffectsHeld() { p.engine.holdEffects (false); }
+    Processor& p;
 };
 }

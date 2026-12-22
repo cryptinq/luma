@@ -62,5 +62,12 @@ enum Vary : int { VaryPan, VaryTune, VaryCutoff, VaryTime, VaryParams };
 constexpr int maxVarySteps = 8, VarySteps = FilterSeries + 1, varyBase = VarySteps + 1;
 constexpr int vary (int step, int p) { return varyBase + step * VaryParams + p; }
 
-constexpr int Count = varyBase + maxVarySteps * VaryParams;
+// The modules of effects. What the others mean depends on the module loaded in the slot:
+// see fxTypes(). Their number is that of kFxSlots.
+enum Fx : int { FxOn, FxMix, FxFirst, FxSlotParams = FxFirst + 13 };
+constexpr int numFxSlots = 32, fxBase = varyBase + maxVarySteps * VaryParams;
+constexpr int fx (int slot, int p) { return fxBase + slot * FxSlotParams + p; }
+constexpr bool isFx (int p) { return p >= fxBase && p < fxBase + numFxSlots * FxSlotParams; }
+
+constexpr int Count = fxBase + numFxSlots * FxSlotParams;
 }

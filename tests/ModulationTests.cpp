@@ -148,10 +148,16 @@ static void scramble (Processor& p, uint32_t seed)
     p.edit ([&] (Patch& s)
     {
         s.name = "Été \"quoted\"";
+        for (int i = 0; i < 6; ++i)
+        {
+            auto& m = s.fx.slots[size_t (i * 5 + 1)];
+            m.type = int (g() % FxKind::Count); s.fx.racks[0].insert (s.fx.racks[0].begin() + i / 2, i * 5 + 1);
+            m.curves[0].points = { { 0, uni(), 0.3f }, { 1, uni(), 0 } };
+        }
         for (int i = 0; i < P::numRoutes; i += 5)
         {
             auto& r = s.routes[size_t (i)];
-            do r.dest = int (g() % P::Count); while (! registry()[size_t (r.dest)].modulatable);
+            do r.dest = int (g() % P::Count); while (! registry()[size_t (r.dest)].modulatable || (P::isFx (r.dest) && ! fxMeaning (r.dest, s.fx.slots[size_t (fxSlotOf (r.dest))].type)));
             r.source = 1 + int (g() % (Source::Constant));
             r.aux = i % 2 ? int (g() % Source::Constant) : 0;
             r.on = i % 3 != 0; r.bipolar = i % 2 == 0; r.invert = i % 4 == 0;
@@ -198,7 +204,7 @@ TEST_CASE ("state_roundtrip", "[quick]")
         a.getStateInformation (first);
         b.setStateInformation (first.getData(), int (first.getSize()));
         b.getStateInformation (second);
-        CHECK (first == second);
+        CHECK ((first == second));
         const auto x = listen (a), y = listen (b);
         for (float v : x) loudest = std::max (loudest, double (std::fabs (v)));
         worst = std::max (worst, analysis::differenceDb (x, y));
@@ -335,7 +341,7 @@ TEST_CASE ("A project of the first format still opens the same", "[quick]")
     p.setStateInformation (s.getData(), int (s.getDataSize()));
     CHECK (p.patch().name == "Old");
     CHECK (p.parameter (P::osc (0, P::OscLevel)).getValue() == 0.31f);
-    CHECK (p.parameter (P::osc (0, P::OscUnison)).info.toReal (p.parameter (P::osc (0, P::OscUnison)).getValue()) == 7);
+    CHECK (p.parameter (P::osc (0, P::OscUnison)).info().toReal (p.parameter (P::osc (0, P::OscUnison)).getValue()) == 7);
     CHECK (p.parameter (P::lfo (1, P::LfoDivision)).getText (p.parameter (P::lfo (1, P::LfoDivision)).getValue(), 0) == "1/16");
     CHECK (p.parameter (P::env (0, P::EnvAttack)).getValue() == 0.25f);
 }
@@ -419,4 +425,48 @@ TEST_CASE ("Editing while the audio runs on its own thread", "[quick]")
     stop = true;
     audio.join();
     CHECK (finite);
+}
+
+TEST_CASE ("What a voice does not compute again changes nothing", "[quick]")
+{
+    // A line that ends on the tuning, at zero, has everything computed at every step. Without it, what
+    // has not moved is skipped: both must give the same sound, whatever happens during the notes.
+    double worst = -300, loudest = 0;
+    for (int fast = 0; fast < 2; ++fast)
+    {
+        std::vector<float> sound[2];
+        for (int all = 0; all < 2; ++all)
+        {
+            Engine e;
+            Patch p;
+            p.routes[0] = { Source::Lfo1, Source::None, P::filter (0, P::FltCutoff) };
+            p.routes[1] = { Source::Lfo1, Source::None, P::osc (1, P::OscPosition) };
+            if (all) p.routes[2] = { Source::Constant, Source::None, P::MainTuning };
+            e.setPatch (p);
+            set (e, "matrix1_amount", 0.2f); set (e, "matrix2_amount", 0.5f); set (e, "matrix3_amount", 0); set (e, "lfo1_mode", 1); set (e, "lfo1_sync", 0); set (e, "lfo1_rate", fast ? 30.0f : 3.0f); set (e, "lfo1_times_ten", 1);
+            set (e, "osc_b_on", 1); set (e, "osc_b_unison", 5); set (e, "filter1_on", 1); set (e, "filter1_type", float (findFilterType ("lp24")));
+            e.prepare (48000);
+            std::vector<float> l (300), r (300);
+            const auto run = [&] (std::vector<MidiEvent> ev, int blocks)
+            {
+                for (int b = 0; b < blocks; ++b)
+                {
+                    e.process (l.data(), r.data(), 300, ev.data(), b ? 0 : int (ev.size()), {});
+                    sound[all].insert (sound[all].end(), l.begin(), l.end()); sound[all].insert (sound[all].end(), r.begin(), r.end());
+                }
+            };
+            run ({ { 7, 0x90, 48, 100 } }, 20);
+            const std::vector<std::pair<const char*, float>> moves { { "osc_a_level", 0.3f }, { "osc_a_position", 0.7f }, { "osc_a_balance", 0.8f }, { "sub_on", 1 }, { "osc_a_warp1_mode", 1 }, { "osc_a_warp1_amount", 0.6f }, { "osc_a_warp1_mode", 0 }, { "filter1_mix", 0.5f }, { "filter1_mix", 1 },
+                { "filter1_drive", 0.6f }, { "filter1_drive", 0 }, { "filter1_type", float (findFilterType ("ladder_lp24")) }, { "osc_b_on", 0 }, { "osc_b_on", 1 }, { "osc_a_unison", 3 }, { "filter2_on", 1 }, { "filter_series", 1 }, { "filter1_on", 0 }, { "noise_on", 1 }, { "noise_on", 0 }, { "sub_on", 0 }, { "bend_up", 7 }, { "main_tuning", 2 } };
+            for (auto& [id, value] : moves) { INFO (id); REQUIRE (findParam (id) >= 0); set (e, id, value); run ({}, 9); }
+            run ({ { 11, 0xE0, 0, 100 } }, 12);
+            run ({ { 100, 0x90, 55, 60 }, { 200, 0x80, 48, 0 } }, 20);
+            set (e, "quality", 2); run ({}, 10);
+            run ({ { 33, 0x80, 55, 0 } }, 10);
+        }
+        for (float v : sound[0]) loudest = std::max (loudest, double (std::fabs (v)));
+        worst = std::max (worst, analysis::differenceDb (sound[0], sound[1]));
+    }
+    CHECK (loudest > 0.1);
+    measure ("steps_skipped", worst, "<=", -90, "dB");
 }

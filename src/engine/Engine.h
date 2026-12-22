@@ -7,6 +7,7 @@
 #include "core/Slot.h"
 #include "engine/Events.h"
 #include "engine/Patch.h"
+#include "engine/Rack.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -27,6 +28,7 @@ public:
 
     // --- Message thread (or any thread but the audio one, one at a time)
     void setPatch (const Patch&);          // publishes the modulations, curves and tables
+    void holdEffects (bool on) noexcept { racks.hold (on); } // see EffectsHeld
     void collect();                        // releases what the audio thread no longer uses
     // --- With the audio stopped
     void prepare (double sampleRate);
@@ -36,14 +38,19 @@ public:
     void setParam (int index, float norm) noexcept;
     float getParam (int index) const noexcept { return target[size_t (index)].load (std::memory_order_relaxed); }
     // What the interface shows: values as modulated for the last voice, and the sources.
-    float shownValue (int index) const noexcept { return shownValues[size_t (index)].load (std::memory_order_relaxed); }
+    float shownValue (int index) const noexcept { const float v = shownValues[size_t (index)].load (std::memory_order_relaxed); return P::isFx (index) ? info (index).toReal (v) : v; } // the real value
     float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
+    bool heard() const noexcept { return loud.load (std::memory_order_relaxed); } // the last block was not silent
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
+
+    // What a parameter is now: that of an effect depends on the module of its slot. Any thread.
+    const ParamInfo& info (int index) const noexcept;
+    const Racks& effects() const noexcept { return racks; }
 
     // --- Audio thread
     void process (float* left, float* right, int samples, const MidiEvent* events, int numEvents, const Transport&) noexcept;
@@ -58,7 +65,7 @@ private:
     void noteOff (int channel, int key, int velocity) noexcept;
     void play (int channel, int key, float velocity, bool tied) noexcept; // tied: another key is held
     void prime (Voice&) noexcept;                  // sources and routes as they are now, before the first step
-    void setFixedSources (Voice&) noexcept;
+    void setFixedSources (Voice&, bool sameNote = false) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
     void beginStep() noexcept;
@@ -79,6 +86,7 @@ private:
     struct Parts;
     void renderParts (Voice&, Parts&, int from, int n) noexcept;
     float follow (int n) noexcept;
+    bool tablesStill = false;                      // none is being replaced
     int followLength = 0;
     double followRate = 0;
     float followed = 0;
@@ -113,6 +121,7 @@ private:
     static constexpr int numFades = P::numOscs + 1;                                          // the tables, then the noise
     float tableFade[numFades] {}, tableFadeAt[numFades] {}, tableFadeSlope[numFades] {}; // 1 -> 0 before a table is replaced, then back
 
+    Racks racks;
     std::vector<Voice> voices;
     std::vector<float> filterMemory;               // the delay lines of the voices' filters
     std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step
@@ -147,5 +156,6 @@ private:
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
+    std::atomic<bool> loud { false };
 };
 }
