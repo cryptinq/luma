@@ -48,3 +48,14 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **État, format 2** : listes par nom, entiers tels quels, valeurs continues écrites deux fois (0 à 1, exacte, et réelle, qui prend le relais si la plage du paramètre a changé). Le format 1 se lit toujours.
 - **LFO modulé** : une ligne qui vise un LFO agit sur celui de chaque voix et sur le LFO partagé (dernière voix).
 - **Sanitizers** : trois tâches de CI sous Linux (adresse, comportement indéfini, threads) sur `houle-tests`, sans les mesures de vitesse.
+
+## Phase 3
+
+- **Filtre éteint** : il laisse passer le son. Un oscillateur envoyé vers un filtre éteint le contourne donc.
+- **Dosage entre les filtres** : au milieu, les deux filtres reçoivent tout le signal ; d'un bord à l'autre, un seul. Le niveau ne baisse pas quand on ajoute le second.
+- **Changement de type** : le filtre se tait en 3 ms, change, puis revient. Fondre deux types en parallèle doublerait la mémoire et le calcul.
+- **Phasers** : sections passe-tout écrites comme des rotations. L'écriture courante gagnait de l'énergie quand la coupure bougeait vite (trouvé par `filter_sweeps`).
+- **Échelle « acid »** : le passe-haut de la boucle est résolu dans la même équation que l'échelle, sinon la résonance était fausse de 40 cents.
+- **Suivi du clavier des filtres** : autour du do central (note 60).
+- **Variation par voix** : une note liée en mono prend le pas suivant, avec un glissement de 3 ms. Le temps d'enveloppe va de quatre fois plus court à quatre fois plus long.
+- **TSan local** : GCC 11 n'intercepte pas `pthread_cond_clockwait` et signale à tort des verrous doubles (reproduit sur dix lignes de C++ standard). La référence est la CI, avec GCC 13.

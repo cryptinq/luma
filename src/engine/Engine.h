@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Envelope.h"
+#include "core/Filter.h"
 #include "core/Halfband.h"
 #include "core/Oscillator.h"
 #include "core/Slot.h"
@@ -69,10 +70,12 @@ private:
     void smoothParams (int samples) noexcept;
     void setBase (size_t param, float value) noexcept;
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
+    void setOversampling (int factor) noexcept;
+    void routeVoice (Voice&, int samples) noexcept; // gains between the oscillators and the filters
     void render (float* l, float* r, int n) noexcept;
     void applyQuality() noexcept;
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
-    Envelope::Settings envSettings (int index, const float* values) const noexcept;
+    Envelope::Settings envSettings (int index, const float* values, float times = 1) const noexcept;
     void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
     void show() noexcept;
     float notePitch (int key) const noexcept { return float (key); }
@@ -96,6 +99,7 @@ private:
     float tableFade[P::numOscs] {}, tableFadeAt[P::numOscs] {}, tableFadeSlope[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
 
     std::vector<Voice> voices;
+    std::vector<float> filterMemory;               // the delay lines of the voices' filters
     std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step
     Voice* last = nullptr;                         // the last voice played drives the global destinations
     std::array<float, Source::Count> globalSources {};

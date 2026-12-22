@@ -71,7 +71,7 @@ class Nova:
         self.folder = RUN / "vst3"
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
-        for sound in ("init", "macro", "gate", "everything"):
+        for sound in ("init", "macro", "gate", "filters", "everything"):
             code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
             if code:
                 sys.exit(f"houle-render --sound {sound}: {err}")
@@ -175,6 +175,17 @@ class Nova:
             if c["name"] != "tempo" and not c["jumps"]:
                 raise RuntimeError(f"no jump seen in {c['name']}")
         return worst <= 96 and n > 60, f"{worst / 48:.2f} ms at most over {n} edges", "<= 2 ms"
+
+    def N8(self):
+        r = self.play("N8")
+        worst = -300
+        for sound in ("init", "gate", "filters"):
+            a, b = stereo(self.work / f"n8-{sound}-export.f32"), stereo(self.work / f"n8-{sound}-live.f32")
+            n = min(len(a), len(b))
+            if n < 4 * 48000 - 512 or np.abs(a).max() < .02:
+                raise RuntimeError(f"{sound} is short or silent")
+            worst = max(worst, db(np.abs(a[:n] - b[:n]).max()))
+        return worst <= -80, f"{worst:.1f} dB, {r['late']} late blocks", "<= -80 dB"
 
 
 def write_midi(path, notes, ppq=960):

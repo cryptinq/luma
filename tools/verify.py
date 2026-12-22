@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 SYSTEM = platform.system()  # Linux, Darwin, Windows
 EXE = ".exe" if SYSTEM == "Windows" else ""
-DONE_PHASE = 2  # last phase whose criteria are met; raised at the end of each phase
+DONE_PHASE = 3  # last phase whose criteria are met; raised at the end of each phase
 
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.
@@ -40,6 +40,13 @@ MEASURES = [
     (2, "destinations_without_effect", "<=", 0, ""),
     (2, "modulation_depth", "<=", 0.001, ""),
     (2, "state_roundtrip", "<=", -200, "dB"),
+    (3, "filter_response", "<=", 0.5, "dB"),
+    (3, "filter_tuning", "<=", 10, "cents"),
+    (3, "filter_tuning_units", "<=", 10, "cents"),
+    (3, "filter_routing", "<=", 0.3, "dB"),
+    (3, "filter_stability", "<=", 60, ""),
+    (3, "filter_sweeps", "<=", 16, ""),
+    (3, "click_filters", "<=", -60, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
