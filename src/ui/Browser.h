@@ -34,7 +34,6 @@ public:
     bool save (bool replace);            // what the form says. False when a preset of that name is there already
     void importFiles (const juce::Array<juce::File>&);
     void togglePreview();
-    bool previewing() const { return wanted; } bool previewing() const { return wanted; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
