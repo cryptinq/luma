@@ -389,6 +389,13 @@ fn cpu() -> f64 {
 }
 
 /// Eight instances with their own sounds and notes: alone one after the other, then all together.
+/// Eight sounds at full level go over 0 dB, where the export of Nova clips: that is not what is measured.
+fn quieter(p: &mut Project) {
+    for t in &mut p.tracks {
+        std::sync::Arc::make_mut(t).mixer.volume_db = -18.0;
+    }
+}
+
 fn n9(folder: &Path, work: &Path) -> Res<String> {
     let (cat, e) = scan(folder)?;
     const SOUNDS: [&str; 8] = ["init", "gate", "filters", "everything", "effects", "filters", "effects", "init"];
@@ -396,12 +403,13 @@ fn n9(folder: &Path, work: &Path) -> Res<String> {
     let (mut alone, mut sum) = (0.0, vec![]);
     for (i, sound) in SOUNDS.iter().enumerate() {
         let mut s = song(&e, 120.0, &notes(i));
+        quieter(&mut s.project);
         give(&mut s, &work.join(format!("{sound}.houle")))?;
         let r = load(&s, &cat, 48_000, true)?;
         let t = cpu();
         let x = render(&s, &r, 48_000, 256, 8.0);
         alone += cpu() - t;
-        if x.iter().fold(0.0f32, |m, v| m.max(v.abs())) < 0.01 {
+        if x.iter().fold(0.0f32, |m, v| m.max(v.abs())) < 0.001 {
             return Err(format!("{sound} is silent"));
         }
         sum.resize(x.len(), 0.0f32);
@@ -415,6 +423,7 @@ fn n9(folder: &Path, work: &Path) -> Res<String> {
         let c = edit::add_midi_clip(&mut s.project, track, TickRange { start: Ticks::ZERO, len: q(64.0) }).unwrap();
         edit::edit_midi(&mut s.project, c, |m| m.put(notes(i).iter().map(|&(s, l, k, v)| Note::new(k, q(s), q(l), v))));
     }
+    quieter(&mut s.project);
     for (d, sound) in devices.iter().zip(SOUNDS) {
         s.device = *d;
         give(&mut s, &work.join(format!("{sound}.houle")))?;
