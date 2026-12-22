@@ -261,7 +261,8 @@ void Processor::endEdit()
     Step s;
     for (auto& t : touched) if (const float now = parameter (t.param).getValue(); now != t.from) s.values.push_back ({ t.param, t.from, now });
     const auto now = patch();
-    if (! (before == now)) { s.from = std::make_shared<Patch> (std::move (before)); s.to = std::make_shared<Patch> (now); }
+    if (! (before == now)) { const auto last = undoList.empty() ? nullptr : undoList.back().to; s.from = last && *last == before ? last : std::make_shared<const Patch> (std::move (before)); // most steps start where the one before ended
+        s.to = std::make_shared<Patch> (now); }
     if (s.values.empty() && ! s.from) return;
     s.whole = whole;
     undoList.push_back (std::move (s));

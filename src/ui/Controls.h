@@ -97,6 +97,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void()> menu;          // the right click
     std::function<void (juce::Point<int> inRoot)> copied; // dropped with Alt held
+    const juce::String& shortName() const { return caption; }
     const int source;
     bool selected = false;
 private:

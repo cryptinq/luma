@@ -465,7 +465,8 @@ fn n10(folder: &Path, work: &Path) -> Res<String> {
             notes.extend([15, 19, 22].map(|k| (t, 7.5, root + k, 70)));
         }
     }
-    let s = song(&e, 120.0, &notes);
+    let mut s = song(&e, 120.0, &notes);
+    quieter(&mut s.project);
     let mut r = load(&s, &cat, RATE as u32, false)?;
     r.get_mut(s.device).ok_or("no instance")?.open_editor(1.0, None)?;
     poll_for(&mut r, Duration::from_millis(500));

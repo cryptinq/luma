@@ -43,8 +43,9 @@ jobs:
           key: linux-${{ github.sha }}
           restore-keys: linux-
       - run: python3 tools/verify.py
+      - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-Linux, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+        with: { name: Houle-Linux, path: out/dist, retention-days: 14 }
 
   macos:
     name: macOS
@@ -65,8 +66,9 @@ jobs:
           restore-keys: macos-
       - run: cmake -S . -B build -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       - run: python3 tools/verify.py
+      - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-macOS, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+        with: { name: Houle-macOS, path: out/dist, retention-days: 14 }
 
   windows:
     name: Windows
@@ -84,8 +86,9 @@ jobs:
             .cache/validator
           key: windows-tools-${{ hashFiles('tools/verify.py') }}
       - run: python tools/verify.py
+      - run: python tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-Windows, path: build/Houle_artefacts/Release/VST3, retention-days: 14 }
+        with: { name: Houle-Windows, path: out/dist, retention-days: 14 }
 
   # The names do not start with a system's: verify.py --final looks for "Linux", "macOS", "Windows"
   # and for "Sanitizer".
@@ -118,5 +121,6 @@ jobs:
           restore-keys: san-${{ matrix.kind }}-
       - run: cmake -S . -B build -G Ninja -DHOULE_SANITIZE=${{ matrix.kind }} -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - run: cmake --build build --target houle-tests
-      # Speed is not measured here: the sanitizers slow everything down.
-      - run: tools/headless setarch -R build/bin/houle-tests "~cpu_*"
+      # Speed is not measured here: the sanitizers slow everything down. The two longest tests share nothing
+      # between threads: the thread sanitizer, ten times slower, has nothing to see there.
+      - run: tools/headless setarch -R build/bin/houle-tests "~cpu_*" ${{ matrix.kind == 'thread' && '"~fuzz" "~factory_presets"' || '' }}

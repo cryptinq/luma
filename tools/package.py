@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Makes the files to be delivered for this system from a finished build, with their SHA-256 sums.
+
+  python tools/package.py --build build --out out/dist
+Linux: an archive with its installation script. Windows: an installer (Inno Setup) and a zip.
+macOS: a .pkg. Nothing is signed. Then each one is installed in a temporary place, where that is possible,
+and what was put there is compared with the build.
+"""
+import argparse, filecmp, hashlib, os, platform, re, shutil, subprocess, sys, tarfile, tempfile, zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = re.search(r'HOULE_VERSION\s+"?([\d.]+)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8"))[1]
+
+
+def run(*cmd, **k):
+    print("+", *cmd, flush=True)
+    subprocess.run([str(c) for c in cmd], check=True, **k)
+
+
+def same(a, b):
+    """Every file of a is in b, identical, and nothing else is there."""
+    names = lambda d: sorted(p.relative_to(d) for p in Path(d).rglob("*") if p.is_file())
+    if names(a) != names(b) or not names(a):
+        sys.exit(f"{b} does not hold the files of {a}")
+    for n in names(a):
+        if not filecmp.cmp(a / n, b / n, shallow=False):
+            sys.exit(f"{b / n} differs from the build")
+
+
+def linux(built, out, work):
+    name = f"Houle-{VERSION}-Linux-{platform.machine()}"
+    top = work / name
+    top.mkdir()
+    shutil.copytree(built / "VST3/Houle.vst3", top / "Houle.vst3")
+    for f in (built / "Standalone/Houle", ROOT / "packaging/install.sh", ROOT / "LICENSE"):
+        shutil.copy2(f, top)
+    for f in (top / "Houle", *top.glob("Houle.vst3/Contents/*/*.so")):
+        run("strip", "--strip-unneeded", f)
+    archive = out / f"{name}.tar.gz"
+    with tarfile.open(archive, "w:gz") as t:
+        t.add(top, name)
+    home = work / "home"
+    with tarfile.open(archive) as t:
+        t.extractall(work / "opened")
+    env = {**os.environ, "HOME": str(home)}
+    for k in ("VST3_DIR", "PREFIX", "XDG_DATA_HOME"):
+        env.pop(k, None)
+    for _ in range(2):  # a second time, over the first
+        run(work / "opened" / name / "install.sh", env=env)
+        same(top / "Houle.vst3", home / ".vst3/Houle.vst3")
+    if not os.access(home / ".local/bin/houle", os.X_OK):
+        sys.exit("the application is not installed")
+    run(work / "opened" / name / "install.sh", "--remove", env=env)
+    if [p for p in home.rglob("*") if p.is_file()]:
+        sys.exit("something is left after the removal")
+    return [archive]
+
+
+def windows(built, out, work):
+    name = f"Houle-{VERSION}-Windows"
+    pack = out / f"{name}.zip"
+    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted((built / "VST3/Houle.vst3").rglob("*")):
+            if f.is_file():
+                z.write(f, f"{name}/Houle.vst3/{f.relative_to(built / 'VST3/Houle.vst3')}")
+        z.write(built / "Standalone/Houle.exe", f"{name}/Houle.exe")
+        z.write(ROOT / "LICENSE", f"{name}/License.txt")
+    iscc = shutil.which("iscc") or r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+    run(iscc, "/Q", f"/DVersion={VERSION}", f"/DBuild={built}", f"/DOut={out}", ROOT / "packaging/windows.iss")
+    if os.environ.get("CI"):  # it installs for the whole machine
+        run(out / f"{name}.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
+        same(built / "VST3/Houle.vst3", Path(os.environ["CommonProgramFiles"]) / "VST3/Houle.vst3")
+    return [pack, out / f"{name}.exe"]
+
+
+def macos(built, out, work):
+    root = work / "root"
+    (root / "Library/Audio/Plug-Ins/VST3").mkdir(parents=True)
+    (root / "Applications").mkdir()
+    run("ditto", built / "VST3/Houle.vst3", root / "Library/Audio/Plug-Ins/VST3/Houle.vst3")
+    run("ditto", built / "Standalone/Houle.app", root / "Applications/Houle.app")
+    # Otherwise the installer may follow a copy that was moved elsewhere.
+    parts = work / "parts.plist"
+    run("pkgbuild", "--analyze", "--root", root, parts)
+    text = parts.read_text().replace("<key>BundleIsRelocatable</key>\n\t\t<true/>", "<key>BundleIsRelocatable</key>\n\t\t<false/>")
+    parts.write_text(text)
+    pkg = out / f"Houle-{VERSION}-macOS.pkg"
+    run("pkgbuild", "--root", root, "--component-plist", parts, "--identifier", "org.houleproject.houle.installer", "--version", VERSION, "--install-location", "/", pkg)
+    for f in (built / "VST3/Houle.vst3/Contents/MacOS/Houle", built / "Standalone/Houle.app/Contents/MacOS/Houle"):
+        run("lipo", f, "-verify_arch", "arm64", "x86_64")
+    if os.environ.get("CI"):
+        run("sudo", "installer", "-pkg", pkg, "-target", "/")
+        same(built / "VST3/Houle.vst3", Path("/Library/Audio/Plug-Ins/VST3/Houle.vst3"))
+    return [pkg]
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--build", default="build")
+    a.add_argument("--out", default="out/dist")
+    a = a.parse_args()
+    built, out = (ROOT / a.build).resolve() / "Houle_artefacts/Release", (ROOT / a.out).resolve()
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    with tempfile.TemporaryDirectory() as w:
+        files = {"Linux": linux, "Windows": windows, "Darwin": macos}[platform.system()](built, out, Path(w))
+    sums = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files)
+    (out / f"SHA256SUMS-{platform.system()}.txt").write_text(sums, encoding="utf-8")
+    for f in files:
+        print(f"{f.stat().st_size / 1e6:7.1f} MB  {f}")
+    print(sums, end="")
+
+
+if __name__ == "__main__":
+    main()

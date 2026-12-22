@@ -866,7 +866,7 @@ void ModPanel::resized()
 {
     auto r = getLocalBounds().reduced (6);
     auto bar = r.removeFromTop (22);
-    auto small = bar.removeFromRight (8 * 41);
+    auto small = bar.removeFromRight (376);
     const int w = (bar.getWidth() - 10) / (P::numEnvs + visibleLfos);
     for (int i = 0; i < tabs.size(); ++i)
     {
@@ -874,7 +874,7 @@ void ModPanel::resized()
         tabs[i]->setVisible (shown);
         if (shown) tabs[i]->setBounds (bar.removeFromLeft (w).withTrimmedRight (3));
     }
-    for (auto* t : others) t->setBounds (small.removeFromLeft (41).withTrimmedRight (3));
+    for (auto* t : others) t->setBounds (small.removeFromLeft (25 + juce::roundToInt (6.3f * float (t->shortName().length()))).withTrimmedRight (3));
     r.removeFromTop (6);
     if (pane) pane->setBounds (r);
 }

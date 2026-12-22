@@ -11,7 +11,8 @@ juce::Font value (float height);
 
 struct Look final : juce::LookAndFeel_V4
 {
-    Look();
+    Look();                              // also for what JUCE draws outside of our components
+    ~Look() override { setDefaultLookAndFeel (nullptr); }
     juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
 };
 }

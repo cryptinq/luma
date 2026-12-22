@@ -527,7 +527,20 @@ TEST_CASE ("The browser", "[quick]")
     CHECK (b.message().contains ("Half"));
     b.revert(); CHECK (p.patch().name == "Init");
 
+    // The wheel over the name goes to the next one, with the page closed.
+    e.content.browse (false);
+    b.search ("in:bass"); b.load (b.entry (0).id); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    const std::function<PresetBar* (juce::Component&)> find = [&] (juce::Component& c) -> PresetBar* { if (auto* x = dynamic_cast<PresetBar*> (&c)) return x; for (auto* k : c.getChildren()) if (auto* x = find (*k)) return x; return nullptr; };
+    auto* bar = find (e.content); REQUIRE (bar != nullptr);
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto t0 = juce::Time::getCurrentTime();
+    juce::MouseWheelDetails w {}; w.deltaY = -0.2f;
+    bar->mouseWheelMove (juce::MouseEvent (source, {}, {}, 0, 0, 0, 0, 0, bar, bar, t0, {}, t0, 1, false), w);
+    REQUIRE (wait (e, [&] { return ! b.busy(); })); CHECK (p.patch().name == b.entry (1).name.toStdString());
+    b.search ("");
+
     // The phrase stops with the page.
+    e.content.browse (true);
     b.togglePreview(); CHECK (p.preview.playing());
     e.content.browse (false); CHECK (! p.preview.playing());
     b.rescan(); // and the window may close while the disk is read

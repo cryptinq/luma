@@ -197,20 +197,30 @@ class Nova:
         r = self.play("N10", 1200)
         x = stereo(self.work / "n10.f32")
         (self.work / "n10.f32").unlink()
-        # A click stands out in the fourth difference: around each change, against what was heard before and after it.
+        # The old sound fades out, then nothing is heard until the next note of the song: the change is where the
+        # silence begins. A click stands out in the fourth difference, against the old sound before its fade.
+        # Without a silence (a note fell right there), 0.3 s are searched, except the attacks of the notes, on the beats.
         d = np.abs(np.diff(x, 4, axis=0)).max(1)
-        worst = -300
+        loud = np.abs(x).max(1) > 0
+        since = np.arange(len(loud)) - np.maximum.accumulate(np.where(loud, np.arange(len(loud)), 0))
+        off_beat = np.arange(len(d)) % 24000 > 960
+        worst, seen, direct = -300, 0, 0
         for at in r["clicks"]:
-            if at + 3 * 48000 > len(d) or at < 48000:
+            if at + 2 * 48000 > len(d) or at < 96000:
                 continue
-            here = d[at:at + 14400].max()
-            around = max(d[max(0, at - 86400):at].max(), d[at + 14400:at + 96000].max())
-            worst = max(worst, 20 * np.log10(max(here, 1e-9) / max(around, 1e-3)))
+            silence = np.flatnonzero(since[at:at + 24000] == 48)
+            if len(silence):
+                end = at + silence[0] - 48
+                here, before = d[end - 960:end + 4].max(), d[end - 86400:end - 960].max()
+                direct += 1
+            else:
+                here, before = (d[at:at + 14400] * off_beat[at:at + 14400]).max(), max(d[at - 86400:at].max(), d[at + 14400:at + 96000].max())
+            worst, seen = max(worst, 20 * np.log10(max(here, 1e-9) / max(before, 1e-3))), seen + 1
         kb = np.array(r["kb"])
         third = len(kb) // 3
         grown = (np.median(kb[-third // 2:]) - np.median(kb[third:third + third // 2])) / 1024
-        ok = worst <= 6 and grown <= 8 and not r["faulty"] and r["sounds"] >= 80 and len(r["clicks"]) >= 250
-        return ok, f"{len(r['clicks'])} changes, {r['sounds']} sounds, clicks {worst:.1f} dB above what is around, {grown:+.1f} MB, {r['late']} late blocks", "<= 6 dB, <= +8 MB, >= 80 sounds"
+        ok = worst <= 6 and grown <= 8 and not r["faulty"] and r["sounds"] >= 80 and seen >= 250 and direct >= .9 * seen
+        return ok, f"{seen} changes, {r['sounds']} sounds, clicks {worst:.1f} dB above the sound, {grown:+.1f} MB, {r['late']} late blocks", "<= 6 dB, <= +8 MB, >= 80 sounds"
 
 
 def write_midi(path, notes, ppq=960):
