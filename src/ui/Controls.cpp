@@ -261,7 +261,11 @@ bool Choice::keyPressed (const juce::KeyPress& k)
         ui.typeValue (param.index, *this, getLocalBounds().removeFromBottom (20));
         return true;
     }
-    return Button::keyPressed (k);
+    const int step = k.isKeyCode (juce::KeyPress::downKey) ? 1 : k.isKeyCode (juce::KeyPress::upKey) ? -1 : 0;
+    if (step == 0 || k.getModifiers().isAnyModifierKeyDown()) return Button::keyPressed (k);
+    const int n = param.getNumSteps(), now = int (std::lround (param.getValue() * float (n - 1))), next = juce::jlimit (0, n - 1, now + step);
+    if (next != now) ui.p.setParam (param.index, float (next) / float (n - 1));
+    return true;
 }
 void Choice::clicked()
 {

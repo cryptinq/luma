@@ -123,4 +123,8 @@ std::unique_ptr<Effect> makeReverb();
 std::unique_ptr<Effect> makeEq();
 std::unique_ptr<Effect> makeFxFilter();
 std::unique_ptr<Effect> makeSwarm();
+std::unique_ptr<Effect> makeShifter();
+std::unique_ptr<Effect> makeConvolution();
+std::unique_ptr<Effect> makeUtility();
+std::unique_ptr<Effect> makeSplitter (int lanes, bool sides);
 }

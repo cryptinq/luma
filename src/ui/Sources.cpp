@@ -20,7 +20,7 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
     menu.addItem ("Initialise", [p, m] { module::initialise (*p, m); });
     menu.addSeparator();
     menu.addItem ("Copy", [p, m] { clipboard() = module::copy (*p, m); });
-    const bool fits = module::alike (clipboard().from, m);
+    const bool fits = module::takes (*p, m, clipboard());
     menu.addItem ("Paste", fits, false, [p, m] { module::paste (*p, m, clipboard(), false); });
     menu.addItem ("Paste with modulations", fits, false, [p, m] { module::paste (*p, m, clipboard(), true); });
     if (slot >= 0)
@@ -40,7 +40,7 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
         module::Copy part;
         juce::StringArray missing;
         const auto r = state::loadModule (f, part, missing);
-        if (r.wasOk() && module::alike (part.from, m)) { module::paste (ui.p, m, part, false); if (missing.isEmpty()) return; }
+        if (r.wasOk() && module::takes (ui.p, m, part)) { module::paste (ui.p, m, part, false); if (missing.isEmpty()) return; }
         if (c) tell (ui, r.failed() ? r.getErrorMessage() : missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + missing.joinIntoString (", "), *c);
     }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
     menu.addSeparator();

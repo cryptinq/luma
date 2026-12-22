@@ -19,6 +19,8 @@ struct Copy
     std::shared_ptr<const Sample> noise;
     FxPatch::Slot effect;
     std::array<Shape, 2> curves;                         // Remap for an oscillator, the shape for an LFO
+    Path path;                                           // of an LFO
+    std::shared_ptr<const DrawnFilter> drawn;            // of a filter
     struct Line { Route route; float amount; int offset; }; // offset: which of its parameters is modulated
     std::vector<Line> lines;
 };
@@ -35,10 +37,21 @@ void initialise (Processor&, int);                       // also removes its mod
 void swapOscs (Processor&, int a, int b);                // whoever used one uses the other: the sound stays the same
 void swapWarps (Processor&, int osc);
 
-// Effects. at: position in the rack, -1 for the end. They return the slot, or -1 when all are taken.
-int addEffect (Processor&, int rack, int type, int at = -1);
-void removeEffect (Processor&, int slot);                // and its modulations
-void moveEffect (Processor&, int slot, int rack, int at); // at: before which module of the present list
-int duplicateEffect (Processor&, int slot);              // right after it, modulations included
+// Where a module is: in a rack, or in a lane of one of its splitters.
+struct Place
+{
+    int rack = 0, splitter = -1, lane = 0;
+    Place (int r = 0, int s = -1, int l = 0) : rack (r), splitter (s), lane (l) {}
+    bool operator== (const Place&) const = default;
+};
+std::vector<int>& listOf (FxPatch&, const Place&);
+bool placeOf (const FxPatch&, int slot, Place&, int& index); // false: nowhere
+
+// Effects. at: position in the list, -1 for the end. They return the slot, or -1 when all are taken.
+bool takes (const Processor&, int m, const Copy&); // whether it can be pasted there: a splitter does not go in a lane
+int addEffect (Processor&, const Place&, int type, int at = -1); // a splitter goes in a rack only
+void removeEffect (Processor&, int slot);                // with its modulations, and what its lanes hold
+void moveEffect (Processor&, int slot, const Place&, int at); // at: before which module of the present list
+int duplicateEffect (Processor&, int slot);              // right after it, modulations and lanes included
 }
 }

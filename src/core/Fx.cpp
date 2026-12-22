@@ -30,6 +30,8 @@ struct List
     List& bipolar (const char* id, const char* name, float def) { add (id, name, -1, 1, def, Unit::Bipolar); return *this; }
     List& hertz (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Hertz, Curve::Exponential); return *this; }
     List& decibels (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Decibels); return *this; }
+    // From nothing at all: most of the course is for what is heard.
+    List& fader (const char* id, const char* name, float mx) { add (id, name, -96, mx, 0, Unit::Decibels, Curve::Power, 0.4f); return *this; }
     List& q (const char* id, const char* name, float def) { add (id, name, 0.1f, 20, def, Unit::None, Curve::Exponential); return *this; }
     List& seconds (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Seconds, mn > 0 ? Curve::Exponential : Curve::Power, 3); return *this; }
     List& toggle (const char* id, const char* name, bool def) { add (id, name, 0, 1, def, Unit::None, Curve::Toggle).modulatable = false; return *this; }
@@ -90,11 +92,34 @@ std::vector<FxType> build()
         std::vector<std::string> names; for (auto& f : filterTypes()) names.push_back (f.name);
         List l; l.choice ("type", "Type", names, 3); l.add ("cutoff", "Cutoff", 8, 22000, 1000, Unit::Hertz, Curve::Exponential);
         l.level ("resonance", "Resonance", 0.1f).level ("drive", "Drive", 0).toggle ("clean", "Clean Drive", false).level ("var", "Var", 0.25f);
-        l.add ("spread", "Stereo Offset", -48, 48, 0, Unit::Semitones); l.add ("level", "Level", 0, 2, 1, Unit::Gain);
+        l.add ("spread", "Stereo Offset", -48, 48, 0, Unit::Semitones); l.add ("level", "Level", 0, 2, 1, Unit::Gain); l.level ("y", "Y", 0.5f);
         t.push_back ({ "filter", "Filter", mix (1), l.all });
     }
     t.push_back ({ "swarm", "Swarm", mix (1), List().integer ("voices", "Voices", 0, 7, 4).hertz ("rate", "Rate", 0.05f, 20, 1).level ("detune", "Detune", 0.25f).toggle ("retrigger", "Retrigger", false).level ("chorus_mix", "Chorus Mix", 0.5f)
         .level ("size", "Widener Size", 0.4f).level ("wide_mix", "Widener Mix", 0).all });
+    {
+        const std::vector<std::string> echoes (fxDivisions().begin() + delayDivisions, fxDivisions().end());
+        List l; l.bipolar ("shift", "Shift", 0.25f).hertz ("range", "Range", 1, 5000, 400).level ("bands", "Down > Up", 1).level ("spread", "Stereo Spread", 0)
+            .toggle ("sync", "Sync", false).seconds ("time", "Time", 0.001f, 2, 0.12f).choice ("division", "Division", echoes, 8, true).level ("feedback", "Feedback", 0).toggle ("retrigger", "Retrigger", false).decibels ("level", "Level", -24, 24, 0);
+        t.push_back ({ "shifter", "Shifter", mix (1), l.all });
+    }
+    {
+        List l; l.seconds ("predelay", "Pre-delay", 0, 0.5f, 0);
+        l.add ("length", "Length", 0.02f, 1, 1, Unit::Percent);
+        l.hertz ("low_cut", "Low Cut", 10, 2000, 20).hertz ("high_cut", "High Cut", 500, 20000, 20000).decibels ("gain", "Gain", -36, 24, 0);
+        t.push_back ({ "convolution", "Convolution", mix (0.35f), l.all });
+    }
+    {
+        List l; l.fader ("gain", "Gain", 24);
+        l.add ("pan", "Pan", -1, 1, 0, Unit::Pan); l.add ("width", "Width", 0, 2, 1, Unit::Percent);
+        l.toggle ("mono", "Mono Bass", false).hertz ("mono_frequency", "Mono Below", 40, 1000, 150).toggle ("invert_left", "Invert Left", false).toggle ("invert_right", "Invert Right", false).toggle ("swap", "Swap Sides", false)
+            .toggle ("dc", "DC Filter", false).hertz ("low_cut", "Low Cut", 20, 20000, 20).hertz ("high_cut", "High Cut", 20, 20000, 20000);
+        t.push_back ({ "utility", "Utility", mix (1), l.all });
+    }
+    const auto gains = [] (List& l, std::initializer_list<std::array<const char*, 2>> names) -> List& { for (auto& [id, name] : names) l.fader (id, name, 12); return l.decibels ("level", "Level", -24, 24, 0); };
+    { List l; l.hertz ("split", "Split", 40, 16000, 300); t.push_back ({ "split_low_high", "Low / High", mix (1), gains (l, { { "low", "Low Gain" }, { "high", "High Gain" } }).all }); }
+    { List l; l.hertz ("split1", "Low Split", 40, 16000, 200).hertz ("split2", "High Split", 40, 16000, 2500); t.push_back ({ "split_three", "Low / Mid / High", mix (1), gains (l, { { "low", "Low Gain" }, { "mid", "Mid Gain" }, { "high", "High Gain" } }).all }); }
+    { List l; t.push_back ({ "split_mid_side", "Mid / Side", mix (1), gains (l, { { "mid", "Mid Gain" }, { "side", "Side Gain" } }).all }); }
     for (auto& x : t) { assert (int (x.params.size()) <= kFxParams); (void) x; }
     assert (int (t.size()) == FxKind::Count);
     return t;
@@ -117,6 +142,12 @@ std::unique_ptr<Effect> makeEffect (int type)
         case FxKind::Eq: return makeEq();
         case FxKind::Filter: return makeFxFilter();
         case FxKind::Swarm: return makeSwarm();
+        case FxKind::Shifter: return makeShifter();
+        case FxKind::Convolution: return makeConvolution();
+        case FxKind::Utility: return makeUtility();
+        case FxKind::SplitLowHigh: return makeSplitter (2, false);
+        case FxKind::SplitThree: return makeSplitter (3, false);
+        case FxKind::SplitMidSide: return makeSplitter (2, true);
         default: return {};
     }
 }
@@ -127,6 +158,20 @@ void Effect::step (const float* p, float mix, int n, const FxClock& c, const FxC
     if (mixing == Mixing::Linear) { dry.to (1 - mix, n, fresh); wet.to (mix, n, fresh); }
     if (mixing == Mixing::Send) { dry.to (std::min (1.0f, 2 - 2 * mix), n, fresh); wet.to (std::min (1.0f, 2 * mix), n, fresh); }
     fresh = false;
+}
+
+const char* fxLaneName (int type, int lane)
+{
+    static const char* const names[][kLanes] = { { "Low", "High", "" }, { "Low", "Mid", "High" }, { "Mid", "Side", "" } };
+    return names[type == FxKind::SplitThree ? 1 : type == FxKind::SplitMidSide ? 2 : 0][clamp (lane, 0, kLanes - 1)];
+}
+
+void Effect::split (const float* l, const float* r, Lanes& to, int n) noexcept
+{
+    float top = 0;
+    for (int i = 0; i < n; ++i) top = std::max (top, std::max (std::fabs (l[i]), std::fabs (r[i])));
+    loud = top > 1e-6f ? 0 : loud + n;
+    divide (l, r, to, n);
 }
 
 void Effect::process (float* l, float* r, int n) noexcept

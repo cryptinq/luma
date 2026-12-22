@@ -54,6 +54,9 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
     {
         put (P::osc (0, P::OscUnison), 5); put (P::osc (0, P::OscSmooth), 1); put (P::osc (1, P::OscOn), 1); put (P::osc (1, P::OscSemi), 7);
         put (P::env (1, P::EnvSustain), 0.2f); put (P::env (0, P::EnvRelease), 0.4f); put (P::macro (3), 0.37f);
+        put (P::strip (0, P::StripOut), P::ToBus1); put (P::strip (1, P::StripBus2), 0.5f); put (P::busOut (1), P::BusToMainEffects); put (P::mixStrip (P::ToBus1, P::MixPan), -0.3f);
+        put (P::filter (1, P::FltOn), 1); put (P::filter (1, P::FltType), float (findFilterType ("drawn"))); put (P::sourceBalance (0), 1); put (P::filter (1, P::FltY), 0.7f);
+        put (P::lfo (2, P::LfoType), LfoKind::Path); p.addRoute (Source::LfoY1 + 2, P::osc (1, P::OscPan), 0.5f);
         p.addRoute (Source::Lfo1 + 2, P::osc (0, P::OscPosition), 0.6f);
         p.addRoute (Source::Env1 + 1, P::osc (1, P::OscPosition), 0.8f);
         p.addRoute (Source::Velocity, P::osc (0, P::OscPan), -0.5f);
@@ -61,11 +64,18 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         p.addRoute (Source::Random1, P::osc (0, P::OscFine), 0.05f);
         addEffects (p, "distortion,flanger,delay,reverb");
         module::moveEffect (p, 2, 0, 0); p.setParam (P::fx (1, P::FxOn), 0);
+        const int halves = module::addEffect (p, 1, FxKind::SplitThree), wet = module::addEffect (p, { 1, halves, 2 }, FxKind::Shifter); // slots 4 and 5
+        module::addEffect (p, 2, FxKind::Utility); module::addEffect (p, { 1, halves, 0 }, FxKind::Convolution); juce::ignoreUnused (wet);
         p.addRoute (Source::Lfo1 + 2, P::fx (2, P::FxFirst + int (FxP::DelayFeedback)), 0.3f);
         p.edit ([] (Patch& s)
         {
             s.fx.slots[0].curves[1].points = { { 0, 0.2f, 0 }, { 0.4f, 0.8f, 0.1f }, { 1, 1, 0 } };
             s.name = "Everything";
+            s.paths[2] = { { { 0.1f, 0.2f }, { 0.7f, 0.9f }, { 0.4f, 0.3f } }, false, false };
+            s.drawn[1] = DrawnFilter::make ({ std::vector<DrawnElement> { { DrawnElement::Bell, 440, 3, 12 } }, {}, { { DrawnElement::Low, 900, 2, 0 }, { DrawnElement::Notch, 200, 1, 0 } }, {} });
+            std::vector<float> h[2] { std::vector<float> (3000), std::vector<float> (3000) };
+            for (size_t i = 0; i < 3000; ++i) for (size_t c = 0; c < 2; ++c) h[c][i] = std::round (std::sin (float (i * i) * 0.001f * float (c + 1)) * (1 - float (i) / 3000) * 8388607.0f) / 8388608.0f;
+            s.fx.slots[7].impulse = Sample::create ("Chirp", 48000, h[0], h[1]);
             s.routes[2].aux = Source::NoteNumber; s.routes[2].curve.points = { { 0, 0, 0.5f }, { 1, 1, 0 } };
             s.lfos[2].points = { { 0, 0.2f, 0.4f }, { 0.3f, 1, -0.4f }, { 1, 0, 0 } };
             s.macroNames[3] = "Tide";

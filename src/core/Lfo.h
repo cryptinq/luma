@@ -34,6 +34,30 @@ struct ShapeTable
     }
 };
 
+// A line drawn in a square, gone over at a constant speed: across and up are two outputs.
+struct PathPoint { float x = 0.5f, y = 0.5f; bool operator== (const PathPoint&) const = default; };
+struct Path
+{
+    std::vector<PathPoint> points { { 0.5f, 0.95f }, { 0.95f, 0.5f }, { 0.5f, 0.05f }, { 0.05f, 0.5f } };
+    bool closed = true, round = true;            // round: a curve goes through the points
+    std::vector<PathPoint> line (int each = 32) const; // as it is drawn, for the interface too
+    bool operator== (const Path&) const = default;
+};
+
+// What an LFO reads. x: the drawn curve, or the way across of a path; y: its way up.
+struct LfoCurves
+{
+    ShapeTable x, y;
+    LfoCurves() = default;
+    explicit LfoCurves (const Shape& s) : x (s) {}
+    explicit LfoCurves (const Path&);
+};
+
+struct LfoKind { enum : int { Drawn, Path, Lorenz, Rossler, Hold, Count }; static constexpr bool twoOutputs (int k) noexcept { return k != Drawn; } };
+// Two systems whose course never repeats, computed once: here for 512 turns, then again. x and y: 0 to 1.
+void chaosAt (int kind, double turns, float& x, float& y) noexcept;
+void prepareChaos();                             // away from the audio thread
+
 struct LfoSettings
 {
     enum Mode { Free, Retrigger, Envelope };
@@ -42,36 +66,40 @@ struct LfoSettings
     Direction direction = Forward;
     double cyclesPerSample = 0;
     float phase = 0, rise = 0, delay = 0, smooth = 0; // rise, delay and smooth in seconds
+    int kind = LfoKind::Drawn;
 };
 
-// One reading of a curve. The phase counts cycles since the trigger, so that it never drifts.
+// One reading. The phase counts cycles since the trigger, so that it never drifts. Everything follows from
+// it, chance included: the same place always gives the same value.
 struct Lfo
 {
     double cycles = 0;
     double seconds = 0;
-    float out = 0;
+    float out = 0, outY = 0;
+    uint32_t seed = 0;           // Sample & Hold: another series for each note
     bool fresh = true;
 
-    void trigger() noexcept { cycles = 0; seconds = 0; fresh = true; }
-    float advance (const LfoSettings& s, const ShapeTable& t, double samples, double rate) noexcept
+    void trigger (uint32_t s = 0) noexcept { cycles = 0; seconds = 0; fresh = true; seed = s; }
+    void advance (const LfoSettings& s, const LfoCurves& t, double samples, double rate) noexcept
     {
         cycles += s.cyclesPerSample * samples;
         if (s.mode != LfoSettings::Envelope && cycles > 1048576) cycles -= 1048576; // even, for ping-pong
-        return update (s, t, samples, rate);
+        update (s, t, samples, rate);
     }
     // When something else gives the position (the host's transport).
-    float placeAt (double c, const LfoSettings& s, const ShapeTable& t, double samples, double rate) noexcept { cycles = c; return update (s, t, samples, rate); }
+    void placeAt (double c, const LfoSettings& s, const LfoCurves& t, double samples, double rate) noexcept { cycles = c; seed = 0; update (s, t, samples, rate); }
 
-    float position (const LfoSettings& s, const ShapeTable& t) const noexcept
+    float position (const LfoSettings& s, const LfoCurves& t) const noexcept { return at (cycles + double (s.phase), s, t); }
+
+private:
+    static float at (double c, const LfoSettings& s, const LfoCurves& t) noexcept
     {
-        double c = cycles;
         if (s.mode == LfoSettings::Envelope)
         {
-            c += double (s.phase);
-            if (c >= 1) c = t.loopStart >= 0 && t.loopStart < 0.999f ? double (t.loopStart) + std::fmod (c - double (t.loopStart), 1.0 - double (t.loopStart)) : 1;
+            const double loop = double (t.x.loopStart);
+            if (c >= 1) c = s.kind == LfoKind::Drawn && loop >= 0 && loop < 0.999 ? loop + std::fmod (c - loop, 1.0 - loop) : 1;
             return s.direction == LfoSettings::Reverse ? 1 - float (c) : float (c);
         }
-        c += double (s.phase);
         if (s.direction == LfoSettings::PingPong)
         {
             c = c - 2 * std::floor (c * 0.5);
@@ -80,21 +108,34 @@ struct Lfo
         c -= std::floor (c);
         return s.direction == LfoSettings::Reverse ? 1 - float (c) : float (c);
     }
-
-private:
-    float update (const LfoSettings& s, const ShapeTable& t, double samples, double rate) noexcept
+    void read (double c, const LfoSettings& s, const LfoCurves& t, float& x, float& y) const noexcept
+    {
+        if (s.kind == LfoKind::Drawn) { x = t.x.at (at (c, s, t)); y = 0; return; }
+        if (s.kind == LfoKind::Path) { const float p = at (c, s, t); x = t.x.at (p); y = t.y.at (p); return; }
+        // These two go on from one turn to the next.
+        if (s.mode == LfoSettings::Envelope) c = std::min (c, 1 - 1e-9);
+        if (s.direction == LfoSettings::Reverse) c = -c;
+        if (s.direction == LfoSettings::PingPong) { c -= 128 * std::floor (c / 128); if (c > 64) c = 128 - c; }
+        if (s.kind != LfoKind::Hold) { chaosAt (s.kind, c, x, y); return; }
+        Random r;
+        r.seed (uint64_t (int64_t (std::floor (c))) + (uint64_t (seed) << 32));
+        x = r.uni(); y = r.uni();
+    }
+    void update (const LfoSettings& s, const LfoCurves& t, double samples, double rate) noexcept
     {
         seconds += samples / rate;
-        float y = t.at (position (s, t));
+        float x, y;
+        read (cycles + double (s.phase), s, t, x, y);
         if (s.delay > 0 || s.rise > 0)
         {
             const float w = seconds < double (s.delay) ? 0.0f : s.rise > 0 ? std::min (1.0f, float ((seconds - double (s.delay)) / double (s.rise))) : 1.0f;
-            const float start = t.at (s.phase - std::floor (s.phase));
-            y = start + (y - start) * w;
+            float x0, y0;
+            read (double (s.phase) - std::floor (double (s.phase)), s, t, x0, y0);
+            x = x0 + (x - x0) * w; y = y0 + (y - y0) * w;
         }
-        if (s.smooth > 0 && ! fresh) y = out + (y - out) * float (1 - std::exp (-samples / (rate * double (s.smooth))));
+        if (s.smooth > 0 && ! fresh) { const float k = float (1 - std::exp (-samples / (rate * double (s.smooth)))); x = out + (x - out) * k; y = outY + (y - outY) * k; }
         fresh = false;
-        return out = y;
+        out = x; outY = y;
     }
 };
 }

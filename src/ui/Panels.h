@@ -79,15 +79,21 @@ private:
     juce::String tableName;
 };
 
-struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread; }; // where they are in the registry
+struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread, y; }; // where they are in the registry
 FilterParams paramsOf (int filter);
+bool goesThrough (Ui&, int source, int filter);
+void sendThrough (Ui&, int source, bool first, bool second);
 void filterTypeMenu (Ui&, juce::Component& at, int now, std::function<void (int)> chosen); // by families
 
 // The response of a filter as it is now. Dragging: cutoff across, resonance up.
 class FilterView final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
 {
 public:
-    FilterView (Ui&, FilterParams, int filter = -1); // filter: one of the two of the voices
+    // filter: one of the two of the voices. get, set: the filter the user drew.
+    using Drawn = std::shared_ptr<const DrawnFilter>;
+    FilterView (Ui&, FilterParams, std::function<Drawn()> get, std::function<void (Drawn)> set, int filter = -1);
+    ~FilterView() override { ui.closePopupOf (this); }
+    void resized() override { edit.setBounds (getWidth() - 44, 4, 40, 17); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -99,6 +105,10 @@ private:
     FilterParams at;
     int filter;
     FilterSettings shown;
+    std::function<Drawn()> get;
+    std::function<void (Drawn)> set;
+    Drawn drawn;
+    Push edit;
     bool on = false;
     std::array<float, points> db {}, right {};
     float startX = 0, startY = 0;

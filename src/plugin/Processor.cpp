@@ -113,8 +113,9 @@ std::shared_ptr<const Effect> Processor::effect (int slot) const { const juce::S
 // The names and the ranges that a host shows follow the modules.
 void Processor::tellHost (const FxPatch& old, const FxPatch& now)
 {
-    for (size_t i = 0; i < old.slots.size(); ++i)
-        if (old.slots[i].type != now.slots[i].type) { updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); return; }
+    const auto type = [] (const FxPatch& p, size_t i) { return i < p.slots.size() ? p.slots[i].type : -1; }; // a step of undo keeps fewer
+    for (size_t i = 0; i < size_t (kFxSlots); ++i)
+        if (type (old, i) != type (now, i)) { updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); return; }
 }
 
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -307,14 +308,19 @@ template <class F> static void usualCurves (Patch& p, F&& each)
 }
 static void lighten (Patch& p)
 {
+    while (! p.fx.slots.empty() && p.fx.slots.back() == FxPatch::Slot()) p.fx.slots.pop_back();
+    p.fx.slots.shrink_to_fit();
     while (! p.routes.empty() && p.routes.back() == Route()) p.routes.pop_back();
     p.routes.shrink_to_fit();
     usualCurves (p, [] (Shape& c, const Shape& usual) { if (c == usual) std::vector<ShapePoint>().swap (c.points); });
+    static const Path usual;
+    for (auto& x : p.paths) if (x == usual) decltype (x.points)().swap (x.points);
 }
 static void complete (Patch& p)
 {
-    p.routes.resize (size_t (P::numRoutes));
+    p.routes.resize (size_t (P::numRoutes)); p.fx.slots.resize (size_t (kFxSlots));
     usualCurves (p, [] (Shape& c, const Shape& usual) { if (c.points.empty()) c = usual; });
+    for (auto& x : p.paths) if (x.points.empty()) x = Path();
 }
 
 void Processor::pack (Step& s, const Step* previous)

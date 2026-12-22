@@ -188,6 +188,14 @@ TEST_CASE ("A preset file keeps the sound and what is said about it", "[quick]")
     outside.deleteFile();
 }
 
+TEST_CASE ("Numbers with too many digits in a damaged state are refused", "[quick]")
+{
+    CHECK (state::fromJson (R"({"a": [1.5e-3, -2.25E+2, 0.12345678901234567890123, 123456789012]})")["a"].size() == 4);
+    CHECK (double (state::fromJson (R"({"a": 1.5e-3})")["a"]) == 0.0015);
+    CHECK (state::fromJson (R"({"e99999999999 \" 99999999999999999999": 1})").isObject()); // a name is not a number
+    CHECK (state::fromJson (R"({"a": 1e6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 1.5E-6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 99999999999999999999})").isVoid());
+}
+
 TEST_CASE ("The library: search, favourites, packs", "[quick]")
 {
     const Home home;

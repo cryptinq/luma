@@ -69,7 +69,7 @@ def windows(built, out, work):
     with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted((built / f"VST3/{NAME}.vst3").rglob("*")):
             if f.is_file():
-                z.write(f, f"{name}/{NAME}.vst3/{f.relative_to(built / 'VST3/{NAME}.vst3')}")
+                z.write(f, f"{name}/{NAME}.vst3/{f.relative_to(built / f'VST3/{NAME}.vst3')}")
         z.write(built / f"Standalone/{NAME}.exe", f"{name}/{NAME}.exe")
         z.write(ROOT / "LICENSE", f"{name}/License.txt")
         z.write(CONTENT, f"{name}/License of the content.txt")

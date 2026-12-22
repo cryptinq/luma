@@ -21,7 +21,7 @@ jobs:
     if: ${{ !inputs.only || inputs.only == 'linux' }}
     runs-on: ubuntu-latest
     container: ubuntu:22.04
-    timeout-minutes: 90
+    timeout-minutes: 70
     steps:
       - name: Packages
         run: |
@@ -51,7 +51,7 @@ jobs:
     name: macOS
     if: ${{ !inputs.only || inputs.only == 'macos' }}
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with: { submodules: true, fetch-depth: 0 }
@@ -74,7 +74,7 @@ jobs:
     name: Windows
     if: ${{ !inputs.only || inputs.only == 'windows' }}
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 70
     env: { CL: /MP }
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,7 @@ jobs:
     name: Sanitizer ${{ matrix.kind }}
     if: ${{ !inputs.only || inputs.only == 'sanitizers' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:

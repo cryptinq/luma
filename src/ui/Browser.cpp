@@ -217,15 +217,22 @@ static juce::String without (const juce::String& name, const juce::StringArray& 
     const bool mine = std::any_of (missing.begin(), missing.end(), [] (auto& m) { return ! m.contains (state::notInThisVersion); });
     return "\"" + name + "\" plays without " + missing.joinIntoString (", ") + (mine ? ": put it back in " + state::userFolder().getFullPathName() : juce::String());
 }
+// The responses of its convolutions, cut up here rather than when the sound is taken; the caller holds them until then.
+static std::vector<std::shared_ptr<const Impulse>> responses (const Sound& s, double rate)
+{
+    std::vector<std::shared_ptr<const Impulse>> all;
+    if (rate > 0) for (auto& slot : s.patch.fx.slots) if (slot.type == FxKind::Convolution) all.push_back (Impulse::of (slot.impulse, rate));
+    return all;
+}
 void Browser::make (std::function<Sound (juce::String&)> work, const juce::String& after)
 {
     ++working;
     say ("Working...");
-    ui.inBackground ([work, after, id = ++asked, self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ui.inBackground ([work, after, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         juce::String word;
         auto s = std::make_shared<Sound> (work (word));
-        return [s, word, after, id, self]
+        return [s, ready = responses (*s, rate), word, after, id, self]
         {
             if (! self) return;
             --self->working;
@@ -257,12 +264,12 @@ void Browser::load (const juce::String& id)
     }
     const auto old = std::exchange (current, id);
     ++working;
-    ui.inBackground ([e = *it, old, id = ++asked, self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ui.inBackground ([e = *it, old, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         auto s = std::make_shared<Sound>();
         juce::StringArray missing;
         const auto r = state::load (e, *s, missing);
-        return [s, r, e, missing, old, id, self]
+        return [s, ready = responses (*s, rate), r, e, missing, old, id, self]
         {
             if (! self) return;
             --self->working;

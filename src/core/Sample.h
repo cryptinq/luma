@@ -15,6 +15,10 @@ public:
     // circular: the end meets the beginning. Filters the lower rates: never on the audio thread.
     static std::shared_ptr<const Sample> create (std::string name, double rate, std::vector<float> left, std::vector<float> right, bool circular = false);
 
+    // Computed impulse responses, for the convolution. Made when they are first asked for, the same everywhere.
+    static const std::vector<const char*>& roomNames();
+    static std::shared_ptr<const Sample> room (int index);
+
     const std::string& name() const { return title; }
     double rate() const noexcept { return hz; }
     int length() const noexcept { return levels[0].length; }

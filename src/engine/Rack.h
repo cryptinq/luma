@@ -33,12 +33,13 @@ public:
     void sleep() noexcept;                       // everything has died away: the next sound starts afresh
     void rest() noexcept;                        // nothing sounds: changes are taken at once
     void render (int rack, float* l, float* r, int n) noexcept;
-    bool silent() const noexcept;                // no tail left
+    bool silent (int rack = -1) const noexcept;  // no tail left; -1: anywhere
+    bool empty (int rack) const noexcept { return ! used[size_t (rack)]; }
 
 private:
     struct Node
     {
-        int slot = 0, type = 0, rack = 0;
+        int slot = 0, type = 0, rack = 0, parent = -1, lane = 0; // parent: the slot of its splitter
         uint32_t id = 0;
         Effect* effect = nullptr;
         const FxCurves* curves = nullptr;
@@ -72,6 +73,9 @@ private:
     bool waiting = false;
     std::array<Node, kFxSlots> run;              // what is heard, rack after rack, in the order of the sound
     int count = 0, calm = 0;
+    std::array<bool, kRacks> used {};
+    void run1 (Node&, int at, float* l, float* r, int n) noexcept;
+    void soundOf (int at, float* l, float* r, int n) noexcept;
     bool changing = false;
 };
 }

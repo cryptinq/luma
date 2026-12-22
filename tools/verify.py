@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 SYSTEM = platform.system()  # Linux, Darwin, Windows
 EXE = ".exe" if SYSTEM == "Windows" else ""
-DONE_PHASE = 7  # last phase whose criteria are met; raised at the end of each phase
+DONE_PHASE = 8  # last phase whose criteria are met; raised at the end of each phase
 
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.
@@ -63,6 +63,13 @@ MEASURES = [
     (7, "fuzz", "<=", 0, "faults"),
     (7, "preset_change", "<=", -60, "dB"),
     (7, "factory_presets", "<=", 0, "to correct"),
+    (8, "mixer_routing", "<=", -100, "dB"),
+    (8, "splitters", "<=", 0.1, "dB"),
+    (8, "splitter_mid_side", "<=", -120, "dB"),
+    (8, "convolution", "<=", -90, "dB"),
+    (8, "click_mixer", "<=", -60, "dB"),
+    (8, "lfo_kinds", "<=", -100, "dB"),
+    (8, "filter_drawn", "<=", 0.5, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
@@ -171,6 +178,8 @@ def build(b):
         code, out = run(heavy(["cmake", "--build", b, "--config", "Release"]))
     row("build", f"{time.time() - t:.0f} s", "exit code 0", code == 0)
     if code:
+        for l in [l for l in out.splitlines() if re.search(r"\berror\b", l)][:20]: # what other files print hides them
+            print("      | " + l)
         tail(out, 40)
     return code == 0
 
@@ -183,8 +192,8 @@ def tests(b, phase, quick):
     with tempfile.TemporaryDirectory() as tmp:
         measures, junit = Path(tmp) / "m.jsonl", Path(tmp) / "r.xml"
         spec = ["[quick]"] if quick else []
-        code, out = run(heavy(screen([binary(b, "houle-tests"), *spec, "--reporter", f"junit::out={junit}", "--reporter", "console"])),
-                        timeout=7200, env={"HOULE_MEASURES": str(measures)})
+        code, out = run(heavy(screen([binary(b, "houle-tests"), *spec, "-d", "yes", "--reporter", f"junit::out={junit}", "--reporter", "console"])),
+                        timeout=3000, env={"HOULE_MEASURES": str(measures)})
         cases, bad = 0, []
         if junit.exists():
             for c in ET.parse(junit).getroot().iter("testcase"):
@@ -194,7 +203,8 @@ def tests(b, phase, quick):
         ok = code == 0 and cases > 0 and not bad
         row("unit tests", f"{cases - len(set(bad))}/{cases}", "all, none skipped", ok)
         if not ok:
-            tail(out, 60)
+            # The durations say which test was running when the time ran out: the one after the last that is named.
+            tail("\n".join(x for x in out.splitlines() if not re.match(r"\s*\d+\.\d+ s: ", x)) if code != 124 else out, 60)
         got = {}
         if measures.exists():
             for line in measures.read_text().splitlines():

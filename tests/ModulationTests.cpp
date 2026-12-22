@@ -141,6 +141,37 @@ TEST_CASE ("MIDI sources reach the matrix", "[quick]")
     }
 }
 
+TEST_CASE ("Every source that is offered moves something", "[quick]")
+{
+    for (int s = 1; s < Source::Count; ++s)
+    {
+        if (! sourceInfo (s).available) continue;
+        CAPTURE (sourceInfo (s).id);
+        Engine e;
+        Patch p;
+        const int d = P::osc (0, P::OscPan);
+        p.routes[0] = { s, Source::None, d };
+        e.setPatch (p);
+        e.setParam (P::matrix (0), 1); e.setParam (P::env (0, P::EnvRelease), 1); e.setParam (P::sourceOn (P::SourceSub), 1); e.setParam (P::sourceOn (P::SourceNoise), 1);
+        for (int o = 0; o < P::numOscs; ++o) e.setParam (P::osc (o, P::OscOn), 1);
+        for (int f = 0; f < P::numFilters; ++f) e.setParam (P::filter (f, P::FltOn), 1);
+        for (int o = 0; o < P::numSources; ++o) { e.setParam (P::sourceRoute (o), 0); e.setParam (P::sourceBalance (o), 0.5f); }
+        for (int m = 0; m < P::numMacros; ++m) e.setParam (P::macro (m), 0.6f);
+        for (int l = 0; l < P::numLfos; ++l) e.setParam (P::lfo (l, P::LfoType), 0.25f);
+        const auto e3 = [] (int a, int b, int c) { return MidiEvent { 0, uint8_t (a), uint8_t (b), uint8_t (c) }; };
+        std::vector<MidiEvent> events { e3 (0x90, 60, 90), e3 (0x90, 67, 50), e3 (0xB0, 1, 90), e3 (0xE0, 0, 100), e3 (0xD0, 50, 0), e3 (0xA0, 67, 70), e3 (0x80, 60, 40), e3 (0x80, 67, 45) };
+        std::vector<float> l (512), r (512);
+        float low = 1, high = 0;
+        for (int i = 0; i < 200; ++i)
+        {
+            const bool now = i % 10 == 0 && size_t (i / 10) < events.size();
+            e.process (l.data(), r.data(), 512, now ? &events[size_t (i / 10)] : nullptr, now, {});
+            low = std::min (low, e.shownValue (d)); high = std::max (high, e.shownValue (d));
+        }
+        CHECK (std::max (high - 0.5f, 0.5f - low) > 0.01f);
+    }
+}
+
 // A sound where everything that can be stored differs from the default.
 static void scramble (Processor& p, uint32_t seed)
 {

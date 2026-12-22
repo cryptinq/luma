@@ -242,6 +242,7 @@ std::vector<ParamInfo> build()
         b.add (i + "smooth", n + "Smooth", 0, 2, 0, Unit::Seconds, Curve::Power, 4);
         b.choice (i + "direction", n + "Direction", { "Forward", "Reverse", "Ping-pong" }, 0);
         b.toggle (i + "mono", n + "Mono", false);
+        b.choice (i + "type", n + "Type", { "Drawn", "Path", "Lorenz", "Rossler", "Sample & Hold" }, 0);
     }
     assert (int (b.list.size()) == P::oscBase);
 
@@ -329,6 +330,7 @@ std::vector<ParamInfo> build()
         b.add (i + "level", n + "Level", 0, 2, 1, Unit::Gain, Curve::Linear);
         b.add (i + "spread", n + "Stereo Offset", -48, 48, 0, Unit::Semitones);
         b.level (i + "key_track", n + "Key Tracking", 0);
+        b.level (i + "y", n + "Y", 0.5f); // of the drawn filter, whose X is Var
     }
     b.toggle ("filter_series", "Filter 1 into Filter 2", false);
     b.integer ("vary_steps", "Variation Steps", 1, P::maxVarySteps, 1);
@@ -350,6 +352,30 @@ std::vector<ParamInfo> build()
         b.level (i + "mix", n + "Mix", 1);
         for (int k = 1; k <= P::FxSlotParams - P::FxFirst; ++k) b.add (i + "p" + std::to_string (k), n + "Parameter " + std::to_string (k), 0, 1, 0);
     }
+
+    from = b.list.size();
+    static const char* const strips[][2] = { { "osc_a", "Osc A" }, { "osc_b", "Osc B" }, { "osc_c", "Osc C" }, { "sub", "Sub" }, { "noise", "Noise" }, { "filter1", "Filter 1" }, { "filter2", "Filter 2" } };
+    static_assert (std::size (strips) == P::numStrips);
+    for (auto& [id, name] : strips)
+    {
+        const std::string i = std::string (id) + "_", n = std::string (name) + " ";
+        b.choice (i + "out", n + "Output", { "Main", "Bus 1", "Bus 2", "Direct", "None" }, 0);
+        b.level (i + "bus1", n + "to Bus 1", 0).decibels = 2; b.level (i + "bus2", n + "to Bus 2", 0).decibels = 2;
+        b.toggle (i + "mute", n + "Mute", false);
+        b.level (i + "amount", n + "Output Amount", 1).decibels = 2; b.level (i + "direct", n + "to Direct", 0).decibels = 2;
+    }
+    for (int f = 0; f < P::numFilters; ++f) b.add ("filter" + std::to_string (f + 1) + "_pan", "Filter " + std::to_string (f + 1) + " Pan", -1, 1, 0, Unit::Pan);
+    voice (from);
+    static const char* const mixes[][2] = { { "main", "Main" }, { "bus1", "Bus 1" }, { "bus2", "Bus 2" }, { "direct", "Direct" } };
+    for (auto& [id, name] : mixes)
+    {
+        const std::string i = std::string (id) + "_", n = std::string (name) + " ";
+        b.add (i + "level", n + "Level", 0, 2, 1, Unit::Gain, Curve::Power, 2);
+        b.add (i + "pan", n + "Pan", -1, 1, 0, Unit::Pan);
+        b.toggle (i + "mute", n + "Mute", false);
+    }
+    b.choice ("bus1_out", "Bus 1 Output", { "Main", "Main Effects", "Bus 2", "Direct" }, 0);
+    b.choice ("bus2_out", "Bus 2 Output", { "Main", "Main Effects", "Bus 1", "Direct" }, 0);
     assert (int (b.list.size()) == P::Count);
     return std::move (b.list);
 }

@@ -2,6 +2,10 @@
 #include <catch2/catch_approx.hpp>
 #include "plugin/Processor.h"
 #include "ui/Editor.h"
+#include "ui/Mixer.h"
+#include "ui/Movement.h"
+#include "state/TableFile.h"
+#include "UserFolder.h"
 using namespace houle;
 
 TEST_CASE ("Editor: opens at its normal size, then remembers the one that was chosen", "[quick]")
@@ -375,4 +379,217 @@ TEST_CASE ("The displays of the effects follow the sound", "[quick]")
         for (int y = 0; y < quiet.getHeight(); ++y) for (int x = 0; x < quiet.getWidth(); ++x) changed += quiet.getPixelAt (x, y) != loud.getPixelAt (x, y);
         if (t == FxKind::Eq || t == FxKind::Compressor) CHECK (changed > 200); // its spectrum, its reduction
     }
+}
+
+TEST_CASE ("Mixer page: every control moves its own parameter, and racks open from there", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    CHECK (editor.content.showPage ("mix")); editor.frame();
+    auto* page = findPart<MixPage> (editor.content, [] (MixPage&) { return true; });
+    REQUIRE (page != nullptr);
+    std::vector<int> knobs, choices;
+    for (int s = 0; s < P::numStrips; ++s) { for (int k : { int (P::StripBus1), int (P::StripBus2), int (P::StripAmount), int (P::StripDirect) }) knobs.push_back (P::strip (s, k)); choices.push_back (P::strip (s, P::StripOut)); }
+    for (int s = 0; s < P::numSources; ++s) knobs.push_back (P::sourceBalance (s));
+    for (int m = 0; m < 4; ++m) for (int k : { int (P::MixPan), int (P::MixLevel) }) knobs.push_back (P::mixStrip (m, k));
+    for (int f = 0; f < P::numFilters; ++f) { knobs.push_back (P::filterPan (f)); knobs.push_back (P::filter (f, P::FltLevel)); }
+    for (int o = 0; o < P::numOscs; ++o) { knobs.push_back (P::osc (o, P::OscPan)); knobs.push_back (P::osc (o, P::OscLevel)); }
+    choices.push_back (P::busOut (0)); choices.push_back (P::busOut (1));
+    for (int d : knobs)
+    {
+        CAPTURE (registry()[size_t (d)].id);
+        auto* knob = dynamic_cast<Floater*> (findControl (*page, d));
+        REQUIRE (knob != nullptr);
+        const auto c = knob->disc().getCentre();
+        const float before = p.parameter (d).getValue();
+        mouse (*knob, c, c.translated (0, before > 0.5f ? 30.0f : -30.0f));
+        CHECK (std::fabs (p.parameter (d).getValue() - before) > 0.05f);
+    }
+    for (int d : choices) { CAPTURE (registry()[size_t (d)].id); auto* c = findPart<Choice> (*page, [&] (Choice& x) { return x.dropParam() == d; }); REQUIRE (c != nullptr); const float before = p.parameter (d).getValue(); c->keyPressed (juce::KeyPress (juce::KeyPress::downKey)); CHECK (p.parameter (d).getValue() != before); }
+    int mutes = 0;
+    for (auto* strip : page->getChildren())
+        if (auto* m = findPart<Switch> (*strip, [] (Switch& s) { return s.getButtonText() == "M"; })) { m->triggerClick(); ++mutes; }
+    CHECK (mutes == P::numStrips + 4);
+    editor.frame();
+
+    // As many effects as a rack can hold are all there.
+    for (int i = 0; i < 20; ++i) REQUIRE (module::addEffect (p, 2, FxKind::Eq) >= 0);
+    editor.frame();
+    int listed = 0;
+    std::function<void (juce::Component&)> count = [&] (juce::Component& c) { if (auto* s = dynamic_cast<Switch*> (&c); s && s->getButtonText() == "EQ" && s->getHeight() > 10) ++listed; for (auto* k : c.getChildren()) count (*k); };
+    count (*page); CHECK (listed == 20);
+    while (p.patch().fx.racks[2].size() > 0) module::removeEffect (p, p.patch().fx.racks[2][0]);
+
+    // The effects of a mix are listed in its strip, those of the lanes too.
+    REQUIRE (module::addEffect (p, 1, FxKind::SplitLowHigh) == 0);
+    REQUIRE (module::addEffect (p, { 1, 0, 1 }, FxKind::Reverb) == 1);
+    editor.frame();
+    auto* bus = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle() == "BUS 1"; });
+    REQUIRE (bus != nullptr);
+    for (int t : { int (FxKind::SplitLowHigh), int (FxKind::Reverb) }) CHECK (findPart<Switch> (*bus, [&] (Switch& x) { return x.getButtonText() == fxTypes()[size_t (t)].name; }) != nullptr);
+    findPart<Push> (*bus, [] (Push& b) { return b.getButtonText() == "EFFECTS"; })->onClick();
+    editor.frame();
+    auto* fx = findPart<FxPage> (editor.content, [] (FxPage&) { return true; });
+    REQUIRE (fx != nullptr); CHECK (fx->isShowing() == e->isShowing()); CHECK (fx->isVisible());
+    CHECK (findPart<EffectPanel> (*fx, [] (EffectPanel& x) { return x.slot == 1; }) != nullptr);
+    e->createComponentSnapshot (e->getLocalBounds());
+}
+
+TEST_CASE ("Racks and lanes: modules go from one to the other by dragging", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("fx"); editor.frame();
+    auto* page = findPart<FxPage> (editor.content, [] (FxPage&) { return true; });
+    REQUIRE (page != nullptr);
+    module::addEffect (p, 0, FxKind::Drive); module::addEffect (p, 0, FxKind::SplitThree); module::addEffect (p, 0, FxKind::Reverb);
+    const auto lanes = [&] { const auto q = p.patch(); return q.fx.slots[1].lanes; };
+    const auto rack = [&] { const auto q = p.patch(); return q.fx.racks[0]; };
+    const auto row = [&] (const juce::String& title) { editor.frame(); auto* r = findPart<juce::Component> (*page, [&] (juce::Component& c) { return c.getTitle() == title; }); REQUIRE (r != nullptr); return r; };
+    using V = std::vector<int>;
+    // Rows: Distortion 0, splitter 1, Low 2, Mid 3, High 4, Reverb 5; 30 pixels each.
+    auto* r = row ("Reverb, in the rack");
+    mouse (*r, { 60, 15 }, { 60, 15 - 45 });        // under Mid
+    CHECK (rack() == V { 0, 1 }); CHECK (lanes()[1] == V { 2 });
+    r = row ("Distortion, in the rack");
+    mouse (*r, { 60, 15 }, { 60, 15 + 135 });       // under the reverb, in its lane
+    CHECK (rack() == V { 1 }); CHECK (lanes()[1] == V { 2, 0 });
+    p.undo(); CHECK (rack() == V { 0, 1 }); CHECK (lanes()[1] == V { 2 }); p.redo();
+    // A lane inside a lane does not exist: a splitter stays in the rack.
+    module::addEffect (p, 0, FxKind::SplitMidSide);
+    r = row ("Mid / Side, in the rack");
+    mouse (*r, { 60, 15 }, { 60, 15 - 100 });
+    CHECK (rack().size() == 2); CHECK (lanes()[1] == V { 2, 0 });
+    // Out of the lane, at the left edge or above everything.
+    r = row ("Reverb, in the rack");
+    mouse (*r, { 60, 15 }, { 60, -200 });
+    CHECK (rack()[0] == 2); CHECK (lanes()[1] == V { 0 });
+    // Nor is it pasted there.
+    module::paste (p, module::Fx1, module::copy (p, module::Fx1 + 1), true); CHECK (p.patch().fx.slots[0].type == FxKind::Drive);
+    // The splitter leaves with what it holds, in one step of undo.
+    module::removeEffect (p, 1); CHECK (p.patch().fx.slots[0].type < 0); CHECK (p.patch().fx.slots[1].type < 0);
+    p.undo(); CHECK (lanes()[1] == V { 0 });
+    // Everything goes from a rack to another.
+    module::moveEffect (p, 1, 2, 0); CHECK (p.patch().fx.racks[2] == V { 1 }); CHECK (lanes()[1] == V { 0 });
+    page->showRack (2); editor.frame();
+    CHECK (findPart<EffectPanel> (*page, [] (EffectPanel& x) { return x.slot == 0; }) != nullptr);
+    CHECK (findPart<EffectPanel> (*page, [] (EffectPanel& x) { return x.slot == 2; }) == nullptr);
+    e->createComponentSnapshot (e->getLocalBounds());
+    juce::MemoryBlock d; p.getStateInformation (d);
+    Processor q; q.setStateInformation (d.getData(), int (d.getSize()));
+    CHECK (q.patch().fx == p.patch().fx);
+}
+
+static void twice (juce::Component& c, juce::Point<float> at)
+{
+    const auto now = juce::Time::getCurrentTime();
+    c.mouseDoubleClick (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &c, &c, now, at, now, 2, false));
+}
+
+TEST_CASE ("The square of an LFO: points, freehand, keys", "[quick]")
+{
+    Processor p;
+    juce::Component root;
+    Ui ui (p, root);
+    const auto path = [&] { return p.patch().paths[2]; };
+    const auto at = [] (PathPoint q) { return juce::Point<float> (8 + q.x * 200, 108 - q.y * 100); };
+    p.edit ([] (Patch& q) { q.paths[2] = {}; q.paths[2].points = { { 0.1f, 0.1f }, { 0.9f, 0.1f }, { 0.5f, 0.9f } }; });
+    SquareView w (ui, 2);                                // 200 x 100 inside
+    w.setSize (216, 116);
+    mouse (w, at ({ 0.9f, 0.1f }), at ({ 0.7f, 0.3f }));
+    CHECK (path().points[1].x == Catch::Approx (0.7f).margin (0.01)); CHECK (path().points[1].y == Catch::Approx (0.3f).margin (0.01));
+    w.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)); CHECK (path().points[1].x == Catch::Approx (0.73f).margin (0.01));
+    twice (w, at ({ 0.3f, 0.5f })); CHECK (path().points.size() == 4); // on the side from the last to the first
+    CHECK (path().points[3].x == Catch::Approx (0.3f).margin (0.01));
+    twice (w, at ({ 0.3f, 0.5f })); CHECK (path().points.size() == 3);
+    mouse (w, at ({ 0.1f, 0.1f }), at ({ 0.1f, 0.1f }));
+    for (int i = 0; i < 4; ++i) w.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+    CHECK (path().points.size() >= 2);                   // never less than a line
+    w.freehand = true;
+    mouse (w, at ({ 0.1f, 0.2f }), at ({ 0.9f, 0.8f }));
+    CHECK (path().points.size() >= 2);
+    for (auto& f : factoryPaths()) { CHECK (f.second.points.size() >= 2); for (auto& q : f.second.points) CHECK ((q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)); }
+    for (int kind = LfoKind::Path; kind < LfoKind::Count; ++kind) { w.kind = kind; w.createComponentSnapshot (w.getLocalBounds()); }
+}
+
+TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", "[quick]")
+{
+    Processor p;
+    juce::Component root;
+    Ui ui (p, root);
+    std::shared_ptr<const DrawnFilter> filter = DrawnFilter::usual();
+    DrawnFilterEditor v (ui, [&] { return filter; }, [&] (std::shared_ptr<const DrawnFilter> f) { filter = f; }, P::filter (0, P::FltVar), P::filter (0, P::FltY));
+    v.setSize (560, 270);
+    const auto press = [&] (const char* text) { auto* b = findPart<Push> (v, [&] (Push& x) { return x.getButtonText() == text; }); REQUIRE (b != nullptr); b->onClick(); };
+    press ("3");
+    const auto state = [&] { return filter->states[2]; };
+    const size_t had = state().size();
+    const auto others = filter->states;
+    press ("+ ADD"); REQUIRE (state().size() == had + 1);
+    // The graph is 8, 34, 414 x 228: from 20 Hz to 20 kHz, 30 dB each way or as it says.
+    int found = -1;
+    for (float y = 40; y < 260 && found < 0; y += 6) for (float x = 12; x < 420 && found < 0; x += 6)
+    {
+        const auto before = state();
+        mouse (v, { x, y }, { x, y });
+        v.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+        for (size_t i = 0; i < before.size(); ++i) if (state()[i].hz > before[i].hz * 1.01f) found = int (i);
+        if (found >= 0)
+        {
+            const float hz = state()[size_t (found)].hz;
+            mouse (v, { x, y }, { x - 60, y });
+            CHECK (state()[size_t (found)].hz < hz * 0.6f);
+            const int kind = state()[size_t (found)].kind;
+            twice (v, { x - 60, y });
+            CHECK (state()[size_t (found)].kind == (kind + 1) % DrawnElement::Count);
+        }
+    }
+    REQUIRE (found >= 0);
+    v.keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+    v.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+    CHECK (state().size() == had);
+    for (int c : { 0, 1, 3 }) CHECK (filter->states[size_t (c)] == others[size_t (c)]); // the others were not touched
+    for (int i = 0; i < 40; ++i) press ("+ ADD");
+    CHECK (state().size() == size_t (DrawnFilter::most));
+    // The pad moves the two parameters.
+    mouse (v, { 560 - 130 + 61, 34 + 61 }, { 560 - 130 + 122 * 0.25f, 34 + 122 * 0.25f });
+    CHECK (p.parameter (P::filter (0, P::FltVar)).getValue() == Catch::Approx (0.25f).margin (0.01)); CHECK (p.parameter (P::filter (0, P::FltY)).getValue() == Catch::Approx (0.75f).margin (0.01));
+    v.createComponentSnapshot (v.getLocalBounds());
+}
+
+TEST_CASE ("An impulse response dropped on the convolution", "[quick]")
+{
+    const auto folder = juce::File::createTempFile ("houle");
+    const UserFolder mine (folder);
+    Processor p;
+    p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("fx");
+    REQUIRE (module::addEffect (p, 0, FxKind::Convolution) == 0);
+    editor.frame();
+    auto* panel = findPart<EffectPanel> (editor.content, [] (EffectPanel& x) { return x.slot == 0; });
+    REQUIRE (panel != nullptr);
+    auto& target = dynamic_cast<juce::FileDragAndDropTarget&> (*panel);
+    const auto file = folder.getChildFile ("Shed.wav");
+    folder.createDirectory();
+    table::Frames x (4 * kFrameSize); for (size_t i = 0; i < x.size(); ++i) x[i] = i == 0 ? 0.9f : 0.1f * std::sin (float (i));
+    REQUIRE (state::saveTable (file, x));
+    CHECK (target.isInterestedInFileDrag ({ file.getFullPathName() })); CHECK_FALSE (target.isInterestedInFileDrag ({ "a.txt" }));
+    const auto name = [&] { const auto q = p.patch(); return q.fx.slots[0].impulse ? q.fx.slots[0].impulse->name() : std::string(); };
+    const auto wait = [&] (const std::function<bool()>& until) { for (int i = 0; i < 500 && ! until(); ++i) { juce::Thread::sleep (5); editor.frame(); } };
+    target.filesDropped ({ file.getFullPathName() }, 0, 0);
+    wait ([&] { return name() == "Shed"; }); CHECK (name() == "Shed");
+    // A file that is not one says so and changes nothing.
+    const auto bad = folder.getChildFile ("Bad.wav"); bad.replaceWithText ("nothing");
+    target.filesDropped ({ bad.getFullPathName() }, 0, 0);
+    { int n = 0; wait ([&] { return ++n > 60; }); } CHECK (name() == "Shed");
+    // Kept with the project, wherever the file goes.
+    juce::MemoryBlock d; p.getStateInformation (d);
+    folder.deleteRecursively();
+    Processor q; q.setStateInformation (d.getData(), int (d.getSize()));
+    REQUIRE (q.patch().fx.slots[0].impulse); CHECK (q.patch().fx.slots[0].impulse->length() == p.patch().fx.slots[0].impulse->length());
+    p.undo(); CHECK (name() != "Shed");
 }

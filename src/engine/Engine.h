@@ -43,9 +43,13 @@ public:
     // What the interface shows: values as modulated for the last voice, and the sources.
     float shownValue (int index) const noexcept { const float v = shownValues[size_t (index)].load (std::memory_order_relaxed); return P::isFx (index) ? info (index).toReal (v) : v; } // the real value
     float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
+    float shownLfoOut (int l, int y) const noexcept { return shownOuts[size_t (l)][size_t (y)].load (std::memory_order_relaxed); } // x, then y
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
     bool heard() const noexcept { return loud.load (std::memory_order_relaxed); } // the last block was not silent
+    // Level of each strip of the mixer since the last question: the sources, the filters, then the four mixes.
+    void setMetering (bool on) noexcept { metering.store (on, std::memory_order_relaxed); }
+    float shownStrip (int s) noexcept { return stripPeaks[size_t (s)].exchange (0, std::memory_order_relaxed); }
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
@@ -97,6 +101,9 @@ private:
     float followed = 0;
     void render (float* l, float* r, int n) noexcept;
     void applyQuality() noexcept;
+    void place (Shared&, float k) noexcept;        // the switches of the mixer, turned within a few milliseconds
+    const LfoCurves& curvesOf (int l, int kind) const noexcept { return kind == LfoKind::Path ? plan->path[size_t (l)] : plan->lfo[size_t (l)]; }
+    void finish (float* l, float* r, int n) noexcept; // from the four mixes to the output
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
     Envelope::Settings envSettings (int index, const float* values, float times = 1) const noexcept;
     void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
@@ -120,6 +127,8 @@ private:
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
     const ModPlan* plan = nullptr;
     Slot<Sample> noiseSlot;
+    using DrawnSet = std::array<std::shared_ptr<const DrawnFilter>, P::numFilters>;
+    Slot<DrawnSet> drawnSlot;
     std::shared_ptr<const Wavetable> subTable = Wavetable::subShapes();
     std::array<Shape, size_t (P::numOscs) * 2> remapShapes;                                  // what the sets below were made from
     std::array<Slot<RemapSet>, size_t (P::numOscs) * 2> remapSlots;
@@ -157,14 +166,22 @@ private:
 
     HalfbandCoefs<12> fine { 0.044 };
     HalfbandCoefs<6> coarse { 0.25 };
-    Halfband<12> down2[2];
-    Halfband<6> down4[2];
-    float mix[2][kMaxSegment] {};
+    Halfband<12> down2[P::numMixes][2];
+    Halfband<6> down4[P::numMixes][2];
+    float mix[P::numMixes][2][kMaxSegment] {};     // main, the buses, direct
+    bool startMix = true;                          // the next step starts at its values
+    int since[P::numMixes] {};                     // samples since something was sent there
+    struct Ramp { float v = 0, d = 0; void to (float x, int n, bool snap) noexcept { if (snap) { v = x; d = 0; } else d = (x - v) / float (n); } float next() noexcept { return v += d; } bool any() const noexcept { return v != 0 || d != 0; } };
+    Ramp stripGain[P::numMixes][2], busTo[2][P::busPlaces];
+    std::atomic<bool> metering { false };
+    std::array<std::atomic<float>, P::numStrips + P::numMixes> stripPeaks {};
+    void meter (int s, const float* l, const float* r, int n, float gain = 1) noexcept;
     std::atomic<int> shownVoices { 0 };
     std::atomic<float> shownBpm { 120 };
     std::array<std::atomic<float>, P::Count> shownValues {};
     std::array<std::atomic<float>, Source::Count> shownSources {};
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
+    std::array<std::array<std::atomic<float>, 2>, kNumLfos> shownOuts {};
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};

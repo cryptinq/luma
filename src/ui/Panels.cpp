@@ -1,4 +1,5 @@
 #include "ui/Panels.h"
+#include "ui/Movement.h"
 #include "state/Factory.h"
 
 namespace houle
@@ -340,12 +341,12 @@ void OscPanel::resized()
 }
 
 // --- Filters
-static bool goesThrough (Ui& ui, int o, int f)
+bool goesThrough (Ui& ui, int o, int f)
 {
     const float b = ui.p.parameter (P::sourceBalance (o)).getValue();
     return ui.p.parameter (P::sourceRoute (o)).getValue() < 0.5f && (f == 0 ? b < 0.999f : b > 0.001f);
 }
-static void sendThrough (Ui& ui, int o, bool first, bool second)
+void sendThrough (Ui& ui, int o, bool first, bool second)
 {
     ui.p.beginEdit();
     ui.p.setParam (P::sourceRoute (o), first || second ? 0.0f : 1.0f);
@@ -356,10 +357,17 @@ static void sendThrough (Ui& ui, int o, bool first, bool second)
 FilterParams paramsOf (int f)
 {
     const auto at = [f] (int p) { return P::filter (f, p); };
-    return { at (P::FltOn), at (P::FltType), at (P::FltCutoff), at (P::FltRes), at (P::FltDrive), at (P::FltClean), at (P::FltVar), at (P::FltMix), at (P::FltLevel), at (P::FltSpread) };
+    return { at (P::FltOn), at (P::FltType), at (P::FltCutoff), at (P::FltRes), at (P::FltDrive), at (P::FltClean), at (P::FltVar), at (P::FltMix), at (P::FltLevel), at (P::FltSpread), at (P::FltY) };
 }
-FilterView::FilterView (Ui& u, FilterParams a, int f) : Live (u), at (a), filter (f)
+FilterView::FilterView (Ui& u, FilterParams a, std::function<Drawn()> g, std::function<void (Drawn)> s, int f)
+    : Live (u), at (a), filter (f), get (std::move (g)), set (std::move (s)), edit ("DRAW", [this]
+      {
+          auto e = std::make_unique<DrawnFilterEditor> (ui, get, set, at.var, at.y);
+          e->setSize (560, 270);
+          ui.showPopup (std::move (e), ui.root.getLocalArea (this, edit.getBounds()), this);
+      }, "Opens the four drawn filters")
 {
+    addChildComponent (edit);
     setTitle ("Filter response");
     setTooltip ("Drag: cutoff from left to right, resonance upwards");
     shown.cutoff = -1;
@@ -372,11 +380,16 @@ void FilterView::tick()
     s.type = int (now (at.type)); s.cutoff = now (at.cutoff); s.resonance = now (at.resonance); s.var = now (at.var); s.mix = now (at.mix); s.level = now (at.level);
     s.spread = now (at.spread) * 0.5f; s.drive = now (at.drive); s.clean = now (at.clean) > 0.5f;
     if (filter >= 0) if (const float c = ui.p.engine.shownCutoff (filter); c > 0) s.cutoff = c; // key tracking and variation included
+    s.y = now (at.y);
+    const bool draws = juce::String (filterTypes()[size_t (s.type)].id) == "drawn";
+    const auto d = draws ? get() : nullptr;
+    s.drawn = d.get();
+    edit.setVisible (draws);
     const bool o = now (at.on) > 0.5f;
     const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
-    if (o == on && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
+    if (o == on && d == drawn && ! far (s.y, shown.y) && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
         && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
-    shown = s; on = o;
+    shown = s; on = o; drawn = d;
     std::array<float, points> f;
     for (int i = 0; i < points; ++i) f[size_t (i)] = 20 * std::pow (1000.0f, float (i) / (points - 1));
     filterResponse (s, 96000, f.data(), db.data(), points, right.data(), 8192); // drawn many times a second
@@ -440,12 +453,12 @@ void FilterView::mouseDrag (const juce::MouseEvent& e)
 
 FilterPanel::FilterPanel (Ui& u, int f)
     : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"), menu (u, module::Filter1 + f),
-      name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, paramsOf (f), f)
+      name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, paramsOf (f), [&u, f] { return u.patch().drawn[size_t (f)]; }, [&u, f] (FilterView::Drawn d) { u.p.edit ([&] (Patch& p) { p.drawn[size_t (f)] = d; }); }, f)
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &menu, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, P::filter (f, p), c, h))); };
     add (P::FltCutoff, "CUTOFF"); add (P::FltRes, "RES", "resonance. At the maximum, most types sing by themselves"); add (P::FltDrive, "DRIVE"); add (P::FltVar, "VAR", "depends on the type");
-    add (P::FltMix, "MIX"); add (P::FltLevel, "LEVEL"); add (P::FltSpread, "OFFSET", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "KEY", "the cutoff follows the keyboard");
+    add (P::FltMix, "MIX"); add (P::FltLevel, "LEVEL"); add (P::FltSpread, "OFFSET", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "KEY", "the cutoff follows the keyboard"); add (P::FltY, "Y", "up and down between the four drawn filters");
     static const char* const letters[] = { "A", "B", "C", "S", "N" };
     for (int o = 0; o < P::numSources; ++o)
         addAndMakeVisible (sources.add (new Push (letters[o], [this, o]
@@ -491,6 +504,8 @@ void FilterPanel::tick()
         knobs[3]->setCaption (var.isEmpty() ? "-" : var);
         knobs[3]->setEnabled (var.isNotEmpty());
         knobs[3]->repaint();
+        knobs[8]->setVisible (juce::String (x.id) == "drawn");
+        resized();
     }
     for (int o = 0; o < sources.size(); ++o)
         if (const bool s = goesThrough (ui, o, filter); s != sources[o]->selected) { sources[o]->selected = s; sources[o]->repaint(); }
@@ -515,15 +530,16 @@ void FilterPanel::resized()
     // The four main ones beside the curve, the others below.
     const int w = side.getWidth() / 3;
     for (int i = 0; i < 3; ++i) knobs[i]->setBounds (side.removeFromLeft (w).withTrimmedBottom (4));
-    const int v = low.getWidth() / 5;
-    for (int i = 3; i < 8; ++i) knobs[i]->setBounds (low.removeFromLeft (v));
+    const bool drawn = knobs[8]->isVisible();
+    const int v = low.getWidth() / (drawn ? 6 : 5);
+    for (int i : { 3, 8, 4, 5, 6, 7 }) if (i != 8 || drawn) knobs[i]->setBounds (low.removeFromLeft (v));
 }
 
 // --- Path
 PathView::PathView (Ui& u) : Live (u)
 {
     setTitle ("Signal path");
-    setTooltip ("Click a part to switch it on or off. Click between the filters to put them in series or in parallel");
+    setTooltip ("Click a part to switch it on or off. Click between the filters to put them in series or in parallel, on a rack to see its effects");
 }
 void PathView::tick()
 {
@@ -532,6 +548,8 @@ void PathView::tick()
     for (int o = 0; o < P::numSources; ++o) for (int p : { P::sourceOn (o), P::sourceRoute (o), P::sourceBalance (o) }) now.push_back (ui.p.parameter (p).getValue());
     for (int f = 0; f < P::numFilters; ++f) now.push_back (ui.p.parameter (P::filter (f, P::FltOn)).getValue());
     now.push_back (ui.p.parameter (P::FilterSeries).getValue());
+    for (int s = 0; s < P::numStrips; ++s) for (int p = 0; p < P::StripParams; ++p) now.push_back (ui.p.parameter (P::strip (s, p)).getValue());
+    for (int b = 0; b < 2; ++b) now.push_back (ui.p.parameter (P::busOut (b)).getValue());
     if (now != seen) { seen = now; repaint(); }
 }
 juce::Rectangle<float> PathView::box (int i) const
@@ -543,13 +561,16 @@ juce::Rectangle<float> PathView::box (int i) const
     if (i < 5) return { 78, 5 + (float (i) - 2.5f) * line, 52, line - 4 };
     const float w = float (getWidth());
     if (i < 7) return { w * (i == 5 ? 0.27f : 0.52f), h / 2 - 12, 84, 24 };
-    return { w * 0.78f, h / 2 - 12, 60, 24 };
+    // The four mixes, one above the other.
+    const float each = (h - 8) / 4;
+    return { w - 96, 4 + float (i - 7) * each, 56, each - 2 };
 }
 void PathView::mouseDown (const juce::MouseEvent& e)
 {
     const auto flip = [&] (int p) { ui.p.setParam (p, ui.p.parameter (p).getValue() > 0.5f ? 0.0f : 1.0f); };
     for (int o = 0; o < P::numSources; ++o) if (box (o).contains (e.position)) { flip (P::sourceOn (o)); return; }
     for (int f = 0; f < 2; ++f) if (box (5 + f).contains (e.position)) { flip (P::filter (f, P::FltOn)); return; }
+    for (int m = 0; m < 3; ++m) if (box (7 + m).contains (e.position) && ui.showRack) { ui.showRack (m); return; }
     if (e.position.x > box (5).getRight() && e.position.x < box (6).getX()) flip (P::FilterSeries);
 }
 void PathView::paint (juce::Graphics& g)
@@ -568,6 +589,19 @@ void PathView::paint (juce::Graphics& g)
     const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
     const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
     const float low = float (getHeight());
+    const auto choice = [&] (int p) { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); };
+    bool reached[P::numMixes] { true };
+    const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
+    {
+        if (on (P::strip (strip, P::StripMute))) return;
+        for (auto [p, to] : { std::pair { int (P::StripBus1), int (P::ToBus1) }, { int (P::StripBus2), int (P::ToBus2) }, { int (P::StripDirect), int (P::ToDirect) } }) if (ui.p.parameter (P::strip (strip, p)).getValue() > 0) { reached[to] = true; wire (right (from), left (7 + to), c.withMultipliedAlpha (0.5f)); }
+    };
+    const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
+    {
+        const int to = choice (P::strip (strip, P::StripOut));
+        if (to != P::Nowhere && ui.p.parameter (P::strip (strip, P::StripAmount)).getValue() > 0 && ! on (P::strip (strip, P::StripMute))) { reached[to] = true; wire (right (from), left (7 + to), c, bend); }
+        besides (strip, from, c);
+    };
     for (int o = 0; o < P::numSources; ++o)
     {
         if (! on (P::sourceOn (o))) continue;
@@ -576,25 +610,38 @@ void PathView::paint (juce::Graphics& g)
         for (int k = 0; k < 2; ++k)
             if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
         if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
-        if (! taken) wire (right (o), left (7), c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
+        if (! taken) send (o, o, c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
+        else besides (o, o, c);
     }
-    if (f[0]) series && f[1] ? wire (right (5), left (6), theme::action) : wire (right (5), left (7), theme::wave, f[1] ? -26.0f : 0.0f);
-    if (f[1]) wire (right (6), left (7), theme::wave);
-    wire (right (7), { float (getWidth()) - 44, low / 2 }, theme::wave);
+    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (right (5), left (6), theme::action); besides (P::numSources, 5, theme::wave); } else send (P::numSources, 5, theme::wave, f[1] ? -26.0f : 0.0f); }
+    if (f[1]) send (P::numSources + 1, 6, theme::wave);
+    // The buses that are used, then what leaves.
+    // The one that feeds the other comes first. Both cannot: then the second one goes to the main mix.
+    const bool oneFeeds = choice (P::busOut (0)) == P::BusToOther, twoFeeds = choice (P::busOut (1)) == P::BusToOther && ! oneFeeds;
+    for (int b : { twoFeeds ? 1 : 0, twoFeeds ? 0 : 1 })
+        if (reached[P::ToBus1 + b])
+        {
+            const int to = b == 1 && oneFeeds && choice (P::busOut (1)) == P::BusToOther ? int (P::BusToMain) : choice (P::busOut (b)), target = to == P::BusToOther ? P::ToBus2 - b : to == P::BusToDirect ? int (P::ToDirect) : int (P::ToMain);
+            reached[target] = true;
+            const auto x = box (8 + b).getRight() + 5 + 3 * float (b);
+            juce::Path p; p.startNewSubPath (right (8 + b)); p.lineTo (x, right (8 + b).y); p.lineTo (x, right (7 + target).y); p.lineTo (right (7 + target));
+            g.setColour (theme::action.withAlpha (0.8f)); g.strokePath (p, juce::PathStrokeType (1.4f));
+        }
+    for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (right (7 + m), { float (getWidth()) - 28, low / 2 }, theme::wave);
 
-    const char* names[] = { "OSC A", "OSC B", "OSC C", "SUB", "NOISE", "FILTER 1", "FILTER 2", "AMP" };
-    for (int i = 0; i < 8; ++i)
+    const char* names[] = { "OSC A", "OSC B", "OSC C", "SUB", "NOISE", "FILTER 1", "FILTER 2", "MAIN", "BUS 1", "BUS 2", "DIRECT" };
+    for (int i = 0; i < 11; ++i)
     {
-        const bool lit = i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : true;
+        const bool lit = i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7];
         g.setColour (lit ? theme::wave : theme::well); g.fillRoundedRectangle (box (i), 3);
         g.setColour (lit ? theme::wave : theme::line); g.drawRoundedRectangle (box (i), 3, 1);
         g.setColour (lit ? theme::background : theme::dim);
-        g.setFont (theme::label (10.5f, lit));
+        g.setFont (theme::label (i < 7 ? 10.5f : 9.0f, lit));
         g.drawText (names[i], box (i), Justification::centred, false);
     }
     g.setColour (theme::dim);
     g.setFont (theme::label (10.5f));
-    g.drawText ("OUT", getWidth() - 38, 0, 34, getHeight(), Justification::centredLeft, false);
+    g.drawText ("OUT", getWidth() - 26, 0, 26, getHeight(), Justification::centredLeft, false);
     if (f[0] && f[1]) g.drawText (series ? "series" : "parallel", juce::Rectangle<float> (box (5).getRight(), box (5).getBottom() + 1, box (6).getX() - box (5).getRight(), 13), Justification::centred, false);
 }
 
@@ -731,19 +778,23 @@ struct ModPanel::LfoPane final : juce::Component, Live
     LfoPane (Ui& u, int l)
         : Live (u), index (l),
           editor (u, [&u, l] { return u.patch().lfos[size_t (l)]; }, [&u, l] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.lfos[size_t (l)] = s; }); }),
+          square (u, l), type (u, P::lfo (l, P::LfoType), {}, "what the LFO reads: a drawn curve, a path in a square, two kinds of chaos, or random steps"),
+          tabX (u, Source::Lfo1 + l, "X"), tabY (u, Source::LfoY1 + l, "Y"), hand ("HAND", [this] { square.freehand = hand.selected = ! hand.selected; hand.repaint(); square.repaint(); }, "The next stroke draws the whole path"),
           mode (u, P::lfo (l, P::LfoMode), "TRIGGER"), division (u, P::lfo (l, P::LfoDivision), "RATE"), direction (u, P::lfo (l, P::LfoDirection), "DIRECTION"),
           sync (u, P::lfo (l, P::LfoSync), "BPM", "rate in subdivisions of the beat"), triplet (u, P::lfo (l, P::LfoTriplet), "TRIP"), dotted (u, P::lfo (l, P::LfoDotted), "DOT"),
           ten (u, P::lfo (l, P::LfoTimesTen), "x10", "ten times faster, up to 1000 Hz"), host (u, P::lfo (l, P::LfoHost), "ANCHOR", "stays aligned with the song position"),
           mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"),
           rate (u, P::lfo (l, P::LfoRate), "RATE"), phase (u, P::lfo (l, P::LfoPhase), "PHASE"), rise (u, P::lfo (l, P::LfoRise), "RISE", "time to reach full depth"),
-          delay (u, P::lfo (l, P::LfoDelay), "DELAY"), smooth (u, P::lfo (l, P::LfoSmooth), "SMOOTH"), menu ("SHAPES", [this] { editor.showMenu (menu); }, "Library of shapes"),
+          delay (u, P::lfo (l, P::LfoDelay), "DELAY"), smooth (u, P::lfo (l, P::LfoSmooth), "SMOOTH"), menu ("SHAPES", [this] { square.isVisible() ? square.showMenu (menu) : editor.showMenu (menu); }, "Library of shapes"),
           snap ("SNAP", [this] { editor.snap = snap.selected = ! snap.selected; snap.repaint(); }, "Points stick to the grid. Alt does the opposite while dragging")
     {
         editor.colour = sourceColour (Source::Lfo1 + l);
         editor.position = [&u, l] { return u.countFrom (Source::Lfo1 + l) > 0 ? u.p.engine.shownLfoPosition (l) : -1.0f; };
         for (juce::Component* c : { (juce::Component*) &editor, (juce::Component*) &mode, (juce::Component*) &division, (juce::Component*) &direction, (juce::Component*) &sync, (juce::Component*) &triplet, (juce::Component*) &dotted,
                                     (juce::Component*) &ten, (juce::Component*) &host, (juce::Component*) &mono, (juce::Component*) &rate, (juce::Component*) &phase, (juce::Component*) &rise, (juce::Component*) &delay, (juce::Component*) &smooth,
-                                    (juce::Component*) &menu, (juce::Component*) &snap }) addAndMakeVisible (c);
+                                    (juce::Component*) &menu, (juce::Component*) &snap, (juce::Component*) &type }) addAndMakeVisible (c);
+        for (juce::Component* c : { (juce::Component*) &square, (juce::Component*) &tabX, (juce::Component*) &tabY, (juce::Component*) &hand }) addChildComponent (c);
+        hand.colour = editor.colour;
         snap.selected = true;
         const char* names[] = { "EDIT", "STEP", "RAMP", "TRI", "SINE" };
         const char* helps[] = { "Move and add points", "Draw steps", "Draw ramps", "Draw triangles", "Draw sines" };
@@ -770,6 +821,16 @@ struct ModPanel::LfoPane final : juce::Component, Live
     {
         const auto on = [&] (int p) { return ui.p.parameter (P::lfo (index, p)).getValue() > 0.5f; };
         const bool s = on (P::LfoSync), free = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() < 0.25f;
+        if (const auto& q = ui.p.parameter (P::lfo (index, P::LfoType)); int (q.info().toReal (q.getValue()) + 0.5f) != kind)
+        {
+            kind = int (q.info().toReal (q.getValue()) + 0.5f);
+            const bool two = kind != LfoKind::Drawn, path = kind == LfoKind::Path;
+            square.kind = kind;
+            editor.setVisible (! two); snap.setVisible (! two);
+            for (auto* t : tools) t->setVisible (! two);
+            for (auto* b : grids) b->setVisible (! two);
+            square.setVisible (two); tabX.setVisible (two); tabY.setVisible (two); hand.setVisible (path); menu.setVisible (! two || path);
+        }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
         rate.setVisible (! s); ten.setVisible (! s);
         host.setEnabled (free); host.setAlpha (free ? 1.0f : 0.4f);
@@ -781,13 +842,16 @@ struct ModPanel::LfoPane final : juce::Component, Live
         auto right = r.removeFromRight (330);
         r.removeFromRight (6);
         auto bar = r.removeFromTop (20);
-        for (auto* t : tools) { t->setBounds (bar.removeFromLeft (46)); bar.removeFromLeft (3); }
+        type.setBounds (bar.removeFromLeft (104)); bar.removeFromLeft (8);
+        auto two = bar;
+        tabX.setBounds (two.removeFromLeft (46)); two.removeFromLeft (3); tabY.setBounds (two.removeFromLeft (46)); two.removeFromLeft (8); hand.setBounds (two.removeFromLeft (52));
+        for (auto* t : tools) { t->setBounds (bar.removeFromLeft (42)); bar.removeFromLeft (3); }
         bar.removeFromLeft (8);
         snap.setBounds (bar.removeFromLeft (46)); bar.removeFromLeft (3);
         for (auto* b : grids) { b->setBounds (bar.removeFromLeft (40)); bar.removeFromLeft (3); }
         menu.setBounds (bar.removeFromRight (64));
         r.removeFromTop (4);
-        editor.setBounds (r);
+        editor.setBounds (r); square.setBounds (r);
 
         auto left = right.removeFromLeft (110);
         right.removeFromLeft (8);
@@ -807,8 +871,12 @@ struct ModPanel::LfoPane final : juce::Component, Live
         phase.setBounds (top.removeFromLeft (w)); rise.setBounds (top.removeFromLeft (w)); delay.setBounds (top.removeFromLeft (w));
         smooth.setBounds (right.removeFromLeft (w)); rate.setBounds (right.removeFromLeft (w));
     }
-    int index;
+    int index, kind = -1;
     ShapeEditor editor;
+    SquareView square;
+    Choice type;
+    ModTab tabX, tabY;
+    Push hand;
     Choice mode, division, direction;
     Switch sync, triplet, dotted, ten, host, mono;
     Floater rate, phase, rise, delay, smooth;

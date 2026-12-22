@@ -1,5 +1,6 @@
 #include "core/Filter.h"
 #include "core/Fft.h"
+#include <atomic>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
@@ -8,7 +9,7 @@ namespace houle
 {
 namespace
 {
-enum Kernel { Ladder, Transistor, Acid, Diode, Dirty, Svf, Wasp, Comb, Flange, DistComb, DualComb, Phase, Cluster, Smear, Room, Ring, Ring2, Hold, Hold2, Formant, Scream };
+enum Kernel { Ladder, Transistor, Acid, Diode, Dirty, Svf, Wasp, Comb, Flange, DistComb, DualComb, Phase, Cluster, Smear, Room, Ring, Ring2, Hold, Hold2, Formant, Scream, Drawn };
 enum Part { Lp, Bp, Hp, Pk, Nt, None };          // answers of a two-pole section
 enum Mode { Plain, Morph, LowShelf, Bell, HighShelf, Bass, Reject, French, German, Dj, Mix, MixBp };
 
@@ -55,6 +56,7 @@ const std::vector<Spec>& specs()
         add ("transistor", "Transistor 24", "Circuit", "SAT", 0.4f, Transistor, 4); add ("transistor12", "Transistor 12", "Circuit", "SAT", 0.4f, Transistor, 2);
         add ("acid", "Acid", "Circuit", "SAT", 0.4f, Acid, 4); add ("diode", "Diode", "Circuit", "SAT", 0.4f, Diode, 4); add ("dirty", "Mud", "Circuit", "DIRT", 0.5f, Dirty, 4);
         add ("comb_dual", "Twin Comb", "Circuit", "RATIO", 0.6f, DualComb); add ("poles_mix", "Pole Mix", "Circuit", "MODE", 0, Ladder, 4, 0, Mix); add ("poles_band", "Pole Band", "Circuit", "MODE", 0, Ladder, 4, 0, MixBp);
+        add ("drawn", "Drawn", "Drawn", "X", 0.5f, Drawn);
         return l;
     }();
     return list;
@@ -108,6 +110,57 @@ const float vowels[3][5][3][2] = { // frequency, level of three formants for A E
     { { { 860, 1 }, { 1250, 0.55f }, { 2850, 0.4f } }, { { 530, 1 }, { 1950, 0.35f }, { 2850, 0.3f } }, { { 310, 1 }, { 2550, 0.25f }, { 3150, 0.25f } }, { { 480, 1 }, { 850, 0.4f }, { 2750, 0.2f } }, { { 330, 1 }, { 720, 0.2f }, { 2650, 0.15f } } },
     { { { 240, 1 }, { 1450, 0.7f }, { 3900, 0.5f } }, { { 720, 0.8f }, { 1010, 1 }, { 5200, 0.4f } }, { { 180, 1 }, { 3300, 0.6f }, { 4400, 0.6f } }, { { 900, 1 }, { 2100, 0.6f }, { 2350, 0.6f } }, { { 440, 1 }, { 520, 0.9f }, { 6100, 0.35f } } } };
 }
+
+std::shared_ptr<const DrawnFilter> DrawnFilter::make (std::array<std::vector<DrawnElement>, corners> s)
+{
+    static std::atomic<uint32_t> made { 0 };
+    auto d = std::make_shared<DrawnFilter>();
+    for (auto& state : s)
+    {
+        if (state.size() > size_t (most)) state.resize (size_t (most));
+        const auto in = [] (float v, float lo, float hi, float otherwise) { return std::isfinite (v) ? clamp (v, lo, hi) : otherwise; };
+        for (auto& e : state) e = { clamp (e.kind, 0, int (DrawnElement::Count) - 1), in (e.hz, 20, 20000, 1000), in (e.q, 0.2f, 24, 0.707f), in (e.gain, -24, 24, 0) };
+    }
+    d->states = std::move (s);
+    d->id = ++made;
+    return d;
+}
+const std::vector<std::pair<const char*, std::vector<DrawnElement>>>& DrawnFilter::statePresets()
+{
+    using E = DrawnElement;
+    static const std::vector<std::pair<const char*, std::vector<E>>> all {
+        { "Open", {} },
+        { "Low-pass 24", { { E::Low, 1000, 0.54f }, { E::Low, 1000, 1.31f } } },
+        { "Low-pass with an edge", { { E::Low, 1000, 0.7f }, { E::Low, 1000, 5 } } },
+        { "High-pass 24", { { E::High, 1000, 0.54f }, { E::High, 1000, 1.31f } } },
+        { "Narrow band", { { E::Band, 1000, 4 }, { E::Band, 1000, 4 } } },
+        { "Telephone", { { E::High, 500, 0.9f }, { E::Low, 3000, 0.9f }, { E::Bell, 1700, 2, 9 } } },
+        { "Vowel A", { { E::Bell, 700, 7, 18 }, { E::Bell, 1150, 8, 14 }, { E::Bell, 2700, 8, 9 }, { E::Low, 3500, 0.7f } } },
+        { "Vowel I", { { E::Bell, 300, 7, 18 }, { E::Bell, 2200, 9, 15 }, { E::Bell, 3000, 9, 12 }, { E::Low, 4500, 0.7f } } },
+        { "Vowel O", { { E::Bell, 420, 7, 18 }, { E::Bell, 800, 8, 14 }, { E::Bell, 2600, 8, 4 }, { E::Low, 2600, 0.7f } } },
+        { "Vowel U", { { E::Bell, 330, 7, 18 }, { E::Bell, 650, 8, 9 }, { E::Low, 1200, 0.7f } } },
+        { "Four notches", { { E::Notch, 350, 1.5f }, { E::Notch, 800, 1.5f }, { E::Notch, 1900, 1.5f }, { E::Notch, 4400, 1.5f } } },
+        { "Metal", { { E::Bell, 640, 18, 20 }, { E::Bell, 1510, 20, 18 }, { E::Bell, 2870, 22, 16 }, { E::Bell, 4630, 22, 12 }, { E::High, 300, 0.7f } } },
+    };
+    return all;
+}
+const std::vector<std::pair<const char*, std::shared_ptr<const DrawnFilter>>>& DrawnFilter::presets()
+{
+    static const auto all = []
+    {
+        const auto state = [] (const char* n) { for (auto& [name, s] : statePresets()) if (std::string (name) == n) return s; return std::vector<DrawnElement>(); };
+        const auto four = [&] (const char* a, const char* b, const char* c, const char* d) { return make ({ state (a), state (b), state (c), state (d) }); };
+        std::vector<std::pair<const char*, std::shared_ptr<const DrawnFilter>>> v;
+        v.push_back ({ "Low, high, band, notches", four ("Low-pass 24", "High-pass 24", "Narrow band", "Four notches") });
+        v.push_back ({ "Vowels", four ("Vowel A", "Vowel I", "Vowel O", "Vowel U") });
+        v.push_back ({ "Closed to open", four ("Low-pass 24", "Open", "Low-pass with an edge", "Telephone") });
+        v.push_back ({ "Bodies", four ("Metal", "Telephone", "Vowel A", "Four notches") });
+        return v;
+    }();
+    return all;
+}
+std::shared_ptr<const DrawnFilter> DrawnFilter::usual() { return presets()[0].second; }
+static const DrawnFilter* const usualDrawn = DrawnFilter::usual().get();
 
 const std::vector<FilterType>& filterTypes()
 {
@@ -164,6 +217,7 @@ static float lineFrequency (float hz, float share) noexcept
 
 void Filter::start() noexcept
 {
+    for (auto& c : cellStates) c[0] = c[1] = 0;
     for (auto& x : s) x = 0;
     // Something for a filter on the edge of oscillation to start from.
     s[0] = 1e-4f;
@@ -240,6 +294,7 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
 
     switch (sp.kernel)
     {
+        case Drawn: break; // designCells()
         case Ladder: case Transistor: case Acid: case Diode: case Dirty:
         {
             const auto& shape = sp.kernel == Acid ? acidShape : sp.kernel == Diode ? diodeShape : even;
@@ -409,12 +464,17 @@ void Filter::step (const FilterSettings& p, int n) noexcept
         s[0] = 1e-4f;
         split (k == Cluster || k == Room ? 4 : k == DualComb ? 2 : k == Smear ? 8 : 1);
         phase[0] = phase[1] = 0;
+        for (auto& c : cellStates) c[0] = c[1] = 0;
         fresh = true;
     }
     // Another type is wanted: this one goes silent first, within 3 ms.
     gateStep = float (t != type ? -1 : 1) / float (fs * 0.003);
     FilterSettings q = p;
     q.type = type;
+    const bool drawn = spec[type].kernel == Drawn;
+    if (! drawn) q.drawn = nullptr;
+    else if (! q.drawn) q.drawn = usualDrawn;
+    q.drawnId = q.drawn ? q.drawn->id : 0;
     const bool same = settled && ! fresh && q == designed;
     // A step of a sample or two is not worth interpolating.
     const float w = 1.0f / float (std::max (1, n));
@@ -431,6 +491,21 @@ void Filter::step (const FilterSettings& p, int n) noexcept
             for (int i = 0; i < numCoefs; ++i) delta.c[i] = (to.c[i] - now.c[i]) * w;
         }
         else design (q, now, cutoffOnly);
+    }
+    if (drawn && (! same || cellsMove))
+    {
+        Cell to[DrawnFilter::most];
+        int used = 0;
+        designCells (q, to, used);
+        const bool jump = fresh;
+        for (int i = jump ? 0 : numCells; i < used; ++i) { cells[i].c[0] = to[i].c[0]; cells[i].c[1] = to[i].c[1]; cells[i].c[2] = to[i].c[2]; cells[i].c[3] = 1; cells[i].c[4] = cells[i].c[5] = 0; cellStates[i][0] = cellStates[i][1] = 0; } // comes in from nothing
+        for (int i = used; i < numCells; ++i) { to[i] = cells[i]; to[i].c[3] = 1; to[i].c[4] = to[i].c[5] = 0; }
+        const bool gone = same && used < numCells; // it went to nothing during the step before
+        if (gone || jump) numCells = used; else numCells = std::max (numCells, used);
+        cellsMove = ! jump && ! same;
+        for (int i = 0; i < numCells; ++i)
+            for (int k = 0; k < 6; ++k)
+                if (cellsMove) cellSteps[i].c[k] = (to[i].c[k] - cells[i].c[k]) * w; else cells[i].c[k] = to[i].c[k];
     }
     designed = q; settled = true;
     const bool nothing = p.drive <= 0 && ! p.clean && p.mix >= 1 && p.level == 1 && t == type;
@@ -454,6 +529,7 @@ void Filter::step (const FilterSettings& p, int n) noexcept
     {
         sinceCheck = 0;
         for (auto& x : s) if (! (std::fabs (x.l) < 1e6f && std::fabs (x.r) < 1e6f)) { for (auto& y : s) y = 0; filled = 0; break; }
+        for (int i = 0; i < numCells; ++i) for (auto& x : cellStates[i]) if (! (std::fabs (x.l) < 1e6f && std::fabs (x.r) < 1e6f)) { for (auto& c : cellStates) c[0] = c[1] = 0; break; }
     }
 }
 
@@ -505,6 +581,41 @@ void Filter::run (float* l, float* r, int n, Tick&& tick) noexcept
     }
     if constexpr (Ramp) now = c;
     pre = p; wet = w; gain = a; drive = d; gate = open; louder = more; cleanly = cl;
+}
+
+// Between the four corners: frequencies and widths on a logarithmic scale, what each section gives in a straight line.
+void Filter::designCells (const FilterSettings& p, Cell* to, int& used) const noexcept
+{
+    const auto& d = *p.drawn;
+    const float x = clamp (p.var, 0.0f, 1.0f), y = clamp (p.y, 0.0f, 1.0f), w[] = { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };
+    used = 0;
+    for (auto& s : d.states) used = std::max (used, std::min (DrawnFilter::most, int (s.size())));
+    const float move = std::log2 (std::max (p.cutoff, 1.0f) / 1000), sharp = 4 * clamp (p.resonance, 0.0f, 1.0f);
+    for (int i = 0; i < used; ++i)
+    {
+        const DrawnElement* first = nullptr;
+        for (auto& s : d.states) if (! first && i < int (s.size())) first = &s[size_t (i)];
+        float hz = 0, wide = 0, in = 0, band = 0, low = 0;
+        for (int c = 0; c < DrawnFilter::corners; ++c)
+        {
+            // Where a corner has no such element, the section is there but does nothing.
+            const auto& s = d.states[size_t (c)];
+            const bool there = i < int (s.size());
+            const auto& e = there ? s[size_t (i)] : *first;
+            const float A = e.kind == DrawnElement::Bell ? std::pow (10.0f, e.gain / 40) : 1.0f;
+            hz += w[c] * std::log2 (e.hz); wide -= w[c] * std::log2 (e.q * A);
+            const int kind = there ? e.kind : -1;
+            in += w[c] * (kind == DrawnElement::Low || kind == DrawnElement::Band ? 0.0f : 1.0f);
+            band += w[c] * (kind == DrawnElement::Band ? 1.0f : kind == DrawnElement::High || kind == DrawnElement::Notch ? -1.0f : kind == DrawnElement::Bell ? A * A - 1 : 0.0f);
+            low += w[c] * (kind == DrawnElement::Low ? 1.0f : kind == DrawnElement::High ? -1.0f : 0.0f);
+        }
+        const float k = std::exp2 (wide - sharp), at = std::exp2 (hz + move);
+        const auto g = [&] (float semis) { return tangent (float (kPi) * clamp (at * (semis == 0 ? 1.0f : semitones (semis)), 5.0f, float (fs) * 0.49f) / float (fs)); };
+        const V t { g (-p.spread), g (p.spread) };
+        V* c = to[i].c;
+        c[0] = V (1) / (V (1) + t * (t + V (k))); c[1] = t * c[0]; c[2] = t * c[1];
+        c[3] = in; c[4] = band * k; c[5] = low;
+    }
 }
 
 void Filter::render (float* l, float* r, int n) noexcept
@@ -726,6 +837,21 @@ void Filter::render (float* l, float* r, int n) noexcept
                 V y = 0, bp, lp;
                 for (int i = 0; i < 3; ++i) { section (x, c[14 + i], c[i], c[17 + i], 0, 0, 0, s[i * 2], s[i * 2 + 1], bp, lp); y += bp * c[6 + i]; }
                 return y;
+            });
+            break;
+        case Drawn:
+            loop (l, r, n, [&] (const V*, V x)
+            {
+                for (int i = 0; i < numCells; ++i)
+                {
+                    V* c = cells[i].c;
+                    if (cellsMove) for (int k = 0; k < 6; ++k) c[k] += cellSteps[i].c[k];
+                    V &s1 = cellStates[i][0], &s2 = cellStates[i][1];
+                    const V v = x - s2, bp = s1 * c[0] + v * c[1], lp = s2 + s1 * c[1] + v * c[2];
+                    s1 = bp + bp - s1; s2 = lp + lp - s2;
+                    x = x * c[3] + bp * c[4] + lp * c[5];
+                }
+                return x;
             });
             break;
         case Scream:
