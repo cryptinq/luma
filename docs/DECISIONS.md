@@ -97,3 +97,6 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Retour au silence** : quand tout s'est tu, les effets repartent de zéro. Le premier son suivant est donc toujours le même.
 - **Filtre d'effet à résonance maximale** : il chante tant qu'un son entre. Deux secondes après le dernier son, sa résonance baisse, sinon le synthé ne se tairait jamais.
 - **CI à la demande** : `gh workflow run ci.yml --ref BRANCHE -f only=windows` vérifie un seul système, pour ne pas dépenser les minutes de macOS.
+
+- **Pas d'un échantillon** : une voix compte les pas depuis que rien n'a bougé hors des routes (réglages, hauteur, interrupteurs). À partir du troisième, oscillateurs, gains et glissements ne sont plus recalculés. Le filtre, lui, ne recalcule que ce qui suit la coupure. `steps_skipped` compare avec le calcul complet : −117 dB. Sur la CI Windows, `cpu_filters_fast` passe de 124 % à 65 %.
+- **N9** : pistes à −18 dB. À plein niveau, huit sons dépassent 0 dBFS et l'export de Nova écrête, ce qui n'est pas ce que l'on mesure.
