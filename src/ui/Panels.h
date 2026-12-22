@@ -68,7 +68,7 @@ private:
     int filter;
     FilterSettings shown;
     bool on = false;
-    std::array<float, points> db {};
+    std::array<float, points> db {}, right {};
     float startX = 0, startY = 0;
     std::unique_ptr<Gesture> gesture;
 };

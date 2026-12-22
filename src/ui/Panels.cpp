@@ -207,14 +207,16 @@ void FilterView::tick()
     const auto now = [&] (int p) { const int i = P::filter (filter, p); return ui.p.parameter (i).info.toReal (ui.now (i)); };
     FilterSettings s;
     s.type = int (now (P::FltType)); s.cutoff = now (P::FltCutoff); s.resonance = now (P::FltRes); s.var = now (P::FltVar); s.mix = now (P::FltMix); s.level = now (P::FltLevel);
+    s.spread = now (P::FltSpread) * 0.5f; s.drive = now (P::FltDrive); s.clean = now (P::FltClean) > 0.5f;
+    if (const float c = ui.p.engine.shownCutoff (filter); c > 0) s.cutoff = c; // key tracking and variation included
     const bool o = now (P::FltOn) > 0.5f;
     const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
-    if (o == on && s.type == shown.type && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
-        && ! far (s.mix, shown.mix) && ! far (s.level, shown.level)) return;
+    if (o == on && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
+        && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
     shown = s; on = o;
     std::array<float, points> f;
     for (int i = 0; i < points; ++i) f[size_t (i)] = 20 * std::pow (1000.0f, float (i) / (points - 1));
-    filterResponse (s, 96000, f.data(), db.data(), points);
+    filterResponse (s, 96000, f.data(), db.data(), points, right.data(), 8192); // drawn many times a second
     repaint();
 }
 void FilterView::paint (juce::Graphics& g)
@@ -226,16 +228,22 @@ void FilterView::paint (juce::Graphics& g)
     g.setColour (theme::line.withAlpha (0.7f));
     for (float hz : { 100.0f, 1000.0f, 10000.0f }) g.drawVerticalLine (int (std::log (hz / 20) / std::log (1000.0f) * r.getWidth()), 0, r.getBottom());
     for (float v : { 0.0f, -24.0f }) g.drawHorizontalLine (int (y (v)), 0, r.getRight());
-    juce::Path p;
-    for (int i = 0; i < points; ++i)
+    const auto curve = [&] (const std::array<float, points>& v)
     {
-        const juce::Point<float> q (r.getWidth() * float (i) / (points - 1), y (db[size_t (i)]));
-        i ? p.lineTo (q) : p.startNewSubPath (q);
-    }
+        juce::Path p;
+        for (int i = 0; i < points; ++i)
+        {
+            const juce::Point<float> q (r.getWidth() * float (i) / (points - 1), y (v[size_t (i)]));
+            i ? p.lineTo (q) : p.startNewSubPath (q);
+        }
+        return p;
+    };
+    const auto p = curve (db);
     const auto c = on ? theme::wave : theme::dim.withAlpha (0.5f);
     auto fill = p;
     fill.lineTo (r.getBottomRight()); fill.lineTo (r.getBottomLeft()); fill.closeSubPath();
     g.setColour (c.withMultipliedAlpha (0.14f)); g.fillPath (fill);
+    if (shown.spread != 0) { g.setColour (c.withMultipliedAlpha (0.5f)); g.strokePath (curve (right), juce::PathStrokeType (1.4f)); } // the right side
     g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
     if (ui.dragging)
     {
@@ -398,6 +406,7 @@ void PathView::paint (juce::Graphics& g)
         bool taken = false;
         for (int k = 0; k < 2; ++k)
             if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (3 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
+        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (4), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
         if (! taken) wire (right (o), left (5), c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
     }
     if (f[0]) series && f[1] ? wire (right (3), left (4), theme::action) : wire (right (3), left (5), theme::wave, f[1] ? -26.0f : 0.0f);

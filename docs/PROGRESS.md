@@ -59,7 +59,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | à faire | |
 | 8.1 Pages OSC, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens » |
 | 8.1 Pages MIX, FX, panneaux ARP et CLIP, éditeur de tables | à faire | |
-| 8.1 Trajet du signal dessiné | à faire | |
+| 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | à faire | |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |

@@ -47,6 +47,8 @@ MEASURES = [
     (3, "filter_stability", "<=", 60, ""),
     (3, "filter_sweeps", "<=", 16, ""),
     (3, "click_filters", "<=", -60, "dB"),
+    (3, "cpu_filters", "<=", 50, "% of a core"),
+    (3, "cpu_filters_fast", "<=", 100, "% of a core"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)

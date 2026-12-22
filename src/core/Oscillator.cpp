@@ -85,7 +85,7 @@ void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTar
         }
         v.gl = blend >= 1 ? gl : lerp (v.fromL, gl, blend);
         v.gr = blend >= 1 ? gr : lerp (v.fromR, gr, blend);
-        const double f = clamp (double (to.frequency) * double (semitones (v.semis)) / rate, 0.0, 0.49);
+        const double f = clamp (double (to.frequency) * double (v.semis == 0 ? 1.0f : semitones (v.semis)) / rate, 0.0, 0.49);
         const int32_t inc = int32_t (f * 4294967296.0);
         const float l = to.left * v.gl, r = to.right * v.gr;
         float pos = clamp (to.position + 0.5f * to.positionSpread * v.side, 0.0f, float (last));
@@ -105,7 +105,10 @@ void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTar
         // Highest level whose harmonics all stay under half the (oversampled) rate. The content of
         // the next one still covers the audible range, so passing from one to the other is not heard.
         // Chosen for the whole step: the host's blocks must not change it.
-        const float x = std::log2 (float (std::max ({ v.inc, inc, 1 })) * (1023 * 2.0f / 4294967296.0f)) + 0.02f;
+        const int32_t highest = std::max ({ v.inc, inc, 1 });
+        if (highest == v.highest) continue;
+        v.highest = highest;
+        const float x = std::log2 (float (highest) * (1023 * 2.0f / 4294967296.0f)) + 0.02f;
         v.level = clamp (int (std::ceil (x)), 0, Wavetable::levels - 1);
         v.fade = v.level >= Wavetable::levels - 1 ? 0 : std::max (0.0f, (x - float (v.level - 1) - 0.9f) * 10);
     }

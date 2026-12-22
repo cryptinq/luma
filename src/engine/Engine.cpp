@@ -516,14 +516,21 @@ void Engine::midi (const MidiEvent& e) noexcept
     }
 }
 
+// How far a value held by hand goes in n samples: the same for every voice, so kept.
+float Engine::follow (int n) noexcept
+{
+    if (n != followLength || rate != followRate) { followLength = n; followRate = rate; followed = 1 - std::exp (-float (n) / float (rate * 0.003)); }
+    return followed;
+}
+
 void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
 {
     const float* p = v.v.data();
-    const float times = semitones (24 * p[vary (v.varyStep, VaryTime)]);
+    const float slower = p[vary (v.varyStep, VaryTime)], times = slower == 0 ? 1.0f : semitones (24 * slower);
     for (int e = 0; e < numEnvs; ++e) m.env[e].advance (envSettings (e, p, times), n, rate);
     for (int l = 0; l < numLfos; ++l)
         if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
-    const float k = 1 - std::exp (-float (n) / float (rate * 0.003));
+    const float k = follow (n);
     m.pressure.move (k);
     for (int i = 0; i < VaryTime; ++i) { m.vary[i].goal = p[vary (v.varyStep, i)]; m.vary[i].move (k); }
     for (int f = 0; f < numFilters; ++f) { m.filterOn[f].goal = p[filter (f, FltOn)]; m.filterOn[f].move (k); }
@@ -541,7 +548,7 @@ void Engine::moveOn (Shared& m, int n, int ahead) noexcept
 {
     for (int l = 0; l < numLfos; ++l)
         if (plan->lfosUsed >> l & 1) advanceLfo (m.lfo[l], l, real.data(), n, ahead);
-    const float k = idle > 0 ? 1.0f : 1 - std::exp (-float (n) / float (rate * 0.003));
+    const float k = idle > 0 ? 1.0f : follow (n);
     for (auto* g : { &m.wheel, &m.pressure, &m.bend }) g->move (k);
 }
 
@@ -593,10 +600,12 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         const float* q = p + filter (f, 0);
         FilterSettings s;
         s.type = int (q[FltType]);
-        s.cutoff = clamp (q[FltCutoff] * semitones ((pitch - 60) * q[FltKey] + v.end.vary[VaryCutoff].value), 5.0f, 24000.0f);
+        const float higher = (pitch - 60) * q[FltKey] + v.end.vary[VaryCutoff].value;
+        s.cutoff = clamp (q[FltCutoff] * (higher == 0 ? 1.0f : semitones (higher)), 5.0f, 24000.0f);
         s.resonance = q[FltRes]; s.drive = q[FltDrive]; s.clean = q[FltClean] > 0.5f; s.var = q[FltVar];
         s.mix = q[FltMix]; s.level = q[FltLevel]; s.spread = q[FltSpread] * 0.5f;
         v.filter[f].step (s, n * oversampling);
+        if (&v == last) shownCutoffs[size_t (f)].store (s.cutoff, std::memory_order_relaxed);
     }
     routeVoice (v, n * oversampling);
 
@@ -612,7 +621,9 @@ void Engine::routeVoice (Voice& v, int n) noexcept
     {
         // Balance: both filters in full in the middle. What no filter takes goes around them.
         const float b = p[osc (o, OscBalance)], in = v.end.toFilters[o].value;
-        const float a[] = { in * on[0] * std::min (1.0f, 2 - 2 * b), in * on[1] * std::min (1.0f, 2 * b) };
+        // In series, a first filter that is off lets the sound through to the second.
+        const float one = std::min (1.0f, 2 - 2 * b), two = std::min (1.0f, 2 * b);
+        const float a[] = { in * on[0] * one, in * on[1] * std::min (1.0f, two + (1 - on[0]) * one * v.end.series.value) };
         for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f], k, v.fresh);
         v.send[o][numFilters].to (1 - std::max (a[0], a[1]), k, v.fresh);
     }
@@ -709,16 +720,20 @@ void Engine::render (float* l, float* r, int n) noexcept
     for (auto& v : voices)
     {
         if (! v.active) continue;
-        float x[2][kMaxSegment] {}, in[numFilters][2][kMaxSegment];
+        // Only what this segment needs is cleared: with fast modulation it is a sample or two long.
+        const auto clear = [m] (float (&b)[2][kMaxSegment]) { for (auto& c : b) std::fill (c, c + m, 0.0f); };
+        float x[2][kMaxSegment], in[numFilters][2][kMaxSegment];
+        clear (x);
         const bool filtered = v.filterRuns[0] || v.filterRuns[1];
-        if (filtered) std::memset (in, 0, sizeof in);
+        if (filtered) for (auto& b : in) clear (b);
         for (int o = 0; o < numOscs; ++o)
             if (const Wavetable* t = tableSlots[size_t (o)].get(); t && v.osc[o].sounding())
             {
                 if (! filtered) v.osc[o].render (*t, x[0], x[1], nullptr, m);
                 else
                 {
-                    float y[2][kMaxSegment] {};
+                    float y[2][kMaxSegment];
+                    clear (y);
                     v.osc[o].render (*t, y[0], y[1], nullptr, m);
                     auto* send = v.send[o];
                     for (int i = 0; i < m; ++i)
@@ -802,6 +817,7 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
 
 void Engine::show() noexcept
 {
+    if (! last || ! last->active) for (auto& c : shownCutoffs) c.store (0, std::memory_order_relaxed);
     const bool sounding = last && last->active;
     for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
     for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);

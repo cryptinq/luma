@@ -40,6 +40,7 @@ public:
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
+    float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
 
@@ -72,6 +73,10 @@ private:
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
     void setOversampling (int factor) noexcept;
     void routeVoice (Voice&, int samples) noexcept; // gains between the oscillators and the filters
+    float follow (int n) noexcept;
+    int followLength = 0;
+    double followRate = 0;
+    float followed = 0;
     void render (float* l, float* r, int n) noexcept;
     void applyQuality() noexcept;
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
@@ -129,6 +134,7 @@ private:
     std::array<std::atomic<float>, P::Count> shownValues {};
     std::array<std::atomic<float>, Source::Count> shownSources {};
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
+    std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
 };

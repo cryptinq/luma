@@ -8,6 +8,25 @@ Parameter::Parameter (Processor& p, Engine& e, int i)
     : AudioProcessorParameterWithID ({ registry()[size_t (i)].id, 1 }, registry()[size_t (i)].name,
                                      juce::AudioProcessorParameterWithIDAttributes().withAutomatable (registry()[size_t (i)].automatable)),
       info (registry()[size_t (i)]), index (i), owner (p), engine (e) {}
+// The type of the filter this parameter is the contextual control of, or -1.
+static int filterOfVar (const Engine& e, int index)
+{
+    if (index < P::filterBase || index >= P::FilterSeries || (index - P::filterBase) % P::FltParams != P::FltVar) return -1;
+    const int type = index - P::FltVar + P::FltType;
+    return int (registry()[size_t (type)].toReal (e.getParam (type)));
+}
+juce::String Parameter::getText (float v, int) const
+{
+    std::string s;
+    if (const int t = filterOfVar (engine, index); t >= 0 && filterVarText (t, v, s)) return s;
+    return juce::String::fromUTF8 (info.text (v).c_str());
+}
+bool Parameter::parse (const juce::String& t, float& norm) const
+{
+    const auto s = t.trim().toLowerCase().replaceCharacter (',', '.').toStdString();
+    if (const int f = filterOfVar (engine, index); f >= 0 && filterVarParse (f, s, norm)) return true;
+    return info.parse (t.toStdString(), norm, double (engine.bpm()));
+}
 void Parameter::change (float v) { owner.touch (index); setValueNotifyingHost (v); }
 
 // Releases what the audio thread has finished with, and tells the host about the parameters moved

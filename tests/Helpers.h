@@ -41,6 +41,28 @@ inline double threadSeconds()
 #endif
 }
 
+// The CPU limits are those of a recent core. On the machines of the CI, which are slower and shared,
+// the time is brought back to that of the reference machine, with a computation of the same kind.
+inline double coreShare (double seconds, double audioSeconds)
+{
+    static const double slower = [] // 0.0287 s: this loop on the reference machine, a Core i7-9700K
+    {
+        if (! std::getenv ("CI")) return 1.0;
+        double best = 1e9;
+        for (int t = 0; t < 5; ++t)
+        {
+            volatile float seed = 0.3f;
+            float x = seed, s = 0;
+            const double t0 = threadSeconds();
+            for (int i = 0; i < 4000000; ++i) { const float q = x * x; x = x * (27 + q) / (27 + 9 * q) * 1.4f + 0.01f * s; s += (x - s) * 0.1f; if (x > 2) x = -x; }
+            seed = x;
+            best = std::min (best, threadSeconds() - t0);
+        }
+        return std::max (1.0, best / 0.0287);
+    }();
+    return 100 * seconds / audioSeconds / slower;
+}
+
 struct Rendered { std::vector<float> l, r; };
 struct Note { double on, off; int key; int vel = 100; };
 

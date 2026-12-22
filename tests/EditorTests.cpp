@@ -146,3 +146,74 @@ TEST_CASE ("Editor: closing it in the middle of a gesture, or with a curve open,
     CHECK (p.parameter (P::osc (0, P::OscPosition)).getValue() == 0);
     p.removeListener (&host);
 }
+
+template <class T> static T* findPart (juce::Component& c, const std::function<bool (T&)>& wanted)
+{
+    if (auto* t = dynamic_cast<T*> (&c); t && wanted (*t)) return t;
+    for (auto* child : c.getChildren()) if (auto* t = findPart<T> (*child, wanted)) return t;
+    return nullptr;
+}
+
+TEST_CASE ("Filter panel: types, curve, sources and the drawn path do what they show", "[quick]")
+{
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    editor.content.showPage ("osc"); editor.frame();
+    const auto real = [&] (int i) { auto& q = p.parameter (i); return q.info.toReal (q.getValue()); };
+    for (int f = 0; f < 2; ++f)
+    {
+        auto* panel = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (f, P::FltRes)) != nullptr; });
+        REQUIRE (panel != nullptr);
+        const auto press = [&] (const char* text)
+        {
+            auto* b = findPart<juce::Button> (*panel, [&] (juce::Button& x) { return x.getButtonText() == text; });
+            REQUIRE (b != nullptr);
+            REQUIRE (b->onClick != nullptr);
+            b->onClick(); editor.frame();
+        };
+        const int count = int (filterTypes().size()), type = P::filter (f, P::FltType);
+        const int first = int (real (type));
+        press (">"); CHECK (int (real (type)) == (first + 1) % count);
+        CHECK (real (P::filter (f, P::FltVar)) == Catch::Approx (filterTypes()[size_t ((first + 1) % count)].varDefault));
+        press ("<"); press ("<"); CHECK (int (real (type)) == (first + count - 1) % count); // around the end
+        p.undo(); CHECK (int (real (type)) == first); // the type and its control: one step
+        editor.frame();
+
+        auto* view = findPart<FilterView> (*panel, [] (FilterView&) { return true; });
+        REQUIRE (view != nullptr);
+        const float w = float (view->getWidth()), h = float (view->getHeight());
+        const float cut = p.parameter (P::filter (f, P::FltCutoff)).getValue(), res = p.parameter (P::filter (f, P::FltRes)).getValue();
+        mouse (*view, { w / 2, h / 2 }, { w / 2 - w / 4, h / 2 - h / 4 });
+        CHECK (p.parameter (P::filter (f, P::FltCutoff)).getValue() == Catch::Approx (cut - 0.25f).margin (0.02));
+        CHECK (p.parameter (P::filter (f, P::FltRes)).getValue() == Catch::Approx (res + 0.25f).margin (0.02));
+    }
+
+    // A, B and C: every combination of the two filters, from the buttons.
+    for (int o = 0; o < P::numOscs; ++o)
+        for (int f : { 0, 1, 0, 1 })
+        {
+            auto* panel = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (f, P::FltRes)) != nullptr; });
+            auto* other = findPart<FilterPanel> (editor.content, [&] (FilterPanel& x) { return findControl (x, P::filter (1 - f, P::FltRes)) != nullptr; });
+            const auto button = [&] (FilterPanel* x) { return findPart<Push> (*x, [&] (Push& b) { return b.getButtonText() == juce::String::charToString (juce::juce_wchar ('A' + o)); }); };
+            const bool here = button (panel)->selected, there = button (other)->selected;
+            button (panel)->onClick(); editor.frame();
+            CAPTURE (o, f, here, there);
+            CHECK (button (panel)->selected == ! here);
+            CHECK (button (other)->selected == there);
+        }
+
+    auto* path = findPart<PathView> (editor.content, [] (PathView&) { return true; });
+    REQUIRE (path != nullptr);
+    const auto click = [&] (float x, float y) { const juce::Point<float> at (x * float (path->getWidth()), y * float (path->getHeight())); mouse (*path, at, at); editor.frame(); };
+    const auto flips = [&] (int param, float x, float y)
+    {
+        const float before = p.parameter (param).getValue();
+        click (x, y); CHECK (p.parameter (param).getValue() == 1 - before);
+        click (x, y); CHECK (p.parameter (param).getValue() == before);
+    };
+    for (int o = 0; o < P::numOscs; ++o) flips (P::osc (o, P::OscOn), 40.0f / float (path->getWidth()), (float (o) + 0.5f) / 3);
+    flips (P::filter (0, P::FltOn), 0.3f, 0.5f);
+    flips (P::filter (1, P::FltOn), 0.55f, 0.5f);
+    flips (P::FilterSeries, 0.27f + 0.5f * (0.25f + 84.0f / float (path->getWidth())), 0.5f);
+}

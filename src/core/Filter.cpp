@@ -1,6 +1,8 @@
 #include "core/Filter.h"
 #include "core/Fft.h"
 #include <complex>
+#include <cstdio>
+#include <cstdlib>
 
 namespace houle
 {
@@ -60,9 +62,25 @@ const std::vector<Spec>& specs()
 
 inline float tanhFast (float x) noexcept { x = clamp (x, -3.0f, 3.0f); const float q = x * x; return x * (27 + q) / (27 + 9 * q); }
 inline V sat (V x) noexcept { return { tanhFast (x.l), tanhFast (x.r) }; }
-// Uneven saturation, without offset at rest, and which leaves quiet sounds alone.
-inline float tanhSlope (float x) noexcept { const float q = x * x, d = 27 + 9 * q; return ((27 + 3 * q) * d - 18 * q * (27 + q)) / (d * d); }
-inline V satUneven (V x, float gain, float bias) noexcept { return (sat (x * gain + V (bias)) - V (tanhFast (bias))) / (gain * tanhSlope (bias)); }
+// tanhFast (x) / x
+inline float squeeze (float x) noexcept { const float q = std::min (x * x, 9.0f); return (27 + q) / (27 + 9 * q); }
+inline float tanhSlope (float x) noexcept { if (std::fabs (x) >= 3) return 0; const float q = x * x, d = 27 + 9 * q; return ((27 + 3 * q) * d - 18 * q * (27 + q)) / (d * d); }
+// Uneven saturation, without offset at rest, and which leaves quiet sounds alone. The difference
+// tanhFast (x + bias) - tanhFast (bias) is written so that nothing cancels: no offset builds up.
+inline float unevenOne (float x, float b, float bb) noexcept { x = clamp (x, -3 - b, 3 - b); const float u = x + b; return x * (1.0f / 9 + (8.0f / 3) * (3 - u * b) / ((3 + u * u) * bb)); }
+inline V satUneven (V x, float gain, float b) noexcept
+{
+    const float bb = 3 + b * b, scale = 1 / (gain * (1.0f / 9 + (8.0f / 3) * (3 - b * b) / (bb * bb)));
+    return V (unevenOne (x.l * gain, b, bb), unevenOne (x.r * gain, b, bb)) * scale;
+}
+// Tangent from 0 to 0.49 pi, right to a few millionths: this one is computed for each step.
+inline float tangent (float x) noexcept
+{
+    const bool high = x > float (kPi) / 4;
+    const float y = high ? float (kPi) / 2 - x : x, q = y * y;
+    const float t = y * (945 - q * (105 - q)) / (945 - q * (420 - 15 * q)); // continued fraction
+    return high ? 1 / t : t;
+}
 inline V mixV (V a, V b, V t) noexcept { return a + (b - a) * t; }
 
 // Ladder whose poles are at different places: where it oscillates, and with how much feedback.
@@ -99,14 +117,54 @@ int findFilterType (const std::string& id)
     return -1;
 }
 
-static constexpr float lowestTuned = 20; // Hz: longest line of the combs
-size_t Filter::memoryNeeded (double rate) { return size_t (rate / double (lowestTuned) * 2 + 16) * 2; }
+bool filterVarText (int t, float var, std::string& out)
+{
+    const auto& sp = specs()[size_t (clamp (t, 0, int (specs().size()) - 1))];
+    char s[32];
+    if (sp.mode == LowShelf || sp.mode == Bell || sp.mode == HighShelf) std::snprintf (s, sizeof s, "%+.1f dB", double (var * 48 - 24));
+    else if (sp.mode == Bass) std::snprintf (s, sizeof s, "%+.1f dB", double (var * 18));
+    else if (sp.kernel == Svf && sp.mode == Plain && sp.b >= 16) { const double hz = 20 * std::pow (1000.0, double (var)); std::snprintf (s, sizeof s, hz >= 1000 ? "%.2f kHz" : "%.0f Hz", hz >= 1000 ? hz / 1000 : hz); }
+    else if (sp.kernel == DualComb) std::snprintf (s, sizeof s, "%.2f:1", std::pow (4.0, double (var) - 0.5));
+    else if (sp.kernel == Smear && sp.a) std::snprintf (s, sizeof s, "%.1f", double (1 + 7 * var));
+    else return false;
+    out = s;
+    return true;
+}
+bool filterVarParse (int t, const std::string& in, float& var)
+{
+    std::string unit;
+    if (! filterVarText (t, 0.5f, unit)) return false;
+    char* end = nullptr;
+    double v = std::strtod (in.c_str(), &end);
+    if (end == in.c_str() || ! std::isfinite (v)) return false;
+    while (*end == ' ') ++end;
+    const auto& sp = specs()[size_t (clamp (t, 0, int (specs().size()) - 1))];
+    if (*end == '%') v /= 100;
+    else if (sp.mode == Bass) v /= 18;
+    else if (sp.mode != Plain) v = (v + 24) / 48;
+    else if (sp.kernel == Svf) v = std::log (std::max (v * (*end == 'k' || *end == 'K' ? 1000 : 1), 1.0) / 20) / std::log (1000.0);
+    else if (sp.kernel == DualComb) v = std::log (std::max (v, 0.01)) / std::log (4.0) + 0.5;
+    else v = (v - 1) / 7;
+    var = clamp (float (v), 0.0f, 1.0f);
+    return true;
+}
+
+// The memory is that of one line down to the lowest cutoff. The types that need more or longer
+// lines share it: under `knee`, their cutoff goes down more slowly, to the lowest they can hold.
+static constexpr float lowestCutoff = 8;
+size_t Filter::memoryNeeded (double rate) { return size_t (rate / double (lowestCutoff) * 1.27 + 64) * 2; } // a high-pass in the loop asks for a longer line
+static float lineFrequency (float hz, float share) noexcept
+{
+    const float lowest = lowestCutoff * share, knee = std::max (40.0f, 1.25f * lowest);
+    return hz >= knee ? hz : lowest * std::pow (knee / lowest, std::log (std::max (hz, lowestCutoff) / lowestCutoff) / std::log (knee / lowestCutoff));
+}
 
 void Filter::start() noexcept
 {
     for (auto& x : s) x = 0;
     // Something for a filter on the edge of oscillation to start from.
     s[0] = 1e-4f;
+    sinceCheck = 16;
     head = filled = 0; fresh = true; gate = 1; gateStep = 0; type = -1;
     phase[0] = phase[1] = 0;
     random.seed (3);
@@ -140,10 +198,11 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
     for (auto& c : o.c) c = 0;
     V* c = o.c;
     const float nyquist = float (fs) * 0.49f, res = clamp (p.resonance, 0.0f, 1.0f), var = clamp (p.var, 0.0f, 1.0f);
-    const float down = semitones (-p.spread), up = semitones (p.spread);
+    const bool same = p.spread == 0;       // left and right: one tangent is enough
+    const float down = same ? 1.0f : semitones (-p.spread), up = same ? 1.0f : semitones (p.spread);
     const V f { clamp (p.cutoff * down, 5.0f, nyquist), clamp (p.cutoff * up, 5.0f, nyquist) };
-    const auto g1 = [&] (float hz) { return std::tan (float (kPi) * std::min (hz, nyquist) / float (fs)); };
-    const auto g = [&] (V hz) { return V (g1 (hz.l), g1 (hz.r)); };
+    const auto g1 = [&] (float hz) { return tangent (float (kPi) * std::min (hz, nyquist) / float (fs)); };
+    const auto g = [&] (V hz) { const float left = g1 (hz.l); return V (left, hz.r == hz.l ? left : g1 (hz.r)); };
     const auto pole = [&] (float hz) { const float x = g1 (hz); return x / (1 + x); };
     const auto sweep = [] (float x, float lo, float hi) { return lo * std::pow (hi / lo, x); };
     // Answer of a two-pole section: x * m0 + bandpass * m1 + lowpass * m2.
@@ -182,7 +241,10 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
             }
             else w[sp.a] = 1;
             c[8] = 1 + c[1].l * 0.35f; // part of the level that the feedback takes away
-            c[9] = pole (corner);         // Acid: no feedback in the bass
+            if (sp.kernel == Acid) c[9] = pole (corner); // no feedback in the bass
+            for (int k = 0; k < 4; ++k) { const V x = c[0] * shape.poles[k]; c[10 + k] = x / (V (1) + x); }
+            c[14] = V (1) / c[2];
+            c[15] = V (1) / (V (1) + c[1] * (V (1) - c[9]) * c[10] * c[11] * c[12] * c[13]);
             break;
         }
         case Svf: case Wasp:
@@ -204,7 +266,7 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
                         c[10] = 0.12f;
                         break;
                     }
-                    if (sp.b == 1) { c[11] = V (pole (f.l), pole (f.r)); c[12] = sp.a == Hp ? 1.0f : 0.0f; c[13] = res * 0.98f; break; }
+                    if (sp.b == 1) { c[11] = V (pole (f.l), pole (f.r)); c[12] = sp.a == Hp ? 1.0f : 0.0f; c[13] = res * 1.9f; /* 2 would oscillate */ c[10] = 0.5f + 7.5f * var; break; }
                     if (sp.b == 3) { k = damping (res, 1); c[11] = V (pole (f.l), pole (f.r)); c[12] = sp.a == Hp ? 1.0f : 0.0f; }
                     if (sp.b == 4 && (sp.a == Lp || sp.a == Hp)) { c[1] = 1.8477591f; k = damping (res, 0.76536686f); part (c + 2, sp.a, c[1].l, 0); c[6] = k; part (c + 7, sp.a, k, res); break; }
                     if (narrow (sp.a)) k = lerp (1.41421356f, 0.12f, res);
@@ -237,7 +299,7 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
                     c[1] = k;
                     break;
                 }
-                case Bass: c[1] = k; c[2] = 1; c[3] = 0; c[4] = dbToGain (var * 18) - 1; c[10] = 0.8f; break;
+                case Bass: c[1] = k; c[2] = 1; c[3] = 0; c[4] = dbToGain (var * 18) - 1; c[10] = 1.3f; break;
                 case Reject: c[1] = 0.05f + 6 * var * var; c[2] = 1; c[3] = -c[1].l; c[4] = 0; c[10] = 0; break;
                 case French: c[1] = c[6] = damping (res, 1.2f); c[4] = 1; c[9] = 1; c[6] = 1.6f; c[10] = 0.8f + 5 * var; break;
                 case German: c[1] = damping (res, 1.7f); c[4] = 1; c[6] = 1.2f; c[9] = 1; c[5] = g (f * 1.6f); c[10] = 0.4f + 2 * var; break;
@@ -263,8 +325,9 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
         }
         case Comb: case Flange: case DistComb: case DualComb: case Phase: case Cluster: case Smear: case Room:
         {
-            const V fl { std::max (f.l, lowestTuned), std::max (f.r, lowestTuned) };
-            c[0] = V (float (fs)) / fl;
+            // Number of lines times the longest delay, in periods of the cutoff.
+            const float share = sp.kernel == Cluster || sp.kernel == Room || sp.kernel == DualComb ? 4.0f : sp.kernel == Smear ? (sp.a ? 16.0f : 8.0f) : 1.0f;
+            c[0] = V (float (fs)) / V (lineFrequency (f.l, share), lineFrequency (f.r, share));
             c[1] = res * (sp.kernel == Phase ? 0.95f : 0.985f);
             c[2] = c[3] = 0; // poles of the low-pass and of the high-pass in the loop
             const int kind = sp.kernel == Cluster || sp.kernel == Room ? 1 : sp.kernel == DualComb || sp.kernel == Smear ? 0 : sp.a;
@@ -275,6 +338,17 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
             if (sp.kernel == Smear) { c[1] = 0.3f + 0.55f * res; c[4] = sp.a ? 0.0f : var; c[5] = sp.a ? 1 + 7 * var : 8.0f; if (sp.a) c[0] = c[0] * 2; }
             if (sp.kernel == Room) c[1] = 0.98f * std::sqrt (res);
             if (sp.kernel == DistComb) c[5] = 1 + 5 * res;
+            if (sp.kernel == Comb || sp.kernel == Flange || sp.kernel == DistComb)
+            {
+                // The filter of the loop has a delay of its own: taken off the line, so that the comb stays in tune.
+                const auto trim = [&] (float period)
+                {
+                    const std::complex<float> z = std::polar (1.0f, -6.2831853f / period), low = c[2].l / (1.0f - (1 - c[2].l) * z);
+                    return std::max (2.0f, period + std::arg (low * (1.0f - c[3].l / (1.0f - (1 - c[3].l) * z))) * period / 6.2831853f);
+                };
+                const float left = trim (c[0].l);
+                c[0] = V (left, c[0].r == c[0].l ? left : trim (c[0].r));
+            }
             break;
         }
         case Ring: case Ring2: case Hold: case Hold2:
@@ -296,9 +370,21 @@ void Filter::design (const FilterSettings& p, Coefs& o) const noexcept
         }
         case Scream:
             c[0] = g (f); c[1] = damping (res * 0.9f, 1.4f); c[2] = 1.6f * var * var * var; c[3] = 1 + 7 * var;
+            c[18] = V (pole (f.l * 0.1f), pole (f.r * 0.1f));
             part (c + 4, sp.a ? Bp : Lp, c[1].l, 0);
             break;
     }
+    // Divisions done once for the step.
+    const auto solve = [&] (int g, int k, int a1, int a3) { c[a1] = V (1) / (V (1) + c[g] * (c[g] + c[k])); c[a3] = c[g] * c[g] * c[a1]; c[g] = c[g] * c[a1]; };
+    const auto often = [] (V g, float k) { return V (std::min (1.0f, g.l * k), std::min (1.0f, g.r * k)); };
+    if (sp.kernel == Svf || sp.kernel == Wasp || sp.kernel == Scream) { c[17] = often (c[0], sp.kernel == Wasp ? 6.0f : 14.0f); solve (0, 1, 14, 19); }
+    if (sp.kernel == Svf)
+    {
+        c[18] = often (c[5], 14);
+        solve (5, 6, 15, 20);
+        c[16] = c[10].l > 0 ? V (1) / c[10] : V (1);
+    }
+    if (sp.kernel == Formant) for (int i = 0; i < 3; ++i) solve (i, 3 + i, 14 + i, 17 + i);
 }
 
 void Filter::step (const FilterSettings& p, int n) noexcept
@@ -319,32 +405,53 @@ void Filter::step (const FilterSettings& p, int n) noexcept
     gateStep = float (t != type ? -1 : 1) / float (fs * 0.003);
     FilterSettings q = p;
     q.type = type;
-    Coefs to;
-    design (q, to);
-    const float d = clamp (p.drive, 0.0f, 1.0f);
-    const V toPre = p.clean ? dbToGain (24 * d) : dbToGain (36 * d), toWet = clamp (p.mix, 0.0f, 1.0f), toGain = p.level;
-    const float toDrive = p.clean ? 0.0f : std::min (1.0f, d * 8);
-    if (fresh) { now = to; pre = toPre; wet = toWet; gain = toGain; drive = toDrive; fresh = false; }
+    const bool same = settled && ! fresh && q == designed;
+    // A step of a sample or two is not worth interpolating.
     const float w = 1.0f / float (std::max (1, n));
-    for (int i = 0; i < numCoefs; ++i) delta.c[i] = (to.c[i] - now.c[i]) * w;
+    if (ramping || ! same)
+    {
+        Coefs to;
+        design (q, to);
+        ramping = ! fresh && ! same && n > 4;
+        if (ramping) for (int i = 0; i < numCoefs; ++i) delta.c[i] = (to.c[i] - now.c[i]) * w;
+        else now = to;
+    }
+    designed = q; settled = true;
+    const float d = clamp (p.drive, 0.0f, 1.0f);
+    if (d != driveOf) { driveOf = d; preOf = dbToGain (36 * d); louderOf = dbToGain (24 * d); }
+    const V toPre = preOf, toLouder = p.clean || fresh ? louderOf : std::min (louder.l, louderOf), /* no burst while it is being left */ toWet = clamp (p.mix, 0.0f, 1.0f), toGain = p.level;
+    const float toDrive = std::min (1.0f, d * 8);
+    if (fresh) { pre = toPre; louder = toLouder; cleanly = p.clean ? 1.0f : 0.0f; wet = toWet; gain = toGain; drive = toDrive; fresh = false; }
     dpre = (toPre - pre) * w; dwet = (toWet - wet) * w; dgain = (toGain - gain) * w; ddrive = (toDrive - drive) * w;
-    clean = p.clean;
+    dlouder = (toLouder - louder) * w;
+    cleanStep = float (p.clean ? 1 : -1) / float (fs * 0.005);
     // Never carries on with a broken state.
-    for (auto& x : s) if (! (std::fabs (x.l) < 1e6f && std::fabs (x.r) < 1e6f)) { for (auto& y : s) y = 0; filled = 0; break; }
+    // Steps of a sample or two: now and then is enough.
+    if ((sinceCheck += n) >= 16)
+    {
+        sinceCheck = 0;
+        for (auto& x : s) if (! (std::fabs (x.l) < 1e6f && std::fabs (x.r) < 1e6f)) { for (auto& y : s) y = 0; filled = 0; break; }
+    }
 }
 
 template <class Tick>
 void Filter::loop (float* l, float* r, int n, Tick&& tick) noexcept
 {
-    Coefs c = now;
-    V p = pre, w = wet, a = gain;
+    if (ramping) run<true> (l, r, n, tick); else run<false> (l, r, n, tick);
+}
+
+template <bool Ramp, class Tick>
+void Filter::run (float* l, float* r, int n, Tick&& tick) noexcept
+{
+    std::conditional_t<Ramp, Coefs, const Coefs&> c = now;
+    V p = pre, w = wet, a = gain, more = louder;
     float d = drive;
     const bool fading = gate < 1 || gateStep < 0;
-    float open = gate;
+    float open = gate, cl = cleanly;
     for (int i = 0; i < n; ++i)
     {
-        for (int k = 0; k < numCoefs; ++k) c.c[k] += delta.c[k];
-        p += dpre; w += dwet; a += dgain; d += ddrive;
+        if constexpr (Ramp) for (int k = 0; k < numCoefs; ++k) c.c[k] += delta.c[k];
+        p += dpre; more += dlouder; w += dwet; a += dgain; d += ddrive;
         const V x { l[i], r[i] };
         V u = x * p;
         if (d > 0) // compensated so that the level rises much less than the drive
@@ -352,12 +459,16 @@ void Filter::loop (float* l, float* r, int n, Tick&& tick) noexcept
             const float comp = 1 / std::sqrt (std::max (1.0f, p.l));
             u = mixV (x, sat (u) * comp, d);
         }
-        V wetSound = tick (c.c, u);
-        if (fading) { open = clamp (open + gateStep, 0.0f, 1.0f); wetSound = wetSound * (open * open * (3 - 2 * open)); }
+        cl = clamp (cl + cleanStep, 0.0f, 1.0f);
+        if (cl > 0) u = mixV (u, x * more, cl * cl * (3 - 2 * cl));
+        float g = 1;
+        if (fading) { open = clamp (open + gateStep, 0.0f, 1.0f); g = open * open * (3 - 2 * open); u = u * g; } // the input too: a delay would repeat its sudden start
+        const V wetSound = tick (c.c, u) * g;
         const V y = mixV (x, wetSound, w) * a;
         l[i] = y.l; r[i] = y.r;
     }
-    now = c; pre = p; wet = w; gain = a; drive = d; gate = open;
+    if constexpr (Ramp) now = c;
+    pre = p; wet = w; gain = a; drive = d; gate = open; louder = more; cleanly = cl;
 }
 
 void Filter::render (float* l, float* r, int n) noexcept
@@ -365,36 +476,42 @@ void Filter::render (float* l, float* r, int n) noexcept
     if (type < 0) return;
     const auto& sp = specs()[size_t (type)];
     // Two-pole section without delay in its loop. The band-pass state saturates.
-    const auto section = [] (V x, V g, V k, V hard, V& s1, V& s2, V& bp, V& lp)
+    // a1, a2, a3: 1, g and g squared, over 1 + g (g + k). Going from one stable set to another in a
+    // straight line stays stable, however far they are. often: share of the saturation for each sample.
+    const auto section = [] (V x, V a1, V a2, V a3, float hard, V inverse, V often, V& s1, V& s2, V& bp, V& lp)
     {
-        const V v3 = x - s2, d = V (1) + g * (g + k);
-        bp = (s1 + g * v3) / d;
-        lp = s2 + g * bp;
+        const V v = x - s2;
+        bp = s1 * a1 + v * a2;
+        lp = s2 + s1 * a2 + v * a3;
         s1 = bp + bp - s1;
-        if (hard.l > 0) s1 = sat (s1 * hard) / hard;
+        // As much for each turn of the resonance, whatever the cutoff: otherwise low notes go flat.
+        if (hard > 0) s1 = mixV (s1, sat (s1 * hard) * inverse, often);
         s2 = lp + lp - s2;
     };
     const auto ladder = [&] (const LadderShape& shape, int kind)
     {
         loop (l, r, n, [&] (const V* c, V x)
         {
-            V G[4], S = 0, all = 1;
+            V G[4], S = 0;
             for (int i = 0; i < 4; ++i)
             {
-                const V g = c[0] * shape.poles[i];
-                G[i] = g / (V (1) + g);
+                G[i] = c[10 + i];
                 S = S * G[i] + s[i] * (V (1) - G[i]);
-                all = all * G[i];
             }
+            // What each stage saturates by, from where the one before it stands: all at once, instead of
+            // each waiting for the previous one. The input is truly saturated, so all of it stays bounded.
+            V h[3];
+            if (kind == Acid || kind == Transistor)
+                for (int i = 0; i < 3; ++i) { const V q = s[i] * c[2] * 0.6f; h[i] = V (squeeze (q.l), squeeze (q.r)); }
             // The feedback, solved with its high-pass if there is one.
             V k = c[1], fb = S;
             if (kind == Acid) { k = k * (V (1) - c[9]); fb = S - s[5]; }
-            V u = (x * c[8] - k * fb) / (V (1) + k * all);
-            u = kind == Dirty ? satUneven (u, c[2].l, 0.35f) : sat (u * c[2]) / c[2];
+            V u = (x * c[8] - k * fb) * c[15];
+            u = kind == Dirty ? satUneven (u, c[2].l, 0.35f) : sat (u * c[2]) * c[14];
             V y = c[3] * u, z = u;
             for (int i = 0; i < 4; ++i)
             {
-                if (kind != Ladder && i > 0) z = kind == Dirty || kind == Diode ? satUneven (z, c[2].l * 0.7f, 0.1f) : sat (z * c[2] * 0.6f) / (c[2] * 0.6f);
+                if (kind != Ladder && i > 0) z = kind == Dirty || kind == Diode ? satUneven (z, c[2].l * 0.7f, 0.1f) : z * h[i - 1];
                 const V v = (z - s[i]) * G[i];
                 z = v + s[i];
                 s[i] = z + v;
@@ -424,18 +541,23 @@ void Filter::render (float* l, float* r, int n) noexcept
                 {
                     // Even a single pole gets something from the resonance: feedback from the band around it.
                     V in = x;
-                    if (one) { in += (s[5] - s[6]) * c[13]; }
+                    if (one)
+                    {
+                        const V a = V (1) - c[11], slope = c[13] * a;
+                        const V low = (c[11] * (x - slope * s[6]) + a * s[4]) / (V (1) - c[11] * slope), band = a * (low - s[6]);
+                        in += sat (band * c[10]) * c[16] * c[13];
+                    }
                     const V v = (in - s[4]) * c[11], low = v + s[4];
                     s[4] = low + v;
-                    if (one) { s[5] = sat (low); s[6] += (s[5] - s[6]) * c[11]; }
+                    if (one) { const V up = (low - s[6]) * c[11]; s[6] += up + up; }
                     x = mixV (low, in - low, c[12]);
                     if (one) return x;
                 }
                 V bp, lp;
-                section (x, c[0], c[1], c[10], s[0], s[1], bp, lp);
+                section (x, c[14], c[0], c[19], c[10].l, c[16], c[17], s[0], s[1], bp, lp);
                 x = c[2] * x + c[3] * bp + c[4] * lp;
                 if (! two) return x;
-                section (x, c[5], c[6], c[10], s[2], s[3], bp, lp);
+                section (x, c[15], c[5], c[20], c[10].l, c[16], c[18], s[2], s[3], bp, lp);
                 return c[7] * x + c[8] * bp + c[9] * lp;
             });
             break;
@@ -444,10 +566,11 @@ void Filter::render (float* l, float* r, int n) noexcept
             loop (l, r, n, [&] (const V* c, V x)
             {
                 V bp, lp;
-                section (x, c[0], c[1], 0, s[0], s[1], bp, lp);
+                section (x, c[14], c[0], c[19], 0, 0, 0, s[0], s[1], bp, lp);
                 // Integrators made of logic gates: both saturate, and not evenly.
                 const auto gate = [&] (V v) { return satUneven (v, c[10].l, 0.25f); };
-                s[0] = gate (s[0]); s[1] = gate (s[1]);
+                const V often = c[17];
+                s[0] = mixV (s[0], gate (s[0]), often); s[1] = mixV (s[1], gate (s[1]), often);
                 return c[2] * x + c[3] * bp + c[4] * lp;
             });
             break;
@@ -456,7 +579,12 @@ void Filter::render (float* l, float* r, int n) noexcept
             {
                 const V d = read (0, c[0]), f = damp (d, c, s[1], s[2]);
                 V w = x + f * c[1];
-                if (sp.kernel == DistComb) w = sat (w * c[5]) / (V (0.4f) + c[5] * 0.6f);
+                if (sp.kernel == DistComb) // less than 1 for quiet sounds: it growls but always dies away
+                {
+                    w = sat (w * c[5]) / c[5];
+                    write (0, w); advance();
+                    return w * c[5] / (V (0.4f) + c[5] * 0.6f);
+                }
                 write (0, w); advance();
                 if (sp.kernel == Flange) return (x + d) * V (0.5f);
                 return w * (V (1) - c[1] * 0.45f);
@@ -473,11 +601,16 @@ void Filter::render (float* l, float* r, int n) noexcept
         case Phase:
             loop (l, r, n, [&] (const V* c, V x)
             {
-                V y = x + s[2] * c[1];
+                // The feedback goes through its filter and the eight sections within the sample.
+                V S = 0, all = 1;
                 // All-pass sections written as rotations: they never add energy, however fast they move.
                 const V turn { std::sqrt (std::max (0.0f, 1 - c[0].l * c[0].l)), std::sqrt (std::max (0.0f, 1 - c[0].r * c[0].r)) };
+                for (int i = 0; i < 8; ++i) { S = c[0] * S + turn * s[4 + i]; all = all * c[0]; }
+                const V P = (V (1) - c[3]) * c[2], Q = (V (1) - c[3]) * ((V (1) - c[2]) * s[1] - s[3]);
+                const V out = (all * (x + c[1] * Q) + S) / (V (1) - all * c[1] * P);
+                V y = x + c[1] * (P * out + Q);
                 for (int i = 0; i < 8; ++i) { const V o = c[0] * y + turn * s[4 + i]; s[4 + i] = turn * y - c[0] * s[4 + i]; y = o; }
-                s[2] = damp (y, c, s[1], s[3]);
+                damp (y, c, s[1], s[3]);
                 return (x + y) * V (0.5f);
             });
             break;
@@ -551,7 +684,7 @@ void Filter::render (float* l, float* r, int n) noexcept
             loop (l, r, n, [&] (const V* c, V x)
             {
                 V y = 0, bp, lp;
-                for (int i = 0; i < 3; ++i) { section (x, c[i], c[3 + i], 0, s[i * 2], s[i * 2 + 1], bp, lp); y += bp * c[6 + i]; }
+                for (int i = 0; i < 3; ++i) { section (x, c[14 + i], c[i], c[17 + i], 0, 0, 0, s[i * 2], s[i * 2 + 1], bp, lp); y += bp * c[6 + i]; }
                 return y;
             });
             break;
@@ -559,31 +692,51 @@ void Filter::render (float* l, float* r, int n) noexcept
             loop (l, r, n, [&] (const V* c, V x)
             {
                 V bp, lp;
-                section (x + sat (s[4] * c[3]) * c[2], c[0], c[1], 0.5f, s[0], s[1], bp, lp);
-                s[5] += (bp - s[5]) * V (0.02f); // no feedback of the bass
-                s[4] = bp - s[5];
+                // What is fed back depends on the band it makes: two steps of Newton, from the last sample.
+                const V v = x - s[1], still = s[0] * c[14] + v * c[0];
+                V b = s[4];
+                for (int i = 0; i < 2; ++i)
+                {
+                    const V u = (b - s[5]) * c[3], h = c[0] * c[2];
+                    const V slope { std::max (0.3f, 1 - h.l * c[3].l * tanhSlope (u.l)), std::max (0.3f, 1 - h.r * c[3].r * tanhSlope (u.r)) };
+                    b = b - (b - still - h * sat (u)) / slope;
+                }
+                section (x + sat ((b - s[5]) * c[3]) * c[2], c[14], c[0], c[19], 0.5f, 2, c[17], s[0], s[1], bp, lp);
+                s[5] += (bp - s[5]) * c[18]; // no feedback of the bass
+                s[4] = bp;
                 return (c[4] * x + c[5] * bp + c[6] * lp) * (V (1) - c[2] * 0.2f);
             });
             break;
     }
 }
 
-void filterResponse (const FilterSettings& p, double rate, const float* freq, float* db, int count)
+void filterResponse (const FilterSettings& p, double rate, const float* freq, float* db, int count, float* right, int most)
 {
-    constexpr int size = 4096;
-    std::vector<float> memory (Filter::memoryNeeded (rate)), l (size), r (size);
+    // As long as it takes for the answer to die away: low cutoffs ring for long.
+    constexpr int part = 1024;
+    const int least = std::min (most, int (3 * rate / double (std::max (p.cutoff, 8.0f))));
+    std::vector<float> memory (Filter::memoryNeeded (rate)), l (size_t (most), 0.0f), r (size_t (most), 0.0f);
     Filter f;
     f.prepare (rate, memory.data(), memory.size());
-    f.step (p, size);
+    f.step (p, part);
     f.s[0] = 0; // what an oscillation starts from would show in the lowest values
-    l[0] = 0.02f;
-    f.render (l.data(), r.data(), size);
+    constexpr float hit = 1e-5f; // small: the answer, not the saturation
+    l[0] = r[0] = hit;
+    int size = 0;
+    for (float loud = hit; size < most && (size < least || loud > hit * 1e-5f);)
+    {
+        f.render (l.data() + size, r.data() + size, part);
+        loud = 0;
+        for (int k = size; k < size + part; ++k) loud = std::max ({ loud, std::fabs (l[size_t (k)]), std::fabs (r[size_t (k)]) });
+        size += part;
+    }
     for (int i = 0; i < count; ++i)
     {
-        std::complex<double> sum = 0, z = 1;
+        std::complex<double> sum = 0, other = 0, z = 1;
         const auto turn = std::polar (1.0, -2 * kPi * double (freq[i]) / rate);
-        for (int k = 0; k < size; ++k) { sum += double (l[size_t (k)]) * z; z *= turn; }
-        db[i] = gainToDb (float (std::abs (sum)) / 0.02f);
+        for (int k = 0; k < size; ++k) { sum += double (l[size_t (k)]) * z; other += double (r[size_t (k)]) * z; z *= turn; }
+        db[i] = gainToDb (float (std::abs (sum)) / hit);
+        if (right) right[i] = gainToDb (float (std::abs (other)) / hit);
     }
 }
 }

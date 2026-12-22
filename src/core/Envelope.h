@@ -39,6 +39,7 @@ public:
                     level = s.sustain; go (Sustain);
                     break;
                 case Sustain: // follows a level that moves, without a step
+                    if (std::fabs (s.sustain - level) < 1e-6f) return level = s.sustain;
                     return level += (s.sustain - level) * float (1 - std::exp (-samples / (rate * 0.005)));
                 case Release:
                     if (! run (std::max (s.release, 0.0005f), samples, rate)) return level = from * (1 - shape (float (pos), s.curveR));
