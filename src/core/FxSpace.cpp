@@ -91,7 +91,7 @@ class ConvolutionFx final : public Effect
     void design (const float* p, float, int n, const FxClock&, const FxCurves* c) noexcept override
     {
         const Impulse* want = c ? c->impulse.get() : nullptr;
-        if (want != now && swing <= 0) { now = want; engine.clear(); }
+        if (want != now && swing <= 0) { if (now) feed = 0; now = want; engine.clear(); }
         dswing = (want != now ? -1.0f : 1.0f) / float (fs * 0.005); // another response: this one goes out first
         engine.setLength (p[ConvLength]);
         const float to = float (double (p[ConvPre]) * fs), k = 1 - std::exp (-float (n) / float (fs * 0.06));
@@ -106,7 +106,10 @@ class ConvolutionFx final : public Effect
             const float back = before.next();
             line.write ({ l[i], r[i] });
             const V x = back < 1 ? line.linear (back) : line.read (back);
-            l[i] = x.l; r[i] = x.r;
+            // What enters a new response does so gradually: a sound cut in two would click at each of its echoes.
+            feed = std::min (1.0f, feed + 1 / float (fs * 0.01));
+            const float g = smooth (feed);
+            l[i] = x.l * g; r[i] = x.r * g;
         }
         if (now) engine.process (*now, l, r, n);
         else { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); }
@@ -124,7 +127,7 @@ class ConvolutionFx final : public Effect
     Svf cut[2];
     Ramp before, low, high, gain;
     const Impulse* now = nullptr;                // kept alive by the rack until the change is over
-    float swing = 0, dswing = 0;
+    float swing = 0, dswing = 0, feed = 1;
 };
 
 class UtilityFx final : public Effect

@@ -139,7 +139,7 @@ void Convolver::prepare (double rate)
         s.re.assign (size * 2, 0); s.im.assign (size * 2, 0);
         for (int c = 0; c < 2; ++c)
         {
-            for (auto* v : { &s.in[c], &s.out[c], &s.tail[c], &s.ready[c] }) v->assign (size, 0);
+            for (auto* v : { &s.in[c], &s.out[c], &s.before[c], &s.ready[c] }) v->assign (size, 0);
             s.sumRe[c].assign (size + 1, 0); s.sumIm[c].assign (size + 1, 0);
             s.pastRe[c].assign (size_t (s.most) * (size + 1), 0); s.pastIm[c].assign (size_t (s.most) * (size + 1), 0);
         }
@@ -152,10 +152,10 @@ void Convolver::clear() noexcept
     for (auto& s : stages)
     {
         s.seen = s.newest = s.at = s.done = s.total = 0; s.busy = false;
-        for (int c = 0; c < 2; ++c) for (auto* v : { &s.out[c], &s.tail[c], &s.ready[c] }) std::fill (v->begin(), v->end(), 0.0f);
+        for (int c = 0; c < 2; ++c) for (auto* v : { &s.out[c], &s.before[c], &s.ready[c] }) std::fill (v->begin(), v->end(), 0.0f);
     }
     for (auto& c : recent) std::fill (std::begin (c), std::end (c), 0.0f);
-    where = 0; share = goal;
+    where = 0; still = true;
 }
 
 int64_t Convolver::memory (const Impulse& h) const noexcept { return h.length + Impulse::sizes[Impulse::numStages - 1] * 2; }
@@ -172,14 +172,17 @@ void Convolver::begin (Stage& s, const Impulse::Stage& h) noexcept
 {
     s.newest = s.newest == 0 ? s.most - 1 : s.newest - 1;
     s.seen = std::min (s.seen + 1, s.most);
-    s.share = share;
+    s.from = s.share; s.share = share;
     s.done = 0;
     s.parts = std::min (h.parts, s.seen);
-    s.total = 2 * s.fft->pieces() + 2 + s.parts;
+    const int pass = s.parts + 2 + s.fft->pieces();
+    s.total = s.fft->pieces() + 1 + pass * (s.from == s.share ? 1 : 2);
     s.busy = true;
-    // Both channels in one transform. The second half is empty.
-    std::copy (s.in[0].begin(), s.in[0].end(), s.re.begin()); std::fill (s.re.begin() + s.size, s.re.end(), 0.0f);
-    std::copy (s.in[1].begin(), s.in[1].end(), s.im.begin()); std::fill (s.im.begin() + s.size, s.im.end(), 0.0f);
+    // Both channels in one transform: the last block, then this one. What comes out of the second half is exact
+    // whatever was computed before, so that two lengths can be faded into one another.
+    std::copy (s.before[0].begin(), s.before[0].end(), s.re.begin()); std::copy (s.in[0].begin(), s.in[0].end(), s.re.begin() + s.size);
+    std::copy (s.before[1].begin(), s.before[1].end(), s.im.begin()); std::copy (s.in[1].begin(), s.in[1].end(), s.im.begin() + s.size);
+    for (int c = 0; c < 2; ++c) std::swap (s.before[c], s.in[c]);
 }
 
 void Convolver::work (Stage& s, const Impulse::Stage& h, const Impulse& whole, int until) noexcept
@@ -202,15 +205,24 @@ void Convolver::piece (Stage& s, const Impulse::Stage& h, const Impulse& whole, 
             to[0][k] = 0.5f * (s.re[a] + s.re[b]); to[1][k] = 0.5f * (s.im[a] - s.im[b]);
             to[2][k] = 0.5f * (s.im[a] + s.im[b]); to[3][k] = 0.5f * (s.re[b] - s.re[a]);
         }
+        return;
+    }
+    --which;
+    // First the length it had, then what the new one changes.
+    const int pass = s.parts + 2 + turns;
+    const bool second = which >= pass;
+    if (second) which -= pass;
+    if (which == 0)
+    {
         for (int c = 0; c < 2; ++c) { std::fill (s.sumRe[c].begin(), s.sumRe[c].end(), 0.0f); std::fill (s.sumIm[c].begin(), s.sumIm[c].end(), 0.0f); }
         return;
     }
     --which;
     if (which < s.parts)
     {
-        const auto t = [&] (int part) { return level (float (h.start + part * s.size) / float (std::max (1, whole.length)), s.share); };
+        const auto t = [&] (int part) { const float at = float (h.start + part * s.size) / float (std::max (1, whole.length)); return second ? level (at, s.share) - level (at, s.from) : level (at, s.from); };
         const float g = t (which), dg = t (which + 1) - g;
-        if (g <= 0 && dg <= 0) return;
+        if (g == 0 && dg == 0) return;
         const int from = (s.newest + which) % s.most;
         for (int c = 0; c < 2; ++c)
         {
@@ -245,7 +257,8 @@ void Convolver::piece (Stage& s, const Impulse::Stage& h, const Impulse& whole, 
         for (int c = 0; c < 2; ++c)
         {
             const float* y = c ? s.im.data() : s.re.data();
-            for (int i = 0; i < s.size; ++i) { s.ready[c][size_t (i)] = y[i] + s.tail[c][size_t (i)]; s.tail[c][size_t (i)] = y[s.size + i]; }
+            if (! second) std::copy (y + s.size, y + n, s.ready[c].begin());
+            else for (int i = 0; i < s.size; ++i) { const float t = float (i + 1) / float (s.size); s.ready[c][size_t (i)] += y[s.size + i] * t * t * (3 - 2 * t); }
         }
 }
 
@@ -253,6 +266,7 @@ void Convolver::process (const Impulse& h, float* l, float* r, int n) noexcept
 {
     constexpr int grain = Impulse::sizes[0];
     float* io[] { l, r };
+    if (still) { still = false; share = last = goal; for (auto& s : stages) s.share = s.from = goal; }
     for (int pos = 0; pos < n;)
     {
         const int len = std::min (n - pos, grain - stages[0].at);
@@ -269,7 +283,10 @@ void Convolver::process (const Impulse& h, float* l, float* r, int n) noexcept
             s.at += len;
         }
         // The first samples of the response, straight away.
-        const float g0 = level (0, share), g1 = level (float (Impulse::head) / float (std::max (1, h.length)), share);
+        const float edge = float (Impulse::head) / float (std::max (1, h.length));
+        const float g0 = level (0, last), g1 = level (edge, last), to0 = level (0, share), to1 = level (edge, share);
+        const bool even = g0 == g1 && to0 == to1;
+        const int begun = stages[0].at - len;
         for (int i = 0; i < len; ++i)
         {
             for (int c = 0; c < 2; ++c) recent[c][where] = recent[c][where + Impulse::head] = io[c][pos + i];
@@ -280,8 +297,9 @@ void Convolver::process (const Impulse& h, float* l, float* r, int n) noexcept
                 const float *x = recent[c] + at, *b = h.first[c].data();
                 float sum[4] {}, rising[4] {};
                 for (int j = 0; j < Impulse::head; j += 4) for (int q = 0; q < 4; ++q) sum[q] += x[j + q] * b[j + q];
-                if (g0 != g1) for (int j = 0; j < Impulse::head; ++j) rising[j & 3] += x[j] * b[j] * float (Impulse::head - 1 - j);
-                y[c][i] += (sum[0] + sum[1] + sum[2] + sum[3]) * g0 + (rising[0] + rising[1] + rising[2] + rising[3]) * (g1 - g0) / float (Impulse::head);
+                if (! even) for (int j = 0; j < Impulse::head; ++j) rising[j & 3] += x[j] * b[j] * float (Impulse::head - 1 - j);
+                const float t = float (begun + i + 1) / float (grain), m = t * t * (3 - 2 * t), a = g0 + (to0 - g0) * m, b1 = g1 + (to1 - g1) * m;
+                y[c][i] += (sum[0] + sum[1] + sum[2] + sum[3]) * a + (rising[0] + rising[1] + rising[2] + rising[3]) * (b1 - a) / float (Impulse::head);
             }
         }
         for (int k = 0; k < Impulse::numStages; ++k)
@@ -293,6 +311,7 @@ void Convolver::process (const Impulse& h, float* l, float* r, int n) noexcept
             s.at = 0;
             if (k == 0)
             {
+                last = share;
                 share += clamp (goal - share, -0.1f, 0.1f); // a jump of the length takes a few blocks
                 if (hs.parts > 0) { begin (s, hs); work (s, hs, h, s.total); }
                 for (int c = 0; c < 2; ++c) std::swap (s.out[c], s.ready[c]);

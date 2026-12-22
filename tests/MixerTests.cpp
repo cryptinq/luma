@@ -26,6 +26,14 @@ static double apart (const Rendered& a, const Rendered& b) { return std::max (an
 static Rendered sum (Rendered a, const Rendered& b, float k = 1) { for (size_t i = 0; i < a.l.size(); ++i) { a.l[i] += b.l[i] * k; a.r[i] += b.r[i] * k; } return a; }
 static double loud (const Rendered& a) { return analysis::db (std::max (analysis::level (a.l.data(), a.l.size()).rms, analysis::level (a.r.data(), a.r.size()).rms)); }
 
+// Level of one partial, over a whole number of its periods and of those of the others.
+static double partial (const float* x, int n, double hz)
+{
+    double a = 0, b = 0;
+    for (int i = 0; i < n; ++i) { const double t = 2 * kPi * hz * i / 48000; a += double (x[i]) * std::cos (t); b += double (x[i]) * std::sin (t); }
+    return analysis::db (2 * std::hypot (a, b) / n);
+}
+
 // The case of SPEC 7.11: A and B in filter 1 towards Main, C in filter 2 towards Bus 1, Noise towards Bus 2 without effect.
 static Setup routing (std::initializer_list<int> parts, const Setup& more = {})
 {
@@ -138,15 +146,15 @@ TEST_CASE ("Splitters: an effect works in its lane only", "[quick]")
         p.slots[0].type = type; p.slots[1].type = FxKind::Utility; p.racks[0] = { 0 }; p.slots[0].lanes[0] = { 1 };
         racks.setPatch (p);
         std::vector<float> values (size_t (P::Count));
-        for (int s = 0; s < 2; ++s) for (int k = 0; k < P::FxSlotParams; ++k) if (const auto* m = fxMeaning (P::fx (s, k), p.slots[size_t (s)].type)) values[size_t (P::fx (s, k))] = m->def;
+        for (int s = 0; s < 2; ++s) for (int k = 0; k < P::FxSlotParams; ++k) if (const auto* m = fxMeaning (P::fx (s, k), p.slots[size_t (s)].type)) values[size_t (P::fx (s, k))] = m->toNorm (m->def);
         values[size_t (P::fx (1, P::FxFirst + int (UtilGain)))] = -96;
         values[size_t (P::fx (0, P::FxOn))] = values[size_t (P::fx (1, P::FxOn))] = 1;
+        if (type == FxKind::SplitLowHigh) values[size_t (P::fx (0, P::FxFirst))] = fxTypes()[size_t (type)].params[0].toNorm (1000); // between the two tones
         std::vector<float> l (48000), r (48000);
         for (size_t i = 0; i < l.size(); ++i) { const double t = double (i) / 48000; l[i] = float (0.4 * std::sin (2 * kPi * 50 * t) + 0.3 * std::sin (2 * kPi * 5000 * t)); r[i] = kind == 0 ? l[i] : float (0.4 * std::sin (2 * kPi * 50 * t) - 0.3 * std::sin (2 * kPi * 5000 * t)); }
         racks.reset();
-        for (size_t i = 0; i < l.size(); i += kTick) { const AudioThreadScope watched; racks.look(); racks.step (values.data(), kTick, {}); racks.render (0, l.data() + i, r.data() + i, kTick); }
-        const auto s = analysis::spectrum (l.data() + 24000, 24000);
-        const auto at = [&] (double hz) { return analysis::db (s[size_t (hz / 2)]); };
+        for (size_t i = 0; i < l.size(); i += kTick) { const AudioThreadScope watched; racks.look(); racks.step (values.data() + P::fxBase, kTick, {}); racks.render (0, l.data() + i, r.data() + i, kTick); }
+        const auto at = [&] (double hz) { return partial (l.data() + 24000, 24000, hz); };
         CAPTURE (kind, at (50), at (5000));
         CHECK (at (50) < -80);
         CHECK (std::fabs (at (5000) - analysis::db (0.3)) < 0.1);
@@ -202,8 +210,7 @@ TEST_CASE ("Frequency shifter: every partial moves by as much, on one side only"
             std::vector<float> l (96000), r (96000);
             for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.5f * float (std::sin (2 * kPi * hz * double (i) / 48000));
             for (size_t i = 0; i < l.size(); i += kTick) { const AudioThreadScope watched; fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (l.data() + i, r.data() + i, kTick); }
-            const auto s = analysis::spectrum (l.data() + 48000, 48000);
-            const auto at = [&] (double f) { return analysis::db (s[size_t (std::fabs (f))]); };
+            const auto at = [&] (double f) { return partial (l.data() + 48000, 48000, std::fabs (f)); };
             CAPTURE (balance, hz, at (hz - 50), at (hz), at (hz + 50));
             const double wanted = at (balance > 0.5f ? hz + 50 : hz - 50), other = at (balance > 0.5f ? hz - 50 : hz + 50);
             CHECK (std::fabs (wanted - analysis::db (0.5)) < 0.2);

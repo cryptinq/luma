@@ -55,10 +55,10 @@ private:
         int at = 0, done = 0, total = 0;         // position in the block, work done for the last one
         bool busy = false;
         std::unique_ptr<SplitFft> fft;
-        std::vector<float> in[2], re, im, sumRe[2], sumIm[2], out[2], tail[2]; // out: heard now; tail: what the last block still has to give
+        std::vector<float> in[2], re, im, sumRe[2], sumIm[2], out[2], before[2]; // out: heard now; before: the block that came in before this one
         std::vector<float> ready[2];             // finished, for the next block
         std::vector<float> pastRe[2], pastIm[2]; // transforms of the last blocks
-        float share = 1;                         // length when the work began
+        float from = 1, share = 1;               // length at the start and at the end of the block being computed
     };
     void begin (Stage&, const Impulse::Stage&) noexcept;
     void work (Stage&, const Impulse::Stage&, const Impulse&, int until) noexcept;
@@ -68,6 +68,7 @@ private:
     Stage stages[Impulse::numStages];
     float recent[2][Impulse::head * 2] {};       // twice the same, to be read in one go
     int where = 0;
-    float goal = 1, share = 1;
+    float goal = 1, share = 1, last = 1;         // last: at the start of the block that is heard
+    bool still = true;                           // nothing went through since clear()
 };
 }

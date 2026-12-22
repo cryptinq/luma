@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <complex>
+#include <stdexcept>
 #include <vector>
 
 namespace houle
@@ -12,6 +13,7 @@ public:
     using C = std::complex<double>;
     explicit Fft (size_t size) : n (size), twiddle (size / 2)
     {
+        if (n < 1 || (n & (n - 1)) != 0) throw std::invalid_argument ("Fft: not a power of two");
         for (size_t i = 0; i < n / 2; ++i) twiddle[i] = std::polar (1.0, -2 * 3.14159265358979323846 * double (i) / double (n));
     }
     size_t size() const { return n; }

@@ -30,6 +30,8 @@ struct List
     List& bipolar (const char* id, const char* name, float def) { add (id, name, -1, 1, def, Unit::Bipolar); return *this; }
     List& hertz (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Hertz, Curve::Exponential); return *this; }
     List& decibels (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Decibels); return *this; }
+    // From nothing at all: most of the course is for what is heard.
+    List& fader (const char* id, const char* name, float mx) { add (id, name, -96, mx, 0, Unit::Decibels, Curve::Power, 0.4f); return *this; }
     List& q (const char* id, const char* name, float def) { add (id, name, 0.1f, 20, def, Unit::None, Curve::Exponential); return *this; }
     List& seconds (const char* id, const char* name, float mn, float mx, float def) { add (id, name, mn, mx, def, Unit::Seconds, mn > 0 ? Curve::Exponential : Curve::Power, 3); return *this; }
     List& toggle (const char* id, const char* name, bool def) { add (id, name, 0, 1, def, Unit::None, Curve::Toggle).modulatable = false; return *this; }
@@ -108,13 +110,13 @@ std::vector<FxType> build()
         t.push_back ({ "convolution", "Convolution", mix (0.35f), l.all });
     }
     {
-        List l; l.decibels ("gain", "Gain", -96, 24, 0);
+        List l; l.fader ("gain", "Gain", 24);
         l.add ("pan", "Pan", -1, 1, 0, Unit::Pan); l.add ("width", "Width", 0, 2, 1, Unit::Percent);
         l.toggle ("mono", "Mono Bass", false).hertz ("mono_frequency", "Mono Below", 40, 1000, 150).toggle ("invert_left", "Invert Left", false).toggle ("invert_right", "Invert Right", false).toggle ("swap", "Swap Sides", false)
             .toggle ("dc", "DC Filter", false).hertz ("low_cut", "Low Cut", 20, 20000, 20).hertz ("high_cut", "High Cut", 20, 20000, 20000);
         t.push_back ({ "utility", "Utility", mix (1), l.all });
     }
-    const auto gains = [] (List& l, std::initializer_list<std::array<const char*, 2>> names) -> List& { for (auto& [id, name] : names) l.decibels (id, name, -96, 12, 0); return l.decibels ("level", "Level", -24, 24, 0); };
+    const auto gains = [] (List& l, std::initializer_list<std::array<const char*, 2>> names) -> List& { for (auto& [id, name] : names) l.fader (id, name, 12); return l.decibels ("level", "Level", -24, 24, 0); };
     { List l; l.hertz ("split", "Split", 40, 16000, 300); t.push_back ({ "split_low_high", "Low / High", mix (1), gains (l, { { "low", "Low Gain" }, { "high", "High Gain" } }).all }); }
     { List l; l.hertz ("split1", "Low Split", 40, 16000, 200).hertz ("split2", "High Split", 40, 16000, 2500); t.push_back ({ "split_three", "Low / Mid / High", mix (1), gains (l, { { "low", "Low Gain" }, { "mid", "Mid Gain" }, { "high", "High Gain" } }).all }); }
     { List l; t.push_back ({ "split_mid_side", "Mid / Side", mix (1), gains (l, { { "mid", "Mid Gain" }, { "side", "Side Gain" } }).all }); }
