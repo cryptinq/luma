@@ -18,7 +18,7 @@ float ParamInfo::toReal (float n) const noexcept
     switch (curve)
     {
         case Curve::Linear:      return min + (max - min) * n;
-        case Curve::Exponential: return min * std::exp (n * std::log (max / min));
+        case Curve::Exponential: return min * std::exp (n * octaves);
         case Curve::Power:       return min + (max - min) * std::pow (n, skew);
         case Curve::Integer:
         case Curve::Choice:
@@ -150,7 +150,7 @@ struct Builder
     {
         ParamInfo p;
         p.id = std::move (id); p.name = std::move (name);
-        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew;
+        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? std::log (mx / mn) : 0;
         list.push_back (std::move (p));
         return list.back();
     }

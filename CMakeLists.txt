@@ -49,6 +49,8 @@ target_link_libraries(houle_core PRIVATE houle_warnings)
 if(NOT MSVC)
     # No -ffast-math: NaN and infinity checks must keep working.
     target_compile_options(houle_core PRIVATE -O3 -fno-math-errno -fno-trapping-math)
+else()
+    target_compile_options(houle_core PRIVATE $<$<CONFIG:Release,RelWithDebInfo>:/Ob3>) # the small functions of the filters, inlined all the way
 endif()
 
 if(MSVC)

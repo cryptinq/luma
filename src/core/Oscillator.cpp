@@ -103,6 +103,7 @@ void WavetableOsc::designStages (int u, const OscTargets& to, int samples, bool 
 
 void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTargets& to, int samples) noexcept
 {
+    held = false;
     const float k = 1.0f / float (samples);
     const int last = t.frames() - 1, want = to.on ? u.voices : 0;
     const double fadeLength = rate * 0.005;

@@ -16,6 +16,7 @@ struct ParamInfo
     std::string id, name;
     float min = 0, max = 1, def = 0;
     Curve curve = Curve::Linear;
+    float octaves = 0;           // Exponential: log (max / min), kept because the audio thread needs it at every step
     float skew = 1;              // Power: real = min + (max - min) * norm^skew
     Unit unit = Unit::None;
     Scope scope = Scope::Global;

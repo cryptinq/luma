@@ -64,7 +64,7 @@ private:
     void noteOff (int channel, int key, int velocity) noexcept;
     void play (int channel, int key, float velocity, bool tied) noexcept; // tied: another key is held
     void prime (Voice&) noexcept;                  // sources and routes as they are now, before the first step
-    void setFixedSources (Voice&) noexcept;
+    void setFixedSources (Voice&, bool sameNote = false) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
     void beginStep() noexcept;
@@ -85,6 +85,7 @@ private:
     struct Parts;
     void renderParts (Voice&, Parts&, int from, int n) noexcept;
     float follow (int n) noexcept;
+    bool tablesStill = false;                      // none is being replaced
     int followLength = 0;
     double followRate = 0;
     float followed = 0;

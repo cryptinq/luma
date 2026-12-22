@@ -51,7 +51,16 @@ std::shared_ptr<ModPlan> compile (const std::vector<Route>& routes, const std::a
         // Amounts and macros feed both sides: each voice has its own, and the global destinations
         // follow those of the last voice.
         const bool feeds = P::isMatrix (r.dest) || P::isMacro (r.dest) || P::isLfo (r.dest); // an LFO can be shared too
-        if (feeds || registry()[size_t (r.dest)].scope == Scope::Voice) { p->voice.push_back (e); p->toVoice[size_t (r.dest)] = 1; }
+        if (feeds || registry()[size_t (r.dest)].scope == Scope::Voice)
+        {
+            p->voice.push_back (e); p->toVoice[size_t (r.dest)] = 1;
+            const int d = r.dest;
+            bool balance = false;
+            for (int s = 0; s < P::numSources; ++s) balance |= d == P::sourceBalance (s) || d == P::sourceRoute (s);
+            if (! balance && d >= P::oscBase && d < P::subBase) p->touched |= 1u << ((d - P::oscBase) / P::OscParams);
+            // Those are read again at every step.
+            else if (balance || ! (feeds || d == P::Amp || (d >= P::envBase && d < P::lfoBase) || (d >= P::subBase && d < P::FilterSeries))) p->touched |= ModPlan::Other;
+        }
         if (feeds || registry()[size_t (r.dest)].scope == Scope::Global) { p->global.push_back (e); p->toGlobal[size_t (r.dest)] = 1; }
     }
     // Amounts and macros are computed first: they feed the other lines within the same step.

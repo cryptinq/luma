@@ -2,6 +2,7 @@
 #include "core/Math.h"
 #include "core/Warp.h"
 #include "core/Wavetable.h"
+#include <utility>
 
 namespace houle
 {
@@ -47,6 +48,10 @@ public:
     void setPhases (const uint32_t* p) noexcept { std::copy (p, p + kMaxUnison, phases); fresh = true; count = 0; }
     const uint32_t* phase() const noexcept { return phases; }
     bool sounding() const noexcept { return count > 0; }
+    // Nothing glides any more: with the same targets, the next steps need not be prepared. hold() then keeps it all where it is.
+    bool steady() const noexcept { return ! fresh && ! warped() && count == wanted && gate >= 1 && glideAt >= rate * 0.005; }
+    void hold() noexcept { if (std::exchange (held, true)) return; for (int i = 0; i < count; ++i) { auto& v = lanes[i]; v.dinc = 0; v.dl = v.dr = v.dm = v.dpos = 0; } }
+    bool closing() const noexcept { return gate < 1; } // its warp is about to change
     void rest() noexcept { fresh = false; count = wanted = 0; } // off, and it was already silent
 
     void step (const Wavetable&, const UnisonLayout&, const OscTargets&, int samples) noexcept; // begins a step
@@ -82,7 +87,7 @@ private:
     Lane lanes[kMaxUnison];
     int count = 0, wanted = 0;   // voices heard, voices asked for: the others fade in or out
     double glideAt = 0;          // since the number of voices changed, in samples
-    bool fresh = true;
+    bool fresh = true, held = false;
 
     int mode[2] {};
     const RemapTable* remap (int s) const noexcept { return curves[s] ? &(*curves[s])[size_t (mode[s] - WarpMode::Remap1)] : nullptr; }

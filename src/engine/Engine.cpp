@@ -12,9 +12,10 @@ struct Glide // a controller: two poles, so that a jump has no edge
 {
     float goal = 0, mid = 0, value = 0;
     void jump (float x) noexcept { goal = mid = value = x; }
+    bool still() const noexcept { return value == goal && mid == goal; }
     void move (float k) noexcept
     {
-        if (value == goal && mid == goal) return;
+        if (still()) return;
         mid += (goal - mid) * k; value += (mid - value) * k;
         if (std::fabs (goal - mid) + std::fabs (mid - value) < 1e-5f) mid = value = goal;
     }
@@ -32,6 +33,26 @@ struct Engine::Motion
     Glide pressure;
     Glide filterOn[numFilters], series, toFilters[numSources]; // switches, turned within a few milliseconds
     Glide vary[VaryTime]; // pan, tuning and cutoff of the variation by voice
+
+    bool settled() const noexcept
+    {
+        bool still = glide >= 1 && series.still();
+        for (auto& g : filterOn) still &= g.still();
+        for (auto& g : toFilters) still &= g.still();
+        for (auto& g : vary) still &= g.still();
+        return still;
+    }
+    // The LFOs that nothing uses stay where they are, on both sides: with fast steps, copying them
+    // would cost as much as computing the others.
+    void follow (const Motion& m, uint32_t lfos) noexcept
+    {
+        std::copy (m.env, m.env + numEnvs, env);
+        for (int l = 0; l < numLfos; ++l) if (lfos >> l & 1) lfo[l] = m.lfo[l];
+        glide = m.glide; fade = m.fade; pressure = m.pressure; series = m.series;
+        std::copy (m.filterOn, m.filterOn + numFilters, filterOn);
+        std::copy (m.toFilters, m.toFilters + numSources, toFilters);
+        std::copy (m.vary, m.vary + VaryTime, vary);
+    }
 };
 struct Engine::Shared
 {
@@ -70,6 +91,11 @@ struct Engine::Voice
     int order[numNodes] { NodeA, NodeB, NodeC, NodeSub, NodeNoise, NodeFilter1, NodeFilter2 };
     uint32_t heard = 0;                        // parts whose sound modulates something
     bool loops = false;
+    // Steps since something moved that no route moves: the settings, the pitch, the switches. From the
+    // third one, what depends on them alone is not computed again. With fast modulation, that is most of it.
+    int still = 0;
+    float bend = 0, pitch = 60;
+    uint32_t sounding = 0;
     UnisonLayout one = layoutUnison ({});
 };
 
@@ -185,6 +211,7 @@ void Engine::setOversampling (int factor) noexcept
     float* memory = filterMemory.data();
     for (auto& v : voices)
     {
+        v.still = 0;
         for (auto& o : v.osc) o.prepare (rate * factor);
         v.sub.prepare (rate * factor); v.noise.prepare (rate * factor, factor > 1);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
@@ -237,7 +264,8 @@ void Engine::setBase (size_t i, float value) noexcept
 {
     base[i] = value;
     if (! plan || ! plan->toGlobal[i]) real[i] = value;
-    if (! plan || ! plan->toVoice[i]) for (auto& v : voices) if (v.active) v.v[i] = value;
+    if (! plan || ! plan->toVoice[i]) for (auto& v : voices) { v.still = 0; if (v.active) v.v[i] = value; }
+    else for (auto& v : voices) v.still = 0;
 }
 
 void Engine::smoothParams (int samples) noexcept
@@ -347,16 +375,20 @@ void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead)
 
 bool Engine::sharedLfo (int l) const noexcept { return base[lfo (l, LfoMono)] > 0.5f || int (base[lfo (l, LfoMode)]) == LfoSettings::Free; }
 
-void Engine::setFixedSources (Voice& v) noexcept
+void Engine::setFixedSources (Voice& v, bool sameNote) noexcept
 {
+    if (! sameNote)
+    {
     v.src[Source::Velocity] = plan->velocity.at (v.velocity);
     v.src[Source::NoteNumber] = plan->note.at (float (v.key) / 127);
+    }
     for (int s : { int (Source::ModWheel), int (Source::PitchBend), int (Source::ChannelPressure), int (Source::ActiveVoices), int (Source::Constant) })
         v.src[size_t (s)] = globalSources[size_t (s)];
 }
 
 void Engine::prime (Voice& v) noexcept
 {
+    v.still = 0;
     if (! plan) return;
     setFixedSources (v);
     v.src[Source::PolyPressure] = v.at().pressure.value;
@@ -438,7 +470,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
             v = &voices[0];
             for (auto& o : voices) if (o.gain < v->gain) v = &o;
         }
-        v->at() = Motion();
+        v->at() = v->end() = Motion();
         v->v = base;
         v->stale = false;
         v->gain = 0; v->dying = false;
@@ -480,6 +512,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
         if (int (base[lfo (l, LfoMode)]) != LfoSettings::Free && ! (keep && connected))
         {
             v->at().lfo[l].trigger();
+            v->end().lfo[l] = v->at().lfo[l];
             if (base[lfo (l, LfoMono)] > 0.5f && ! connected) shared[0].lfo[l].trigger();
         }
 
@@ -596,6 +629,7 @@ void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
         if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
     const float k = follow (n);
     m.pressure.move (k);
+    if (v.still > 2) return;
     for (int i = 0; i < VaryTime; ++i) { m.vary[i].goal = p[vary (v.varyStep, i)]; m.vary[i].move (k); }
     for (int f = 0; f < numFilters; ++f) { m.filterOn[f].goal = p[filter (f, FltOn)]; m.filterOn[f].move (k); }
     for (int s = 0; s < numSources; ++s) { m.toFilters[s].goal = p[sourceRoute (s)] < 0.5f ? 1.0f : 0.0f; m.toFilters[s].move (k); }
@@ -619,11 +653,18 @@ void Engine::moveOn (Shared& m, int n, int ahead) noexcept
 void Engine::stepVoice (Voice& v, int n) noexcept
 {
     float* p = v.v.data();
-    if (v.stale) { v.v = base; v.stale = false; applyRoutes (plan->voice, v.src.data(), p, v.each); }
+    if (v.stale) { v.v = base; v.stale = false; v.still = 0; applyRoutes (plan->voice, v.src.data(), p, v.each); }
+    uint32_t sounding = 0;
+    bool closing = false;
+    for (int o = 0; o < numOscs; ++o) { sounding |= uint32_t (v.osc[o].sounding()) << o; closing |= v.osc[o].closing(); }
+    sounding |= uint32_t (v.sub.sounding()) << SourceSub | uint32_t (v.noise.sounding()) << SourceNoise;
+    const bool calm = tablesStill && ! closing && ! (plan->touched & ModPlan::Other) && sounding == v.sounding && bend == v.bend && ! v.fresh && ! v.dying && (v.still > 2 || v.at().settled());
+    v.still = calm ? std::min (v.still + 1, 4) : 0;
+    v.sounding = sounding; v.bend = bend;
 
-    v.end() = v.at();
+    v.end().follow (v.at(), plan->lfosUsed);
     moveOn (v, v.end(), n, n);
-    setFixedSources (v);
+    setFixedSources (v, v.still > 2);
     v.src[Source::PolyPressure] = v.end().pressure.value;
     for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end().env[e].value();
     for (int l = 0; l < numLfos; ++l)
@@ -632,10 +673,12 @@ void Engine::stepVoice (Voice& v, int n) noexcept
 
     const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
     const float glided = v.end().glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end().glide), p[PortaCurve]));
-    const float pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
+    if (v.still <= 2) v.pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
+    const float pitch = v.pitch;
 
     for (int o = 0; o < numOscs; ++o)
     {
+        if (v.still > 2 && ! (plan->touched >> o & 1) && (! (sounding >> o & 1) || v.osc[o].steady())) { v.osc[o].hold(); continue; }
         const float* q = p + osc (o, 0);
         const Wavetable* t = tableSlots[size_t (o)].get();
         const bool on = q[OscOn] > 0.5f;
@@ -707,7 +750,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         v.filter[f].step (s, n * oversampling);
         if (&v == last) shownCutoffs[size_t (f)].store (s.cutoff, std::memory_order_relaxed);
     }
-    routeVoice (v, n * oversampling);
+    if (v.still <= 3) routeVoice (v, n * oversampling);
 
     const float gain = v.src[Source::Env1] * p[Amp] * smoothstep (v.end().fade);
     v.dgain = (gain - v.gain) / float (n * oversampling);
@@ -722,7 +765,7 @@ void Engine::routeVoice (Voice& v, int n) noexcept
         // Silent and off: straight to where it should be, for when it comes back.
         const bool rests = o < numOscs ? ! v.osc[o].sounding() : o == SourceSub ? ! v.sub.sounding() : ! v.noise.sounding();
         if (rests) { for (auto& r : v.send[o]) r = {}; v.away[o] = true; continue; }
-        const bool snap = v.fresh || v.away[o];
+        const bool snap = v.fresh || v.away[o] || v.still == 3;
         v.away[o] = false;
         // Balance: both filters in full in the middle. What no filter takes goes around them.
         const float b = p[sourceBalance (o)], in = v.end().toFilters[o].value;
@@ -732,8 +775,8 @@ void Engine::routeVoice (Voice& v, int n) noexcept
         for (int f = 0; f < numFilters; ++f) v.send[o][f].to (a[f], k, snap);
         v.send[o][numFilters].to (1 - std::max (a[0], a[1]), k, snap);
     }
-    for (int f = 0; f < numFilters; ++f) v.out[f].to (on[f], k, v.fresh);
-    v.series.to (v.end().series.value * on[1], k, v.fresh);
+    for (int f = 0; f < numFilters; ++f) v.out[f].to (on[f], k, v.fresh || v.still == 3);
+    v.series.to (v.end().series.value * on[1], k, v.fresh || v.still == 3);
     v.fresh = false;
     arrange (v);
 }
@@ -786,6 +829,8 @@ void Engine::beginStep() noexcept
             tableFadeAt[o] = f; tableFadeSlope[o] = 0;
         }
     }
+    tablesStill = true;
+    for (int o = 0; o < numFades; ++o) tablesStill &= tableFadeAt[o] >= 1 && tableFade[o] >= 1;
     shared[1] = shared[0];
     moveOn (shared[1], n, n);
     globalSources[Source::ActiveVoices] = std::min (1.0f, float (count) / std::max (1.0f, base[Polyphony]));
@@ -822,6 +867,7 @@ void Engine::endStep() noexcept
 void Engine::cutStep() noexcept
 {
     const int done = stepLength - stepLeft;
+    for (auto& v : voices) v.still = 0;
     for (auto& v : voices) if (v.active) moveOn (v, v.at(), done, 0);
     moveOn (shared[0], done, 0);
     for (int o = 0; o < numFades; ++o) tableFade[o] = clamp (tableFadeAt[o] + tableFadeSlope[o] * float (done), 0.0f, 1.0f);
