@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Tuning.h"
 #include "core/Instrument.h"
 #include "core/Sample.h"
 #include "core/Score.h"
