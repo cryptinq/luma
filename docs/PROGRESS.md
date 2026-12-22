@@ -25,9 +25,9 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.8 Spectral | à faire | |
 | 7.9 Sub | à faire | |
 | 7.9 Noise | à faire | |
-| 7.10 Filtres 1 et 2, échelle, variable d'état, doubles, morphing | à faire | |
-| 7.10 Peignes, flangers, phasers, égaliseurs, divers | à faire | |
-| 7.10 Ajouts de Serum 2 | à faire | |
+| 7.10 Filtres 1 et 2, échelle, variable d'état, doubles, morphing | fait | filter_response, filter_tuning, filter_routing |
+| 7.10 Peignes, flangers, phasers, égaliseurs, divers | fait | filter_response, filter_stability, filter_sweeps |
+| 7.10 Ajouts de Serum 2 | fait | filter_response, filter_tuning, filter_stability |
 | 7.10 Filtre dessiné | à faire | |
 | 7.11 Mixeur | à faire | |
 | 7.12 Dix modules d'effets de base et rack Main | à faire | |
@@ -44,7 +44,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.15 Macros : nom, MIDI, appliquer puis supprimer | fait | « Applying a macro », « A MIDI controller moves » |
 | 7.15 Matrice de 64 lignes | fait | modulation_depth, « Matrix lines can be moved and sorted » |
 | 7.16 Polyphonie, vol de voix, mono, legato, une voix par hauteur, portamento | fait | click_voice_stealing, block_invariance |
-| 7.16 Variation par voix | à faire | |
+| 7.16 Variation par voix | fait | « Variation by voice », destinations_without_effect |
 | 7.16 Zones | à faire | |
 | 7.16 Clavier affiché | fait | captures |
 | 7.16 Transposition, gamme, swing | à faire | |
@@ -59,7 +59,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | à faire | |
 | 8.1 Pages OSC, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens » |
 | 8.1 Pages MIX, FX, panneaux ARP et CLIP, éditeur de tables | à faire | |
-| 8.1 Trajet du signal dessiné | à faire | |
+| 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | à faire | |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |

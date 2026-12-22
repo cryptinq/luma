@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Envelope.h"
+#include "core/Filter.h"
 #include "core/Halfband.h"
 #include "core/Oscillator.h"
 #include "core/Slot.h"
@@ -39,6 +40,7 @@ public:
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
     float shownEnvPosition (int e) const noexcept { return shownEnv[size_t (e)].load (std::memory_order_relaxed); } // stage + progress
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
+    float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept { return shownVoices.load (std::memory_order_relaxed); }
 
@@ -69,10 +71,16 @@ private:
     void smoothParams (int samples) noexcept;
     void setBase (size_t param, float value) noexcept;
     void applyRoutes (const std::vector<ModPlan::Entry>&, const float* sources, float* values, float each) noexcept;
+    void setOversampling (int factor) noexcept;
+    void routeVoice (Voice&, int samples) noexcept; // gains between the oscillators and the filters
+    float follow (int n) noexcept;
+    int followLength = 0;
+    double followRate = 0;
+    float followed = 0;
     void render (float* l, float* r, int n) noexcept;
     void applyQuality() noexcept;
     LfoSettings lfoSettings (int index, const float* values) const noexcept;
-    Envelope::Settings envSettings (int index, const float* values) const noexcept;
+    Envelope::Settings envSettings (int index, const float* values, float times = 1) const noexcept;
     void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
     void show() noexcept;
     float notePitch (int key) const noexcept { return float (key); }
@@ -96,6 +104,7 @@ private:
     float tableFade[P::numOscs] {}, tableFadeAt[P::numOscs] {}, tableFadeSlope[P::numOscs] {}; // 1 -> 0 before a table is replaced, then back
 
     std::vector<Voice> voices;
+    std::vector<float> filterMemory;               // the delay lines of the voices' filters
     std::unique_ptr<Shared[]> shared;              // LFOs and controllers of all the voices: start and end of the step
     Voice* last = nullptr;                         // the last voice played drives the global destinations
     std::array<float, Source::Count> globalSources {};
@@ -125,6 +134,7 @@ private:
     std::array<std::atomic<float>, P::Count> shownValues {};
     std::array<std::atomic<float>, Source::Count> shownSources {};
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
+    std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
 };

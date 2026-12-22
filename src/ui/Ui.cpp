@@ -40,7 +40,7 @@ void Ui::typeValue (int param, juce::Component& over, juce::Rectangle<int> place
     field->onReturnKey = [this, param, close]
     {
         float n;
-        if (p.parameter (param).info.parse (field->getText().toStdString(), n, double (p.engine.bpm()))) p.setParam (param, n);
+        if (p.parameter (param).parse (field->getText(), n)) p.setParam (param, n);
         close();
     };
     field->onEscapeKey = close;

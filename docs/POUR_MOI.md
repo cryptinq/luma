@@ -13,3 +13,9 @@ Rien ici ne bloque le développement.
 - Tiens une note grave en scie (TABLE POS vers 30 %), puis monte de deux octaves note par note : la brillance ne doit pas sauter.
 - UNISON à 7, puis tourne DETUNE et BLEND : le niveau doit rester stable.
 - Joue vite avec POLY à 2 : les notes volées s'éteignent sans clic.
+
+**Phase 3.** Même programme, page OSC.
+- Allume le filtre 1, mets RES vers 80 % et tire la courbe de gauche à droite : le balayage doit être continu, sans grain ni clic.
+- Parcours les types avec `<` et `>` pendant une note tenue. Dis-moi lesquels te semblent trop forts, trop faibles ou sans intérêt.
+- Compare Tide LP 24 et les échelles « acid » et « diode » avec DRIVE à 50 %.
+- Page GLOBAL, VARIATION BY VOICE : 4 pas avec un panoramique et un accord différents, puis joue des accords.

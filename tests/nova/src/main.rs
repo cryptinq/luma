@@ -333,6 +333,54 @@ fn n7(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"cases":[{}]}}"#, out.join(",")))
 }
 
+/// Real time: a thread of its own, on the clock, with blocks of uneven sizes, while the main thread
+/// serves the plug-in and its open window. Export: Nova's offline rendering.
+fn n8(folder: &Path, work: &Path) -> Res<String> {
+    let (cat, e) = scan(folder)?;
+    const RATE: u32 = 48_000;
+    let mut late = 0;
+    for sound in ["init", "gate", "filters"] {
+        let mut s = song(&e, 120.0, &PHRASE);
+        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        let r = load(&s, &cat, RATE, true)?;
+        write(work.join(format!("n8-{sound}-export.f32")), &render(&s, &r, RATE, 512, 4.0))?;
+        drop(r);
+
+        let mut r = load(&s, &cat, RATE, false)?;
+        r.get_mut(s.device).ok_or("no instance")?.open_editor(1.0, None)?;
+        poll_for(&mut r, Duration::from_millis(300));
+        let lib = Library { rate: RATE, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
+        let mut player = Renderer::new(PlanUpdate::fresh(RenderPlan::compile_with(&s.project, RATE, &lib, RenderOptions::default())));
+        player.play(Ticks::ZERO);
+        let audio = std::thread::spawn(move || {
+            let (mut pcm, mut late, start) = (vec![], 0, Instant::now());
+            for n in [256usize, 64, 480, 512, 96, 441].into_iter().cycle() {
+                if pcm.len() >= 2 * 4 * RATE as usize {
+                    break;
+                }
+                let mut buf = vec![0.0f32; n * 2];
+                player.process(&mut buf, 2);
+                pcm.extend_from_slice(&buf);
+                let due = Duration::from_secs_f64(pcm.len() as f64 / 2.0 / f64::from(RATE));
+                match due.checked_sub(start.elapsed()) {
+                    Some(d) => std::thread::sleep(d),
+                    None => late += 1,
+                }
+            }
+            (pcm, late)
+        });
+        while !audio.is_finished() {
+            r.poll();
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let (pcm, l) = audio.join().map_err(|_| "the audio thread stopped")?;
+        late += l;
+        r.get_mut(s.device).unwrap().close_editor();
+        write(work.join(format!("n8-{sound}-live.f32")), &pcm)?;
+    }
+    Ok(format!(r#"{{"late":{late}}}"#))
+}
+
 fn main() -> std::process::ExitCode {
     if let Some(c) = nova_plugins::catalog::run_probe() {
         return c; // the scan starts this program again to examine a plug-in
@@ -348,6 +396,7 @@ fn main() -> std::process::ExitCode {
         "N5-reopened" => n5(folder, work, true),
         "N6" => n6(folder, work),
         "N7" => n7(folder, work),
+        "N8" => n8(folder, work),
         _ => Err("unknown scenario".into()),
     };
     match out {

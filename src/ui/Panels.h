@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Filter.h"
 #include "ui/Curves.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -51,6 +52,58 @@ private:
     juce::String tableName;
 };
 
+// The response of a filter as it is now. Dragging: cutoff across, resonance up.
+class FilterView final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
+{
+public:
+    FilterView (Ui&, int filter);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { gesture.reset(); }
+    int dropParam() const override { return P::filter (filter, P::FltCutoff); }
+private:
+    void tick() override;
+    static constexpr int points = 90;
+    int filter;
+    FilterSettings shown;
+    bool on = false;
+    std::array<float, points> db {}, right {};
+    float startX = 0, startY = 0;
+    std::unique_ptr<Gesture> gesture;
+};
+
+class FilterPanel final : public juce::Component, private Live
+{
+public:
+    FilterPanel (Ui&, int filter);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+private:
+    void tick() override;
+    void chooseType (int);
+    void showTypes();
+    int filter, type = -1;
+    Switch on, clean;
+    Push name, previous, next;
+    FilterView view;
+    juce::OwnedArray<Floater> knobs;
+    juce::OwnedArray<Push> sources;      // which oscillators go through this filter
+};
+
+// The way of the sound, drawn: oscillators, filters, amplifier. The parts can be clicked.
+class PathView final : public juce::Component, public juce::SettableTooltipClient, private Live
+{
+public:
+    explicit PathView (Ui&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+private:
+    void tick() override;
+    juce::Rectangle<float> box (int part) const; // 0 to 2: oscillators, 3 and 4: filters, 5: amplifier
+    std::vector<float> seen;
+};
+
 class OscPage final : public juce::Component
 {
 public:
@@ -59,6 +112,8 @@ public:
 private:
     void choose (int);
     juce::OwnedArray<OscPanel> oscs;
+    FilterPanel filter1, filter2;
+    PathView path;
     int chosen = 0;
 };
 
@@ -125,7 +180,7 @@ private:
     juce::OwnedArray<Push> headers;
 };
 
-class GlobalPage final : public juce::Component
+class GlobalPage final : public juce::Component, private Live
 {
 public:
     explicit GlobalPage (Ui&);
@@ -133,12 +188,14 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 private:
-    Ui& ui;
+    void tick() override;
+    int shownSteps = 0;
     Choice quality, offline, steal;
     Switch same;
     juce::OwnedArray<Floater> knobs;
     ShapeEditor velocity, note;
-    juce::OwnedArray<Push> zooms;
+    juce::OwnedArray<Push> zooms, steps; // steps: how many the variation by voice has
+    juce::OwnedArray<Floater> variation;
     juce::ToggleButton calm { "Reduce animations" };
 };
 }

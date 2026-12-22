@@ -1,5 +1,6 @@
 #pragma once
 #include "plugin/Processor.h"
+#include "core/Filter.h"
 
 // Sounds made for the tests, by name. Every render that uses them is reproducible.
 inline bool makeSound (houle::Processor& p, const juce::String& name)
@@ -19,6 +20,18 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         p.addRoute (Source::Lfo1, P::osc (0, P::OscLevel), 1);
         put (P::lfo (0, P::LfoDivision), 8);
         p.edit ([] (Patch& s) { s.lfos[0].points = { { 0, 1, 0 }, { 0.5f, 1, 0 }, { 0.5f, 0, 0 }, { 1, 0, 0 } }; });
+        return true;
+    }
+    if (name == "filters") // both filters, in series, moved by an envelope and an LFO
+    {
+        put (P::osc (0, P::OscPosition), 2.0f / 7); put (P::osc (1, P::OscOn), 1); put (P::osc (1, P::OscPosition), 0.5f); put (P::osc (1, P::OscBalance), 1);
+        for (int o = 0; o < 2; ++o) { put (P::osc (o, P::OscPhaseRandom), 0); put (P::osc (o, P::OscUnison), 3); }
+        for (int f = 0; f < 2; ++f) put (P::filter (f, P::FltOn), 1);
+        put (P::filter (0, P::FltCutoff), 300); put (P::filter (0, P::FltRes), 0.6f); put (P::filter (0, P::FltDrive), 0.4f); put (P::filter (0, P::FltKey), 0.5f);
+        put (P::filter (1, P::FltType), float (findFilterType ("comb_hl"))); put (P::filter (1, P::FltRes), 0.7f); put (P::FilterSeries, 1);
+        put (P::env (1, P::EnvDecay), 0.4f); put (P::env (1, P::EnvSustain), 0.2f);
+        p.addRoute (Source::Env1 + 1, P::filter (0, P::FltCutoff), 0.5f);
+        p.addRoute (Source::Lfo1, P::filter (1, P::FltCutoff), 0.2f);
         return true;
     }
     if (name == "everything") // something in every part of the state

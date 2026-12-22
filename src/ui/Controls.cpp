@@ -191,7 +191,7 @@ struct ParamValue final : juce::AccessibilityValueInterface
     double getCurrentValue() const override { return param.getValue(); }
     juce::String getCurrentValueAsString() const override { return param.getText (param.getValue(), 0); }
     void setValue (double v) override { ui.p.setParam (param.index, float (v)); }
-    void setValueAsString (const juce::String& s) override { float n; if (param.info.parse (s.toStdString(), n, double (ui.p.engine.bpm()))) ui.p.setParam (param.index, n); }
+    void setValueAsString (const juce::String& s) override { float n; if (param.parse (s, n)) ui.p.setParam (param.index, n); }
     AccessibleValueRange getRange() const override { return { { 0, 1 }, 0.01 }; }
     Ui& ui;
     Parameter& param;

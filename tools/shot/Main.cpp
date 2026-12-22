@@ -17,6 +17,14 @@ int main (int argc, char** argv)
         p.setStateInformation (d.getData(), int (d.getSize()));
     }
     if (args.has ("--sound") && ! makeSound (p, args.get ("--sound"))) { std::cerr << "unknown sound\n"; return 2; }
+    for (const auto& [name, setting] : args.list)
+        if (name == "--set")
+        {
+            const int k = houle::findParam (setting.upToFirstOccurrenceOf ("=", false, false).toStdString());
+            float n;
+            if (k < 0 || ! houle::registry()[size_t (k)].parse (setting.fromFirstOccurrenceOf ("=", false, false).toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
+            p.parameter (k).setValueNotifyingHost (n);
+        }
     const double scale = args.num ("--scale", 1.0);
     std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
     e->setSize (roundToInt (houle::Content::width * scale), roundToInt (houle::Content::height * scale));

@@ -51,7 +51,7 @@ public:
     void render (const Wavetable&, float* left, float* right, float* mono, int n) noexcept;       // may split a step
 
 private:
-    struct Lane { int32_t inc = 0, dinc = 0; float l = 0, dl = 0, r = 0, dr = 0, pos = 0, dpos = 0, fade = 0; int level = 0; float gl = 0, gr = 0, fromL = 0, fromR = 0, semis = 0, side = 0; };
+    struct Lane { int32_t inc = 0, dinc = 0; float l = 0, dl = 0, r = 0, dr = 0, pos = 0, dpos = 0, fade = 0; int level = 0; int32_t highest = 0; float gl = 0, gr = 0, fromL = 0, fromR = 0, semis = 0, side = 0; };
     void lane (const Wavetable&, int u, float* out, int n) noexcept;
 
     double rate = 96000;

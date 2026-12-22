@@ -224,3 +224,29 @@ TEST_CASE ("Switching an oscillator or changing the unison does not click")
         if (b % 50 == 20) h.run ({ cc (1, b % 100 == 20 ? 127 : 0, 9) });
     }), "<=", -60, "dB");
 }
+
+TEST_CASE ("Variation by voice: each note takes the next step", "[quick]")
+{
+    Engine e;
+    set (e, "osc_a_position", 0); set (e, "osc_a_phase_random", 0); set (e, "vary_steps", 3);
+    set (e, "vary1_pan", -1); set (e, "vary2_pan", 1); set (e, "vary2_tune", 50); set (e, "vary4_pan", 1); // the fourth is beyond the cycle
+    set (e, "env1_sustain", 0); set (e, "env1_decay", 0.1f); set (e, "vary3_time", 1);
+    std::vector<Note> notes;
+    for (int i = 0; i < 6; ++i) notes.push_back ({ i * 0.5, 0.45, 69 });
+    const auto o = render (e, 48000, 3, 256, notes);
+    const auto rms = [&] (const std::vector<float>& x, double at, double len) { return analysis::level (x.data() + size_t (at * 48000), size_t (len * 48000)).rms; };
+    for (int i = 0; i < 6; ++i)
+    {
+        const double at = i * 0.5, l = rms (o.l, at + 0.01, 0.05), r = rms (o.r, at + 0.01, 0.05);
+        CAPTURE (i, l, r);
+        CHECK ((i % 3 == 0 ? l > 0.05 && r < 1e-4 : i % 3 == 1 ? r > 0.05 && l < 1e-4 : std::fabs (l - r) < 1e-4 && l > 0.05));
+        // The third step has envelopes four times longer.
+        CHECK ((rms (i % 3 == 1 ? o.r : o.l, at + 0.2, 0.05) > 0.01) == (i % 3 == 2));
+    }
+    // Zero crossings of the second note: a quarter tone above A 440.
+    int n = 0;
+    double first = 0, end = 0;
+    for (size_t k = 24200; k < 28000; ++k)
+        if (o.r[k - 1] <= 0 && o.r[k] > 0) { const double t = double (k - 1) + double (o.r[k - 1] / (o.r[k - 1] - o.r[k])); if (! n++) first = t; end = t; }
+    CHECK (std::fabs (1200 * std::log2 ((n - 1) / (end - first) * 48000 / 440) - 50) < 1);
+}

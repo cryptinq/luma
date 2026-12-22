@@ -1,5 +1,6 @@
 #include "params/Registry.h"
 #include "params/Params.h"
+#include "core/Filter.h"
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -267,6 +268,37 @@ std::vector<ParamInfo> build()
         b.level (i + "position_spread", n + "Unison Position Spread", 0);
         b.level (i + "position", n + "Table Position", 0);
         b.toggle (i + "smooth", n + "Smooth Position", false);
+        b.choice (i + "route", n + "Route", { "Filters", "No Filter" }, 0);
+        b.level (i + "balance", n + "Filter Balance", 0); // 0: filter 1, 50 %: both in full, 100 %: filter 2
+    }
+    assert (int (b.list.size()) == P::filterBase);
+
+    std::vector<std::string> types;
+    for (auto& t : filterTypes()) types.push_back (t.name);
+    for (int f = 0; f < P::numFilters; ++f)
+    {
+        const std::string i = "filter" + std::to_string (f + 1) + "_", n = "Filter " + std::to_string (f + 1) + " ";
+        b.toggle (i + "on", n + "On", false);
+        b.choice (i + "type", n + "Type", types, 3);
+        b.add (i + "cutoff", n + "Cutoff", 8, 22000, 1000, Unit::Hertz, Curve::Exponential);
+        b.level (i + "resonance", n + "Resonance", 0.1f);
+        b.level (i + "drive", n + "Drive", 0);
+        b.toggle (i + "clean", n + "Clean Drive", false);
+        b.level (i + "var", n + "Var", 0.25f);
+        b.level (i + "mix", n + "Mix", 1);
+        b.add (i + "level", n + "Level", 0, 2, 1, Unit::Gain, Curve::Linear);
+        b.add (i + "spread", n + "Stereo Offset", -48, 48, 0, Unit::Semitones);
+        b.level (i + "key_track", n + "Key Tracking", 0);
+    }
+    b.toggle ("filter_series", "Filter 1 into Filter 2", false);
+    b.integer ("vary_steps", "Variation Steps", 1, P::maxVarySteps, 1);
+    for (int s = 0; s < P::maxVarySteps; ++s)
+    {
+        const std::string i = "vary" + std::to_string (s + 1) + "_", n = "Variation " + std::to_string (s + 1) + " ";
+        b.add (i + "pan", n + "Pan", -1, 1, 0, Unit::Pan);
+        b.add (i + "tune", n + "Tune", -100, 100, 0, Unit::Cents);
+        b.add (i + "cutoff", n + "Cutoff", -48, 48, 0, Unit::Semitones);
+        b.add (i + "time", n + "Envelope Time", -1, 1, 0, Unit::Percent); // two octaves of time each way
     }
     assert (int (b.list.size()) == P::Count);
     voice (from);

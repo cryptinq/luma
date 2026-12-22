@@ -181,16 +181,270 @@ void OscPanel::resized()
     line (12, 3, nullptr, nullptr);
 }
 
-OscPage::OscPage (Ui& ui)
+// --- Filters
+static bool goesThrough (Ui& ui, int o, int f)
+{
+    const float b = ui.p.parameter (P::osc (o, P::OscBalance)).getValue();
+    return ui.p.parameter (P::osc (o, P::OscRoute)).getValue() < 0.5f && (f == 0 ? b < 0.999f : b > 0.001f);
+}
+static void sendThrough (Ui& ui, int o, bool first, bool second)
+{
+    ui.p.beginEdit();
+    ui.p.setParam (P::osc (o, P::OscRoute), first || second ? 0.0f : 1.0f);
+    ui.p.setParam (P::osc (o, P::OscBalance), first && second ? 0.5f : second ? 1.0f : 0.0f);
+    ui.p.endEdit();
+}
+
+FilterView::FilterView (Ui& u, int f) : Live (u), filter (f)
+{
+    setTitle ("Filter response");
+    setTooltip ("Drag: cutoff from left to right, resonance upwards");
+    shown.cutoff = -1;
+}
+void FilterView::tick()
+{
+    if (! ui.visible (*this)) return;
+    const auto now = [&] (int p) { const int i = P::filter (filter, p); return ui.p.parameter (i).info.toReal (ui.now (i)); };
+    FilterSettings s;
+    s.type = int (now (P::FltType)); s.cutoff = now (P::FltCutoff); s.resonance = now (P::FltRes); s.var = now (P::FltVar); s.mix = now (P::FltMix); s.level = now (P::FltLevel);
+    s.spread = now (P::FltSpread) * 0.5f; s.drive = now (P::FltDrive); s.clean = now (P::FltClean) > 0.5f;
+    if (const float c = ui.p.engine.shownCutoff (filter); c > 0) s.cutoff = c; // key tracking and variation included
+    const bool o = now (P::FltOn) > 0.5f;
+    const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
+    if (o == on && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
+        && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
+    shown = s; on = o;
+    std::array<float, points> f;
+    for (int i = 0; i < points; ++i) f[size_t (i)] = 20 * std::pow (1000.0f, float (i) / (points - 1));
+    filterResponse (s, 96000, f.data(), db.data(), points, right.data(), 8192); // drawn many times a second
+    repaint();
+}
+void FilterView::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat();
+    g.setColour (theme::well);
+    g.fillRoundedRectangle (r, 3);
+    const auto y = [&] (float v) { return r.getY() + r.getHeight() * juce::jlimit (0.0f, 1.0f, (24 - v) / 72); };
+    g.setColour (theme::line.withAlpha (0.7f));
+    for (float hz : { 100.0f, 1000.0f, 10000.0f }) g.drawVerticalLine (int (std::log (hz / 20) / std::log (1000.0f) * r.getWidth()), 0, r.getBottom());
+    for (float v : { 0.0f, -24.0f }) g.drawHorizontalLine (int (y (v)), 0, r.getRight());
+    const auto curve = [&] (const std::array<float, points>& v)
+    {
+        juce::Path p;
+        for (int i = 0; i < points; ++i)
+        {
+            const juce::Point<float> q (r.getWidth() * float (i) / (points - 1), y (v[size_t (i)]));
+            i ? p.lineTo (q) : p.startNewSubPath (q);
+        }
+        return p;
+    };
+    const auto p = curve (db);
+    const auto c = on ? theme::wave : theme::dim.withAlpha (0.5f);
+    auto fill = p;
+    fill.lineTo (r.getBottomRight()); fill.lineTo (r.getBottomLeft()); fill.closeSubPath();
+    g.setColour (c.withMultipliedAlpha (0.14f)); g.fillPath (fill);
+    if (shown.spread != 0) { g.setColour (c.withMultipliedAlpha (0.5f)); g.strokePath (curve (right), juce::PathStrokeType (1.4f)); } // the right side
+    g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
+    if (ui.dragging)
+    {
+        const bool here = ui.hovered == dropParam();
+        g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.4f));
+        g.drawRoundedRectangle (r.reduced (1), 3, here ? 3.0f : 1.2f);
+    }
+}
+void FilterView::mouseDown (const juce::MouseEvent& e)
+{
+    gesture.reset();
+    const int cut = P::filter (filter, P::FltCutoff), res = P::filter (filter, P::FltRes);
+    if (e.mods.isPopupMenu()) { parameterMenu (ui, cut, *this); return; }
+    if (e.mods.isCommandDown())
+    {
+        ui.p.beginEdit();
+        for (int i : { cut, res }) ui.p.setParam (i, ui.p.parameter (i).getDefaultValue());
+        ui.p.endEdit();
+        return;
+    }
+    startX = ui.p.parameter (cut).getValue(); startY = ui.p.parameter (res).getValue();
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> { cut, res });
+}
+void FilterView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! gesture) return;
+    const float fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
+    ui.p.parameter (P::filter (filter, P::FltCutoff)).change (juce::jlimit (0.0f, 1.0f, startX + float (e.getDistanceFromDragStartX()) / float (getWidth()) * fine));
+    ui.p.parameter (P::filter (filter, P::FltRes)).change (juce::jlimit (0.0f, 1.0f, startY - float (e.getDistanceFromDragStartY()) / float (getHeight()) * fine));
+}
+
+FilterPanel::FilterPanel (Ui& u, int f)
+    : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"),
+      name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, f)
+{
+    for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
+    const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, P::filter (f, p), c, h))); };
+    add (P::FltCutoff, "CUTOFF"); add (P::FltRes, "RES", "resonance. At the maximum, most types sing by themselves"); add (P::FltDrive, "DRIVE"); add (P::FltVar, "VAR", "depends on the type");
+    add (P::FltMix, "MIX"); add (P::FltLevel, "LEVEL"); add (P::FltSpread, "OFFSET", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "KEY", "the cutoff follows the keyboard");
+    for (int o = 0; o < P::numOscs; ++o)
+        addAndMakeVisible (sources.add (new Push (juce::String::charToString (juce::juce_wchar ('A' + o)), [this, o]
+        {
+            const bool here = goesThrough (ui, o, filter), there = goesThrough (ui, o, 1 - filter);
+            filter == 0 ? sendThrough (ui, o, ! here, there) : sendThrough (ui, o, there, ! here);
+        }, juce::String ("Oscillator ") + juce::String::charToString (juce::juce_wchar ('A' + o)) + " goes through this filter")));
+    for (auto* s : sources) s->colour = theme::wave;
+}
+void FilterPanel::chooseType (int t)
+{
+    const int n = int (filterTypes().size());
+    t = (t + n) % n;
+    ui.p.beginEdit();
+    ui.p.setParam (P::filter (filter, P::FltType), float (t) / float (n - 1));
+    ui.p.setParam (P::filter (filter, P::FltVar), filterTypes()[size_t (t)].varDefault);
+    ui.p.endEdit();
+}
+void FilterPanel::showTypes()
+{
+    juce::PopupMenu m, sub;
+    juce::String family;
+    const auto& all = filterTypes();
+    const auto flush = [&] { if (sub.getNumItems() > 0) m.addSubMenu (family, sub, true, nullptr, type >= 0 && family == all[size_t (type)].family); sub = {}; };
+    for (int i = 0; i < int (all.size()); ++i)
+    {
+        if (family != all[size_t (i)].family) { flush(); family = all[size_t (i)].family; }
+        sub.addItem (all[size_t (i)].name, true, i == type, [this, i] { chooseType (i); });
+    }
+    flush();
+    ui.showMenu (m, name);
+}
+void FilterPanel::tick()
+{
+    const auto& q = ui.p.parameter (P::filter (filter, P::FltType));
+    if (const int t = int (q.info.toReal (q.getValue())); t != type)
+    {
+        type = t;
+        const auto& x = filterTypes()[size_t (t)];
+        name.setButtonText (x.name);
+        const juce::String var (x.var);
+        knobs[3]->setCaption (var.isEmpty() ? "-" : var);
+        knobs[3]->setEnabled (var.isNotEmpty());
+        knobs[3]->repaint();
+    }
+    for (int o = 0; o < sources.size(); ++o)
+        if (const bool s = goesThrough (ui, o, filter); s != sources[o]->selected) { sources[o]->selected = s; sources[o]->repaint(); }
+}
+void FilterPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); }
+void FilterPanel::resized()
+{
+    auto r = getLocalBounds().reduced (6);
+    auto top = r.removeFromTop (22);
+    on.setBounds (top.removeFromLeft (26)); top.removeFromLeft (4);
+    for (int i = sources.size(); --i >= 0;) { sources[i]->setBounds (top.removeFromRight (20)); top.removeFromRight (2); }
+    top.removeFromRight (4);
+    clean.setBounds (top.removeFromRight (44)); top.removeFromRight (4);
+    next.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
+    previous.setBounds (top.removeFromLeft (18)); top.removeFromLeft (2);
+    name.setBounds (top);
+    r.removeFromTop (5);
+    auto low = r.removeFromBottom (62);
+    auto side = r.removeFromRight (r.getWidth() / 2);
+    view.setBounds (r.withTrimmedBottom (4));
+    // The four main ones beside the curve, the others below.
+    const int w = side.getWidth() / 3;
+    for (int i = 0; i < 3; ++i) knobs[i]->setBounds (side.removeFromLeft (w).withTrimmedBottom (4));
+    const int v = low.getWidth() / 5;
+    for (int i = 3; i < 8; ++i) knobs[i]->setBounds (low.removeFromLeft (v));
+}
+
+// --- Path
+PathView::PathView (Ui& u) : Live (u)
+{
+    setTitle ("Signal path");
+    setTooltip ("Click a part to switch it on or off. Click between the filters to put them in series or in parallel");
+}
+void PathView::tick()
+{
+    if (! ui.visible (*this)) return;
+    std::vector<float> now;
+    for (int o = 0; o < P::numOscs; ++o) for (int p : { P::OscOn, P::OscRoute, P::OscBalance }) now.push_back (ui.p.parameter (P::osc (o, p)).getValue());
+    for (int f = 0; f < P::numFilters; ++f) now.push_back (ui.p.parameter (P::filter (f, P::FltOn)).getValue());
+    now.push_back (ui.p.parameter (P::FilterSeries).getValue());
+    if (now != seen) { seen = now; repaint(); }
+}
+juce::Rectangle<float> PathView::box (int i) const
+{
+    const float h = float (getHeight());
+    if (i < 3) return { 12, 5 + float (i) * (h - 8) / 3, 64, (h - 8) / 3 - 4 };
+    const float w = float (getWidth());
+    if (i < 5) return { w * (i == 3 ? 0.27f : 0.52f), h / 2 - 12, 84, 24 };
+    return { w * 0.78f, h / 2 - 12, 60, 24 };
+}
+void PathView::mouseDown (const juce::MouseEvent& e)
+{
+    const auto flip = [&] (int p) { ui.p.setParam (p, ui.p.parameter (p).getValue() > 0.5f ? 0.0f : 1.0f); };
+    for (int o = 0; o < 3; ++o) if (box (o).contains (e.position)) { flip (P::osc (o, P::OscOn)); return; }
+    for (int f = 0; f < 2; ++f) if (box (3 + f).contains (e.position)) { flip (P::filter (f, P::FltOn)); return; }
+    if (e.position.x > box (3).getRight() && e.position.x < box (4).getX()) flip (P::FilterSeries);
+}
+void PathView::paint (juce::Graphics& g)
+{
+    drawPanel (g, getLocalBounds());
+    const auto on = [&] (int p) { return ui.p.parameter (p).getValue() > 0.5f; };
+    const bool f[] = { on (P::filter (0, P::FltOn)), on (P::filter (1, P::FltOn)) }, series = on (P::FilterSeries);
+    const auto wire = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
+    {
+        juce::Path p;
+        p.startNewSubPath (a);
+        const float d = (b.x - a.x) * 0.5f;
+        p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
+        g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
+    };
+    const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
+    const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
+    const float low = float (getHeight());
+    for (int o = 0; o < 3; ++o)
+    {
+        if (! on (P::osc (o, P::OscOn))) continue;
+        const auto c = theme::wave.withAlpha (0.9f - 0.2f * float (o));
+        bool taken = false;
+        for (int k = 0; k < 2; ++k)
+            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (3 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
+        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (4), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
+        if (! taken) wire (right (o), left (5), c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
+    }
+    if (f[0]) series && f[1] ? wire (right (3), left (4), theme::action) : wire (right (3), left (5), theme::wave, f[1] ? -26.0f : 0.0f);
+    if (f[1]) wire (right (4), left (5), theme::wave);
+    wire (right (5), { float (getWidth()) - 44, low / 2 }, theme::wave);
+
+    const char* names[] = { "OSC A", "OSC B", "OSC C", "FILTER 1", "FILTER 2", "AMP" };
+    for (int i = 0; i < 6; ++i)
+    {
+        const bool lit = i < 3 ? on (P::osc (i, P::OscOn)) : i < 5 ? f[i - 3] : true;
+        g.setColour (lit ? theme::wave : theme::well); g.fillRoundedRectangle (box (i), 3);
+        g.setColour (lit ? theme::wave : theme::line); g.drawRoundedRectangle (box (i), 3, 1);
+        g.setColour (lit ? theme::background : theme::dim);
+        g.setFont (theme::label (10.5f, lit));
+        g.drawText (names[i], box (i), Justification::centred, false);
+    }
+    g.setColour (theme::dim);
+    g.setFont (theme::label (10.5f));
+    g.drawText ("OUT", getWidth() - 38, 0, 34, getHeight(), Justification::centredLeft, false);
+    if (f[0] && f[1]) g.drawText (series ? "series" : "parallel", juce::Rectangle<float> (box (3).getRight(), box (3).getBottom() + 1, box (4).getX() - box (3).getRight(), 13), Justification::centred, false);
+}
+
+OscPage::OscPage (Ui& ui) : filter1 (ui, 0), filter2 (ui, 1), path (ui)
 {
     for (int i = 0; i < P::numOscs; ++i) addAndMakeVisible (oscs.add (new OscPanel (ui, i, [this, i] { choose (i); })));
+    for (juce::Component* c : { (juce::Component*) &filter1, (juce::Component*) &filter2, (juce::Component*) &path }) addAndMakeVisible (c);
     choose (0);
 }
 void OscPage::choose (int i) { chosen = i; for (int k = 0; k < oscs.size(); ++k) oscs[k]->setExpanded (k == i); resized(); }
 void OscPage::resized()
 {
     auto r = getLocalBounds();
-    r.removeFromLeft (128); r.removeFromRight (344); r.removeFromBottom (68);
+    r.removeFromLeft (128);
+    auto right = r.removeFromRight (336);
+    r.removeFromRight (8);
+    filter1.setBounds (right.removeFromTop ((right.getHeight() - 8) / 2)); right.removeFromTop (8);
+    filter2.setBounds (right);
+    path.setBounds (r.removeFromBottom (60)); r.removeFromBottom (8);
     for (int i = 0; i < oscs.size(); ++i)
     {
         oscs[i]->setBounds (r.removeFromLeft (i == chosen ? r.getWidth() - (oscs.size() - 1 - i) * 156 : 148));
@@ -411,7 +665,7 @@ ModPanel::ModPanel (Ui& u) : Live (u)
         t->setTooltip (t->getTooltip() + ". With Alt, drop it on another LFO to copy it there");
     }
     for (auto* t : tabs) addAndMakeVisible (t);
-    const std::pair<int, const char*> small[] = { { Source::Velocity, "VEL" }, { Source::NoteNumber, "NOTE" }, { Source::ModWheel, "MOD" }, { Source::PitchBend, "BEND" }, { Source::ChannelPressure, "AT" },
+    const std::pair<int, const char*> small[] = { { Source::Velocity, "VEL" }, { Source::NoteNumber, "KEY" }, { Source::ModWheel, "MOD" }, { Source::PitchBend, "BEND" }, { Source::ChannelPressure, "AT" },
                                                   { Source::Random1, "RND 1" }, { Source::Random2, "RND 2" }, { Source::Alternate1, "ALT" } };
     for (auto& [s, n] : small) addAndMakeVisible (others.add (new ModTab (u, s, n)));
     choose (Source::Env1);
@@ -686,7 +940,7 @@ void MatrixPage::show (int line)
 
 // --- Global
 GlobalPage::GlobalPage (Ui& u)
-    : ui (u), quality (u, P::Quality, "OVERSAMPLING", "more is cleaner and costs more"), offline (u, P::OfflineQuality, "WHEN EXPORTING", "oversampling used when the host renders faster than real time"),
+    : Live (u), quality (u, P::Quality, "OVERSAMPLING", "more is cleaner and costs more"), offline (u, P::OfflineQuality, "WHEN EXPORTING", "oversampling used when the host renders faster than real time"),
       steal (u, P::StealPriority, "VOICE STEALING", "which note stops when there are too many"), same (u, P::SameNote, "ONE VOICE PER NOTE", "playing a note again replaces it"),
       velocity (u, [&u] { return u.patch().velocity; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.velocity = s; }); }),
       note (u, [&u] { return u.patch().note; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.note = s; }); })
@@ -701,21 +955,43 @@ GlobalPage::GlobalPage (Ui& u)
         {
             if (auto* e = findParentComponentOfClass<juce::AudioProcessorEditor>()) e->setSize (1200 * z / 100, 760 * z / 100);
         }, "Size of the window")));
+    static constexpr const char* helps[] = { "place from left to right", "tuning", "added to the cutoff of both filters", "all the envelopes: twice or four times longer or shorter" };
+    for (int s = 0; s < P::maxVarySteps; ++s)
+    {
+        addAndMakeVisible (steps.add (new Push (juce::String (s + 1), [this, s] { ui.p.setParam (P::VarySteps, float (s) / float (P::maxVarySteps - 1)); }, "Length of the cycle: each note takes the next step")));
+        steps.getLast()->colour = theme::wave;
+        for (int i = 0; i < P::VaryParams; ++i) addAndMakeVisible (variation.add (new Floater (u, P::vary (s, i), {}, helps[i])));
+    }
     calm.setToggleState (u.reducedMotion, juce::dontSendNotification);
     calm.setColour (juce::ToggleButton::textColourId, theme::text);
     calm.setTooltip ("Displays are refreshed four times per second instead of sixty");
     calm.onClick = [this] { ui.reducedMotion = calm.getToggleState(); };
 }
 GlobalPage::~GlobalPage() = default;
+void GlobalPage::tick()
+{
+    const auto& q = ui.p.parameter (P::VarySteps);
+    const int n = juce::roundToInt (q.info.toReal (q.getValue()));
+    if (n == shownSteps) return;
+    shownSteps = n;
+    for (int s = 0; s < steps.size(); ++s)
+    {
+        steps[s]->selected = s < n; steps[s]->repaint();
+        for (int i = 0; i < P::VaryParams; ++i) { auto* v = variation[s * P::VaryParams + i]; v->setEnabled (s < n); v->repaint(); }
+    }
+}
 void GlobalPage::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds();
     drawPanel (g, r.removeFromLeft (380), "VOICES"); r.removeFromLeft (8);
     drawPanel (g, r.removeFromLeft (390), "VELOCITY AND NOTE CURVES"); r.removeFromLeft (8);
-    drawPanel (g, r, "WINDOW");
+    drawPanel (g, r.removeFromTop (96), "WINDOW"); r.removeFromTop (8);
+    drawPanel (g, r, "VARIATION BY VOICE");
     g.setColour (theme::dim);
     g.setFont (theme::label (11));
     g.drawText ("Velocity", velocity.getX(), velocity.getY() - 16, 100, 14, Justification::centredLeft);
+    static constexpr const char* rows[] = { "Pan", "Tune", "Cutoff", "Envelope time" };
+    for (int i = 0; i < P::VaryParams; ++i) g.drawText (rows[i], variation[i]->getX() + 3, variation[i]->getY() - 13, 140, 13, Justification::centredLeft);
     g.drawText ("Note", note.getX(), note.getY() - 16, 100, 14, Justification::centredLeft);
 }
 void GlobalPage::resized()
@@ -730,10 +1006,20 @@ void GlobalPage::resized()
     auto b = r.removeFromLeft (390).withTrimmedTop (44).reduced (10, 6); r.removeFromLeft (8);
     const int h = (b.getHeight() - 24) / 2;
     velocity.setBounds (b.removeFromTop (h)); b.removeFromTop (24); note.setBounds (b);
-    auto c = r.withTrimmedTop (28).reduced (10, 4);
+    auto w = r.withTrimmedTop (104 + 26).reduced (10, 4);
+    const int cell = w.getWidth() / P::maxVarySteps;
+    auto heads = w.removeFromTop (22);
+    for (auto* s : steps) s->setBounds (heads.removeFromLeft (cell).reduced (2, 0));
+    for (int i = 0; i < P::VaryParams; ++i)
+    {
+        auto line = w.removeFromTop ((w.getHeight()) / (P::VaryParams - i));
+        line.removeFromTop (14);
+        for (int s = 0; s < P::maxVarySteps; ++s) variation[s * P::VaryParams + i]->setBounds (line.removeFromLeft (cell));
+    }
+    auto c = r.withTrimmedTop (26).reduced (10, 2);
     auto z = c.removeFromTop (26);
     for (auto* p : zooms) { p->setBounds (z.removeFromLeft (62)); z.removeFromLeft (6); }
-    c.removeFromTop (12);
+    c.removeFromTop (8);
     calm.setBounds (c.removeFromTop (24));
 }
 }

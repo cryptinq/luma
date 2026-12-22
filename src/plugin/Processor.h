@@ -22,8 +22,9 @@ public:
     int getNumSteps() const override { return info.discrete() ? info.steps() : AudioProcessorParameter::getNumSteps(); }
     bool isDiscrete() const override { return info.discrete(); }
     bool isBoolean() const override { return info.curve == Curve::Toggle; }
-    juce::String getText (float v, int) const override { return juce::String::fromUTF8 (info.text (v).c_str()); }
-    float getValueForText (const juce::String& t) const override { float n = 0; info.parse (t.toStdString(), n, double (engine.bpm())); return n; }
+    juce::String getText (float v, int) const override;    // in the unit that suits the other settings
+    bool parse (const juce::String&, float& norm) const;
+    float getValueForText (const juce::String& t) const override { float n = 0; parse (t, n); return n; }
 
 private:
     Processor& owner;

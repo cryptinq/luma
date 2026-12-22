@@ -43,7 +43,9 @@ TEST_CASE ("Every audible harmonic of a saw is there, whatever the note", "[quic
 
 TEST_CASE ("block_invariance", "[quick]")
 {
-    const auto play = [] (int block)
+    for (bool filters : { false, true })
+    {
+    const auto play = [filters] (int block)
     {
         Engine e;
         set (e, "osc_a_unison", 7); set (e, "osc_a_phase_random", 1); set (e, "osc_a_position", 0.4f); set (e, "osc_a_smooth", 1);
@@ -54,6 +56,14 @@ TEST_CASE ("block_invariance", "[quick]")
         p.routes[2] = { Source::Random1, Source::None, P::osc (0, P::OscPan), true, true };
         set (e, "matrix1_amount", 0.5f); set (e, "matrix2_amount", 0.1f); set (e, "matrix3_amount", 0.8f);
         set (e, "env2_decay", 0.3f); set (e, "env2_sustain", 0.1f); set (e, "lfo1_mode", 1);
+        if (filters)
+        {
+            p.routes[3] = { Source::Env1 + 1, Source::None, P::filter (0, P::FltCutoff) };
+            p.routes[4] = { Source::Lfo1, Source::None, P::filter (1, P::FltCutoff), true, true };
+            set (e, "matrix4_amount", 0.5f); set (e, "matrix5_amount", 0.4f); set (e, "filter1_on", 1); set (e, "filter2_on", 1); set (e, "filter_series", 1);
+            set (e, "filter1_resonance", 0.6f); set (e, "filter1_drive", 0.5f); set (e, "filter1_cutoff", 300); set (e, "filter1_key_track", 0.5f);
+            set (e, "filter2_type", float (findFilterType ("comb_hl"))); set (e, "filter2_resonance", 0.6f); set (e, "osc_a_balance", 0.4f);
+        }
         e.setPatch (p);
         Transport t; t.playing = true; t.bpm = 133;
         return render (e, 48000, 2, block, { { 0, 0.5, 45 }, { 0.1003, 0.61, 57 }, { 0.2501, 1.2, 64 }, { 0.7307, 1.1, 69 }, { 0.7307, 1.4, 72 } }, t);
@@ -65,6 +75,7 @@ TEST_CASE ("block_invariance", "[quick]")
         const auto o = play (block);
         INFO ("block " << block);
         measure ("block_invariance", std::max (analysis::differenceDb (ref.l, o.l), analysis::differenceDb (ref.r, o.r)), "<=", -100, "dB");
+    }
     }
 }
 
@@ -82,7 +93,7 @@ TEST_CASE ("cpu_idle", "[quick]")
     const int blocks = 40000;
     const double t0 = threadSeconds();
     for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, nullptr, 0, {}); for (float x : l) peak = std::max (peak, double (std::fabs (x))); }
-    measure ("cpu_idle", 100 * (threadSeconds() - t0) / (blocks * 128 / 48000.0), "<=", 0.3, "% of a core");
+    measure ("cpu_idle", coreShare (threadSeconds() - t0, blocks * 128 / 48000.0), "<=", 0.3, "% of a core");
     CHECK (peak == 0);
 }
 

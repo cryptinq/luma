@@ -327,8 +327,15 @@ TEST_CASE ("Every destination changes the sound, not only the display", "[quick]
                 p.routes[63] = { Source::Constant, Source::None, d };
                 const auto put = [&] (int i, float real) { e.setParam (i, registry()[size_t (i)].toNorm (real)); };
                 for (int o = 0; o < P::numOscs; ++o) { put (P::osc (o, P::OscOn), 1); put (P::osc (o, P::OscPosition), 0.3f); put (P::osc (o, P::OscPhaseRandom), 0.3f); put (P::osc (o, P::OscLevel), 0.6f); }
-                if (d >= P::oscBase) put (P::osc ((d - P::oscBase) / P::OscParams, P::OscUnison), 4);
+                if (d >= P::oscBase && d < P::filterBase) put (P::osc ((d - P::oscBase) / P::OscParams, P::OscUnison), 4);
+                if (d >= P::varyBase) put (P::VarySteps, 8);
                 put (P::PortaTime, 0.1f); put (P::BendUp, 5);
+                if (d >= P::filterBase || (d >= P::oscBase && (d - P::oscBase) % P::OscParams == P::OscBalance))
+                    for (int f = 0; f < P::numFilters; ++f)
+                    {
+                        put (P::filter (f, P::FltOn), 1); put (P::filter (f, P::FltCutoff), f ? 3000.0f : 600.0f); put (P::filter (f, P::FltRes), 0.4f);
+                        for (int o = 0; o < P::numOscs; ++o) put (P::osc (o, P::OscBalance), d >= P::filterBase ? 0.5f : 0.1f);
+                    }
                 if (P::isMacro (d)) p.routes[0] = { Source::Macro1 + d - P::macroBase, Source::None, P::osc (0, P::OscCoarse) };
                 if (P::isMatrix (d)) p.routes[size_t (d - P::matrixBase)] = { Source::Constant, Source::None, P::osc (0, P::OscCoarse) };
                 if (P::isLfo (d))
@@ -347,6 +354,12 @@ TEST_CASE ("Every destination changes the sound, not only the display", "[quick]
                 put (P::matrix (0), 0.2f);
                 e.setPatch (p);
                 e.setParam (P::matrix (63), registry()[size_t (P::matrix (63))].toNorm (amount));
+                if (d >= P::varyBase) // one note for each step of the variation
+                {
+                    std::vector<Note> each;
+                    for (int s = 0; s < P::maxVarySteps; ++s) each.push_back ({ s * 0.2, 0.15, 48 + s });
+                    return render (e, 48000, 1.8, 256, each).l;
+                }
                 return render (e, 48000, 0.8, 256, { { 0, 0.5, 48 }, { 0.3, 0.6, 55 } }).l;
             };
             const auto a = play (0), b = play (info.toNorm (info.def) > 0.6f ? -0.35f : 0.35f);

@@ -29,10 +29,20 @@ constexpr bool isLfo (int p) { return p >= lfoBase && p < lfoBase + numLfos * Lf
 enum Osc : int
 {
     OscOn, OscOctave, OscSemi, OscFine, OscCoarse, OscPhase, OscPhaseRandom, OscPhaseMemory, OscLevel, OscPan, OscKeyTrack,
-    OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscParams
+    OscUnison, OscDetune, OscDetuneRange, OscBlend, OscWidth, OscDetuneLaw, OscStack, OscPosSpread, OscPosition, OscSmooth, OscRoute, OscBalance, OscParams
 };
 constexpr int numOscs = 3, oscBase = lfoBase + numLfos * LfoParams;
 constexpr int osc (int o, int p) { return oscBase + o * OscParams + p; }
 
-constexpr int Count = oscBase + numOscs * OscParams;
+enum Flt : int { FltOn, FltType, FltCutoff, FltRes, FltDrive, FltClean, FltVar, FltMix, FltLevel, FltSpread, FltKey, FltParams };
+constexpr int numFilters = 2, filterBase = oscBase + numOscs * OscParams;
+constexpr int filter (int f, int p) { return filterBase + f * FltParams + p; }
+constexpr int FilterSeries = filterBase + numFilters * FltParams;
+
+// Variation by voice: a cycle of steps, each note takes the next one.
+enum Vary : int { VaryPan, VaryTune, VaryCutoff, VaryTime, VaryParams };
+constexpr int maxVarySteps = 8, VarySteps = FilterSeries + 1, varyBase = VarySteps + 1;
+constexpr int vary (int step, int p) { return varyBase + step * VaryParams + p; }
+
+constexpr int Count = varyBase + maxVarySteps * VaryParams;
 }
