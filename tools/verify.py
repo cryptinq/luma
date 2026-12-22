@@ -70,6 +70,10 @@ MEASURES = [
     (8, "click_mixer", "<=", -60, "dB"),
     (8, "lfo_kinds", "<=", -100, "dB"),
     (8, "filter_drawn", "<=", 0.5, "dB"),
+    (9, "sample_loops", "<=", -60, "dB"),
+    (9, "sample_tuning", "<=", 1, "cents"),
+    (9, "sample_blocks", "<=", -100, "dB"),
+    (9, "click_sample_change", "<=", -60, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)
