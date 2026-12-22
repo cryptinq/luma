@@ -1,0 +1,6 @@
+#!/bin/sh
+# Last lines of a CI job: tools/cilog Linux [lines]
+set -eu
+run=$(gh run list --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+job=$(gh run view "$run" --json jobs --jq ".jobs[]|select(.name==\"$1\").databaseId")
+gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job/logs" | sed 's/^[^ ]* //; s/\x1b\[[0-9;]*m//g' | tr -d '\033' | grep -v '^[[:space:]]*$' | sed '/Post job cleanup/,$d' | tail -n "${2:-40}" | cut -c1-220
