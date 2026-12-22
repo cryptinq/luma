@@ -1,5 +1,6 @@
 #include "Helpers.h"
 #include <catch2/catch_approx.hpp>
+#include <random>
 #include "plugin/Processor.h"
 #include "state/ClipFile.h"
 #include "ui/Editor.h"
