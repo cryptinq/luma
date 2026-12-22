@@ -60,6 +60,17 @@ private:
     int mode = 0; bool leave = false;
 };
 
+// The place where grains and spectra are taken. It has no sound of its own: what surrounds it hides the seams of a loop.
+struct ReadingHead
+{
+    struct Bounds { float start = 0, end = 1, loopStart = 0, loopEnd = 1; int mode = ReadMode::Forward; bool leave = false; };
+    double at = 0;                                                       // samples
+    int way = 1;
+    bool inLoop = false, ended = false;
+    void begin (double size, const Bounds&, double by, double share) noexcept; // share: of what is read, from its beginning
+    void move (double size, const Bounds&, double by) noexcept;
+};
+
 // Tools of the editor of recordings. None of them is for the audio thread.
 namespace recording
 {

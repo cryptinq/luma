@@ -1,0 +1,93 @@
+#pragma once
+#include "core/Convolver.h"
+#include "core/Recording.h"
+
+namespace houle
+{
+// A recording cut in two: what lasts, and what strikes. Both together are the recording again.
+// Heavy to make: never on the audio thread.
+class Spectrum
+{
+public:
+    static std::shared_ptr<const Spectrum> of (const std::shared_ptr<const Sample>&); // prepared once, as long as somebody holds it
+    std::shared_ptr<const Sample> tone, hits;
+    std::vector<float> onsets;               // samples, where the strokes begin
+};
+
+// The magnitudes of a recording for the display: columns from left to right, rows from low to high, 0 to 1.
+struct Spectrogram { int columns = 0, rows = 0; std::vector<float> level; };
+Spectrogram spectrogram (const Sample&, float from, float to, int columns, int rows, double lowest = 30, double highest = 20000);
+// The other way: a picture (rows from low to high, 0 to 1) made into sound.
+std::shared_ptr<const Sample> soundOf (const Spectrogram&, std::string name, double seconds, double rate = 48000, double lowest = 30, double highest = 16000);
+
+struct SpectralTargets
+{
+    double scan = 1, speed = 1;              // of the head; of the pitch
+    ReadingHead::Bounds bounds;
+    float low = 20, high = 20000;            // Hz, as they are heard
+    float timbre = 1;                        // by how much the formants move apart from the pitch
+    float root = 100;                        // Hz of the recording, for what follows its harmonics
+    float hits = 1;                          // level of the strokes
+    float bend = 0, shift = 0, smear = 0, gate = 0; // -1 to 1, Hz, 0 to 1, 0 to 1
+    float left = 1, right = 1;
+    bool on = true;
+};
+
+constexpr int kSpectralSize = 4096, kSpectralHop = kSpectralSize / 4;
+
+// What one voice of a unison needs. Its memory is only used once it has played.
+struct SpectralLane
+{
+    static constexpr int margin = 8, room = kSpectralSize;
+    float sound[2][room + margin * 2];       // the last frame begins at its margin, over what the others left
+    float re[kSpectralSize], im[kSpectralSize]; // the last frame, both sides packed in one transform
+    double at = 0, centre = 0;               // where it is read, in `sound`; where the last frame was taken
+    double step = 1, dstep = 0;
+    float l = 0, r = 0, m = 0, dl = 0, dr = 0, dm = 0;
+    int level = 0, frames = 0, late = 0;
+    bool used = false;
+};
+
+// Shared by the notes of an oscillator: the lanes, and room to work.
+class SpectralPool
+{
+public:
+    static constexpr int most = 48;
+    SpectralPool();
+    void clear() noexcept { for (int i = 0; i < most; ++i) lanes[i].used = false; }
+    int take() noexcept { for (int i = 0; i < most; ++i) if (! lanes[i].used) { lanes[i].used = true; return i; } return -1; }
+    void beginStep() noexcept { quota = 1; } // frames that may wait are made one at a time
+    SpectralLane& lane (int i) noexcept { return lanes[i]; }
+    void frame (SpectralLane&, const Sample&, double centre, const SpectralTargets&, double step, double rate, const Spectrum*, uint32_t seed) noexcept;
+    int quota = 1;
+
+private:
+    void transform (float* re, float* im) const noexcept { for (int p = 0; p < fft.pieces(); ++p) fft.piece (p, re, im); }
+    std::unique_ptr<SpectralLane[]> lanes;
+    SplitFft fft { kSpectralSize };
+    std::vector<float> window, first, xr, xi, pr, pi, power, body, outRe, outIm;
+};
+
+class SpectralOsc
+{
+public:
+    void prepare (double oversampledRate) noexcept { rate = oversampledRate; count = 0; alive = false; }
+    void start (float from, bool rising) noexcept;
+    void rest (SpectralPool*) noexcept;
+    bool sounding() const noexcept { return alive; }
+    void step (const Sample&, const Spectrum*, const UnisonLayout&, const SpectralTargets&, SpectralPool&, Random&, int samples) noexcept;
+    void render (const Sample&, const Spectrum*, SpectralPool&, float* left, float* right, float* mono, int n) noexcept;
+    float shownPlace (const Sample& s) const noexcept { return alive ? float (head.at / std::max (1, s.length())) : -1.0f; }
+
+private:
+    struct Stroke { double at = 0; float level = 0, goal = 0; };
+    double rate = 96000;
+    ReadingHead head;
+    int mine[kMaxUnison] {}, count = 0;
+    float first = 0, gate = 1, dgate = 0;
+    bool alive = false, fresh = true, rises = false;
+    Stroke strokes[2];                       // the one that is heard, the one that is left
+    double hitStep = 1, dhitStep = 0;
+    float hitGain[2] {}, dhitGain[2] {}, cut[2] { 0, 1 }, state[2][4] {};
+};
+}
