@@ -355,6 +355,50 @@ fn n11(folder: &Path, work: &Path) -> Res<String> {
     Ok("{}".into())
 }
 
+/// Two notes on their own channels, played live; then one is bent, the other loses its pressure, and
+/// the first one goes to the other side. One second each. Mirrored by tools/host.
+fn n12(folder: &Path, work: &Path) -> Res<String> {
+    use nova_core::midi::Message;
+    use nova_core::mixer::Monitor;
+    use nova_engine::live::{LiveEvent, Source};
+    let (cat, e) = scan(folder)?;
+    let mut s = song(&e, 120.0, &[]);
+    give(&mut s, &work.join("mpe.houle"))?;
+    edit::device_mut(&mut s.project, s.device).unwrap().plugin_mut().unwrap().mpe = true;
+    let t = s.project.tracks.iter_mut().find(|t| t.id == s.track).ok_or("no track")?;
+    t.mixer.arm = true;
+    t.routing.monitor = Monitor::In;
+    let r = load(&s, &cat, 48_000, true)?;
+    let lib = Library { rate: 48_000, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
+    let mut player = Renderer::new(PlanUpdate::fresh(RenderPlan::compile_with(&s.project, 48_000, &lib, RenderOptions::default())));
+    let cc = |value| Message::Control { controller: 74, value };
+    let events = [
+        (0, 1, Message::Bend(8192)),
+        (0, 1, cc(0)),
+        (0, 1, Message::On { key: 57, velocity: 100 }),
+        (0, 1, Message::Pressure(127)),
+        (0, 2, Message::Bend(8192)),
+        (0, 2, cc(0)),
+        (0, 2, Message::On { key: 69, velocity: 100 }),
+        (0, 2, Message::Pressure(127)),
+        (48_000, 1, Message::Bend(8192 + 341)), // two semitones out of 48
+        (96_000, 2, Message::Pressure(0)),
+        (144_000, 1, cc(127)),
+    ];
+    let mut pcm = vec![];
+    while pcm.len() < 2 * 4 * 48_000 {
+        let at = pcm.len() / 2;
+        for (_, channel, message) in events.iter().filter(|x| (at..at + 480).contains(&x.0)) {
+            player.play_live(0, LiveEvent { from: Source::Computer, at: None, channel: *channel, message: *message });
+        }
+        let mut buf = [0.0f32; 960];
+        player.process(&mut buf, 2);
+        pcm.extend_from_slice(&buf);
+    }
+    write(work.join("n12.f32"), &pcm)?;
+    Ok("{}".into())
+}
+
 /// Real time: a thread of its own, on the clock, with blocks of uneven sizes, while the main thread
 /// serves the plug-in and its open window. Export: Nova's offline rendering.
 fn n8(folder: &Path, work: &Path) -> Res<String> {
@@ -549,6 +593,7 @@ fn main() -> std::process::ExitCode {
         "N6" => n6(folder, work),
         "N7" => n7(folder, work),
         "N11" => n11(folder, work),
+        "N12" => n12(folder, work),
         "N8" => n8(folder, work),
         "N9" => n9(folder, work),
         "N10" => n10(folder, work),
