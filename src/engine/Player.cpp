@@ -4,6 +4,8 @@ namespace houle
 {
 using namespace P;
 
+static constexpr double never = 1e15;
+
 static constexpr double divisions[] = { 128, 64, 32, 16, 8, 4, 2, 1, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625 };
 static constexpr double launches[] = { 0, 0.25, 0.5, 1, 2 };               // then bars
 static constexpr double everys[] = { 0, 1, 2 };
@@ -45,7 +47,7 @@ void Player::use (const float* params, const Score* s) noexcept
     v = params;
     if (score == s) return;
     score = s;
-    if (clipOn) locate (clipNow());
+    if (clipOn) locate (clipDone());
 }
 
 void Player::reset() noexcept
@@ -53,7 +55,7 @@ void Player::reset() noexcept
     restart();
     numHeld = 0; paths = {}; pedalDown = false; wasLatched = false;
     clipOn = false; next.slot = -1;
-    now = 0; playing = false; orders = 0;
+    place (0); playing = false; orders = 0; barOff = 0; pickUp = false;
     slotNext = -1; slot = slotParam = v != nullptr ? clamp (whole (ArpSlot), 0, numArps - 1) : 0;
     asked.store (0);
     shownSlot.store (-1); shownArpStep.store (-1);
@@ -62,10 +64,12 @@ void Player::reset() noexcept
 void Player::restart() noexcept
 {
     // The notes that sounded are gone, those of the keys held come back through the arpeggiator only.
+    // What a clip held in the arpeggiator is let go first: nobody else would.
+    for (int i = 0; i < numSounding; ++i) if (const auto n = sounding[size_t (i)]; n.by == ByClip && n.went == Arpeggio) letGo (0, n.key);
     numSounding = 0; clear();
     for (auto& x : paths) if (x.went == Voices) x.went = Nowhere;
     sendOffs();
-    started = false; lastKey = -1; expressions = {};
+    started = false; lastKey = -1; expressions = {}; pickUp = true;
     if (clipOn) stopClip();
 }
 
@@ -77,28 +81,39 @@ int Player::samplesTo (double x, bool swung) const noexcept
 
 double Player::nextLine (int launch) const noexcept
 {
-    const double w = written(), unit = orBars (launches, launch, barLength());
-    return unit <= 0 ? w : std::ceil ((w - close()) / unit) * unit;
+    // A line that has just gone by, less than a sample ago, is this one.
+    const double unit = orBars (launches, launch, barLength()), off = launch < int (std::size (launches)) ? 0 : barOff;
+    return unit <= 0 ? written() : std::ceil ((swing.written (now - perSample + 2 * close()) - off) / unit) * unit + off;
+}
+double Player::onLine (double x, int launch) const noexcept
+{
+    const double unit = orBars (launches, launch, barLength()), off = launch < int (std::size (launches)) ? 0 : barOff;
+    return unit <= 0 ? x : std::floor ((x - off) / unit + 0.5) * unit + off;
 }
 
 void Player::jump (double to) noexcept
 {
     endAll (ByClip); endAll (ByArp);
     const double before = written(), arpBefore = arpNow();
-    now = to;
+    place (to);
     const double moved = written() - before, arpMoved = arpNow() - arpBefore;
     // What had its own beginning keeps the same distance to the grid it was launched on.
-    const auto align = [&] (double x, int launch) { const double unit = orBars (launches, launch, barLength()); return unit <= 0 ? x : std::floor (x / unit + 0.5) * unit; };
-    if (whole (arp (slot, ArpRestart)) != RestartSong && started) { const double shift = align (origin + arpMoved, whole (ArpLaunch)) - origin; origin += shift; lastStep += shift; if (lastStep > arpNow() + close()) lastStep = arpNow(); }
-    else { lastStep = arpNow() - 2 * close(); if (numHeld > 0) started = false; }
+    if (songMode()) { lastStep = at (done); origin = never; started = false; }
+    else if (! started) restartArp();
+    else
+    {
+        const double d = stepLength(), from = onLine (origin + arpMoved, whole (ArpLaunch)) - origin;
+        origin += from; lastStep += from;
+        lastStep += std::floor ((at (done) - lastStep) / d) * d; // its steps are where they would be, none of them is made up for
+    }
     if (next.slot >= 0) next.at = nextLine (whole (P::clip (next.slot, ClipLaunch)));
     if (slotNext >= 0) slotAt = nextLine (whole (ArpLaunch));
     if (clipOn)
     {
-        if (! clipWithSong) anchor = align (anchor + moved, anchorAt == 0 ? whole (P::clip (clipSlot, ClipLaunch)) : 0);
+        if (! clipWithSong) anchor = onLine (anchor + moved, anchorAt == 0 ? whole (P::clip (clipSlot, ClipLaunch)) : 0);
         const double e = clipNow();
         if (e < 0 && ! clipWithSong) { anchor = written(); anchorAt = 0; }
-        locate (clipNow());
+        locate (clipDone());
     }
 }
 
@@ -106,12 +121,14 @@ void Player::begin (const Transport& t, bool mayLaunch) noexcept
 {
     bpm = t.bpm; perSample = t.bpm / (60 * rate);
     numerator = clamp (t.numerator, 1, 64); denominator = clamp (t.denominator, 1, 64);
+    barOff = t.playing && std::isfinite (t.bar) ? t.bar - std::floor (t.bar / barLength()) * barLength() : 0;
+    if (barLength() - barOff < 1e-6) barOff = 0;
     if (t.playing)
     {
         if (! playing || std::fabs (t.ppq - now) > std::max (0.02, 1.5 * perSample)) jump (std::isfinite (t.ppq) ? t.ppq : 0);
         else now = t.ppq;
     }
-    else if (playing && clipOn) stopClip(); // the song is over, so is what it had launched
+    else if (playing) { next.slot = -1; if (clipOn) stopClip(); } // the song is over, so is what it had launched, or was about to
     playing = t.playing;
 
     if (const int a = mayLaunch ? asked.exchange (0, std::memory_order_relaxed) : 0; a > 0)
@@ -157,8 +174,7 @@ void Player::settle() noexcept
     if (arpSwung() != wasSwung)
     {
         wasSwung = arpSwung();
-        origin = lastStep = arpNow(); index = 0;
-        if (started) first = 0;
+        regrid();
     }
     if (clipOn)
         if (const double r = rates[clamp (whole (P::clip (clipSlot, ClipRate)), 0, int (std::size (rates)) - 1)]; r != clipRate)
@@ -166,13 +182,15 @@ void Player::settle() noexcept
             const double e = clipNow(), w = written(), ratio = clipRate / r;
             for (int i = 0; i < numSounding; ++i) if (auto& n = sounding[size_t (i)]; n.by == ByClip) n.end = w + (n.end - w) * ratio;
             clipRate = r;
-            if (clipWithSong) { endAll (ByClip); locate (clipNow()); }
+            if (clipWithSong) { endAll (ByClip); locate (clipDone()); }
             else { anchor = w; anchorAt = e; }
         }
+    if (clipOn && recording.load (std::memory_order_relaxed) != readAs) locate (clipDone()); // it has another end
 }
 
 int Player::until (int most) noexcept
 {
+    if (std::exchange (pickUp, false) && numHeld > 0) restartArp();
     int n = most;
     for (int i = 0; i < numSounding; ++i) n = std::min (n, samplesTo (sounding[size_t (i)].end, sounding[size_t (i)].by == ByClip || wasSwung));
     if (next.slot >= 0) n = std::min (n, samplesTo (next.at));
@@ -195,7 +213,7 @@ void Player::play() noexcept
     {
         slot = slotNext; slotNext = -1;
         shownArpSlot.store (slot, std::memory_order_relaxed);
-        if (arpSwung() != wasSwung) { wasSwung = arpSwung(); origin = lastStep = arpNow(); index = 0; }
+        if (arpSwung() != wasSwung || songMode()) { wasSwung = arpSwung(); regrid(); }
         if (p (ArpLaunchRestart) > 0.5f) restartArp();
     }
     if (next.slot >= 0 && due (next.at)) { const auto l = next; next.slot = -1; startClip (l); }
@@ -214,9 +232,9 @@ void Player::play() noexcept
             const float vel = n.velocity * (p (P::clip (clipSlot, ClipVelocity)) > 0.5f ? clipVelocity : 1);
             const int key = clamp (n.key + whole (P::clip (clipSlot, ClipShift)) + clipShift, 0, 127);
             const double stop = clipWhen (std::min (e + double (n.length), end)), start = clipWhen (e);
-            if (awayMode == OutClips) send (true, 0, key, vel);
             const int k = outKey (key);
             for (int i = 0; i < numSounding;) if (auto& o = sounding[size_t (i)]; o.by == ByClip && o.key == k) ending (i); else ++i;
+            if (awayMode == OutClips) send (true, 0, key, vel);
             const bool taken = arpTakes (k, vel);
             if (taken) hold (0, k, vel); else emit (true, 0, k, vel);
             add ({ stop, start, 0, uint8_t (k), uint8_t (taken ? Arpeggio : Voices), ByClip });
@@ -230,21 +248,24 @@ void Player::play() noexcept
         for (int turns = 0; turns < 8; ++turns)
         {
             int64_t k;
-            const double at = nextStep (k);
-            if (! due (at, wasSwung)) break;
+            double when = nextStep (k);
+            if (! due (when, wasSwung)) break;
             const double d = stepLength();
-            const bool song = whole (arp (slot, ArpRestart)) == RestartSong;
-            const double grid = song ? double (k) * d : at;
+            const bool song = songMode(), counted = song && arpSwung(); // counted: from the beginning of the song
+            // The rate went up, or the song elsewhere: what is late is played once, never in a row.
+            if (when < at (done) - 4 * perSample) { if (counted && started) { lastStep = at (done) - 2 * close(); continue; } when = arpNow(); }
+            const double grid = song && (counted || ! started) ? double (k) * d : when;
             if (! started) { started = true; first = k; }
-            step (k, at, grid + d - at);
-            lastStep = std::max (grid, at); index = k + 1;
+            step (k, when, grid + d - when);
+            lastStep = counted ? std::max (grid, when) : grid; index = k + 1;
         }
+    done = now + close();
 }
 
 // --- What goes out --------------------------------------------------------------------------------
-void Player::emit (bool on, int channel, int key, float velocity, float slide, int from) noexcept
+void Player::emit (bool on, int channel, int key, float velocity, float slide, int from, bool arp) noexcept
 {
-    if (numOut < int (out.size())) out[size_t (numOut++)] = { on, uint8_t (channel), uint8_t (key), velocity, slide, uint8_t (from) };
+    if (numOut < int (out.size())) out[size_t (numOut++)] = { on, uint8_t (channel), uint8_t (key), velocity, slide, uint8_t (from), arp };
     if (awayMode == OutAll) send (on, channel, key, velocity);
 }
 void Player::send (bool on, int channel, int key, float velocity) noexcept
@@ -282,7 +303,7 @@ void Player::ending (int i) noexcept
         if (awayMode == OutClips) send (false, 0, s.channel, 0.5f);
         if (s.went == Arpeggio) letGo (0, s.key); else if (s.went == Voices) emit (false, 0, s.key, 0.5f);
     }
-    else emit (false, s.channel, s.key, 0.5f);
+    else emit (false, s.channel, s.key, 0.5f, 0, 0, true);
 }
 void Player::endAll (int by) noexcept { for (int i = numSounding; --i >= 0;) if (i < numSounding && sounding[size_t (i)].by == by) ending (i); }
 
@@ -291,19 +312,19 @@ void Player::press (int channel, int key, float velocity) noexcept
 {
     auto& path = paths[size_t (channel * 128 + key)];
     if (path.went != Nowhere) release (channel, key, 0.5f); // no note off came
-    if (! playing && numHeld == 0 && ! clipOn && numSounding == 0 && next.slot < 0) { now = 0; lastStep = -1; } // nothing to be in time with
+    if (! playing && numHeld == 0 && ! clipOn && numSounding == 0 && next.slot < 0) { place (0); lastStep = -1; } // nothing to be in time with
 
     const auto octave = [&] (int param) { const int o = whole (param); return o > 0 && key / 12 == o - 1 ? key % 12 : -1; };
     if (const int c = octave (ClipOctave); c >= 0)
     {
-        path.went = Trigger;
+        path.went = Trigger; path.slot = uint8_t (c);
         if (clipOn && clipSlot == c && p (P::clip (c, ClipGate)) < 0.5f) stopClip(); // a second time: stop
         else launch (c, 0, velocity, channel * 128 + key);
         return;
     }
     if (const int a = octave (ArpOctave); a >= 0)
     {
-        path.went = Trigger;
+        path.went = Nowhere;
         slotNext = a; slotAt = numHeld > 0 ? nextLine (whole (ArpLaunch)) : written();
         return;
     }
@@ -311,7 +332,7 @@ void Player::press (int channel, int key, float velocity) noexcept
     int k = clamp (key + whole (Transpose), 0, 127);
     if (const int c = clamp (whole (ClipSlot), 0, numClips - 1); mode == NotRecording && p (P::clip (c, ClipFollow)) > 0.5f)
     {
-        path.went = Followed;
+        path.went = Followed; path.slot = uint8_t (c);
         launch (c, k - 60, velocity, channel * 128 + key);
         return;
     }
@@ -320,7 +341,7 @@ void Player::press (int channel, int key, float velocity) noexcept
     if (mode != NotRecording && clipOn)
         if (const auto in = takenIn.load (std::memory_order_relaxed); in - takenOut.load (std::memory_order_acquire) < taken.size())
         {
-            taken[in % taken.size()] = { partFrom + clipNow() - partStart, uint8_t (k), uint8_t (clamp (int (std::lround (velocity * 127)), 1, 127)), true };
+            taken[in % taken.size()] = { partFrom + clipNow() - partStart, asWritten (k), uint8_t (clamp (int (std::lround (velocity * 127)), 1, 127)), true, uint8_t (clipSlot) };
             takenIn.store (in + 1, std::memory_order_release);
         }
     if (arpTakes (k, velocity)) { path.went = Arpeggio; hold (channel, k, velocity); }
@@ -338,7 +359,7 @@ void Player::release (int channel, int key, float velocity) noexcept
         case Nowhere: return;
         case Trigger: case Followed:
         {
-            const int c = was.went == Trigger ? key % 12 : clamp (whole (ClipSlot), 0, numClips - 1);
+            const int c = was.slot; // the one it launched, whatever is shown since
             if (p (P::clip (c, ClipGate)) < 0.5f) return;
             if (next.slot >= 0 && next.key == id) next.slot = -1;
             if (clipOn && clipKey == id) stopClip();
@@ -350,7 +371,7 @@ void Player::release (int channel, int key, float velocity) noexcept
     if (recording.load (std::memory_order_relaxed) != NotRecording && clipOn)
         if (const auto in = takenIn.load (std::memory_order_relaxed); in - takenOut.load (std::memory_order_acquire) < taken.size())
         {
-            taken[in % taken.size()] = { partFrom + clipNow() - partStart, was.key, 0, false };
+            taken[in % taken.size()] = { partFrom + clipNow() - partStart, asWritten (was.key), 0, false, uint8_t (clipSlot) };
             takenIn.store (in + 1, std::memory_order_release);
         }
 }
@@ -364,12 +385,10 @@ int Player::take (Taken* to, int most) noexcept
     return n;
 }
 
-bool Player::pedal (bool down) noexcept
+void Player::pedal (bool down) noexcept
 {
-    if (p (ArpOn) < 0.5f) { pedalDown = false; return false; }
-    pedalDown = down;
+    pedalDown = down && p (ArpOn) > 0.5f;
     settle();
-    return true;
 }
 
 void Player::silence() noexcept
@@ -398,6 +417,12 @@ void Player::hold (int channel, int key, float velocity) noexcept
     if (newChord || whole (arp (slot, ArpRestart)) == RestartNote) restartArp();
 }
 
+void Player::regrid() noexcept
+{
+    index = 0; started = false; lastStep = at (done);
+    origin = songMode() ? never : arpNow();
+}
+
 // The next step is the first one.
 void Player::restartArp() noexcept
 {
@@ -410,7 +435,7 @@ void Player::restartArp() noexcept
         const double d = stepLength(), w = arpNow(), late = w - std::floor (w / d + 1e-9) * d;
         const bool again = lastStep > w - late - close() && lastStep <= w + close(); // that one has been played
         lastStep = w - 2 * close();
-        if (! again && late > close() && late < std::min (d * 0.25, 0.04 * bpm / 60)) origin = w; else origin = w + 1e9;
+        if (! again && late > close() && late < std::min (d * 0.25, 0.04 * bpm / 60)) origin = w; else origin = never;
     }
 }
 
@@ -462,6 +487,7 @@ double Player::nextStep (int64_t& k) const noexcept
     const double d = stepLength();
     if (whole (arp (slot, ArpRestart)) == RestartSong)
     {
+        if (started && ! arpSwung()) { k = index; return lastStep + d; } // in hertz: the rate may move, the steps follow each other
         if (! started && origin < lastStep + 8 * close()) { k = int64_t (std::floor (origin / d + 1e-9)); return origin; } // late for this one
         k = int64_t (std::floor ((lastStep + close()) / d + 1e-9)) + 1;
         return double (k) * d;
@@ -476,7 +502,7 @@ void Player::step (int64_t number, double at, double length) noexcept
     const double d = stepLength();
     const auto setting = [&] (int i) { return int (std::lround (a[i])); };
     int64_t k = number;
-    if (const double every = orBars (everys, setting (ArpEvery), barLength()); every > 0) k = floorMod (k, std::max<int64_t> (1, std::llround (every / d)));
+    if (const double every = orBars (everys, setting (ArpEvery), barLength()); every > 0) k = floorMod (songMode() && setting (ArpEvery) >= int (std::size (everys)) ? k - std::llround (barOff / d) : k, std::max<int64_t> (1, std::llround (every / d)));
     const int64_t since = std::min (number - first, k < 0 ? number - first : std::max<int64_t> (k, 0) + (setting (ArpEvery) > 0 ? 0 : int64_t (1) << 40));
 
     const int shape = setting (ArpShape), n = numHeld;
@@ -492,7 +518,8 @@ void Player::step (int64_t number, double at, double length) noexcept
     const int range = std::max (1, setting (ArpRange)), upDown = setting (ArpRangeShape);
     const int passes = upDown == 2 ? std::max (1, 2 * range - 2) : range;
     const int64_t round = floorDiv (pass, passes);
-    if (const int most = setting (ArpRepeats); most > 0 && (round < 0 || round >= most)) { shownArpStep.store (-1, std::memory_order_relaxed); return; }
+    // Turns are counted from the first step that was heard.
+    if (const int most = setting (ArpRepeats); most > 0 && floorDiv (since, int64_t (cycle) * passes) >= most) { shownArpStep.store (-1, std::memory_order_relaxed); return; }
     int level = int (pass - round * passes);
     if (upDown == 1) level = range - 1 - level;
     else if (upDown == 2 && level >= range) level = 2 * range - 2 - level;
@@ -502,12 +529,12 @@ void Player::step (int64_t number, double at, double length) noexcept
     ArpStep plain;
     const ArpStep& s = shape == ShapePattern ? pattern.steps[size_t (i)] : plain;
     shownArpStep.store (shape == ShapePattern ? i : -1, std::memory_order_relaxed);
-    if (shape == ShapePattern) expressions[0] = s.expression;
+    expressions[0] = shape == ShapePattern ? s.expression : 0;
 
     const double gate = double (a[ArpGate]) * double (s.length);
     double end = at + length * gate;
     const bool tiedNext = shape == ShapePattern && pattern.steps[size_t (i + 1 == cycle ? 0 : i + 1)].tie;
-    if (tiedNext) end = std::max (end, at + length + 4 * close());
+    if (tiedNext) end = std::max (end, at + length + 3 * perSample); // the next step falls on a whole sample: it must still find the note
     if (s.tie)
     {
         bool any = false;
@@ -535,7 +562,7 @@ void Player::step (int64_t number, double at, double length) noexcept
                 ending (q);
                 break;
             }
-        emit (true, h.channel, key, vel, s.slide > 0 && lastKey >= 0 && lastKey != key ? float (double (s.slide) * d * 60 / bpm) : 0, std::max (0, lastKey));
+        emit (true, h.channel, key, vel, s.slide > 0 && lastKey >= 0 && lastKey != key ? float (double (s.slide) * d * 60 / bpm) : 0, std::max (0, lastKey), true);
         add ({ end, at, h.channel, uint8_t (key), Voices, ByArp });
         lastKey = key;
     };
@@ -563,7 +590,7 @@ void Player::step (int64_t number, double at, double length) noexcept
 void Player::launch (int which, int shift, float velocity, int key) noexcept
 {
     which = clamp (which, 0, numClips - 1);
-    if (! playing && ! clipOn && numHeld == 0 && numSounding == 0) now = 0;
+    if (! playing && ! clipOn && numHeld == 0 && numSounding == 0) place (0);
     next = { which, shift, key, velocity, nextLine (whole (P::clip (which, ClipLaunch))) };
 }
 
@@ -575,7 +602,7 @@ void Player::startClip (const Launch& l) noexcept
     clipRate = rates[clamp (whole (P::clip (clipSlot, ClipRate)), 0, int (std::size (rates)) - 1)];
     clipWithSong = p (P::clip (clipSlot, ClipFromStart)) < 0.5f;
     anchor = clipWithSong ? 0 : l.at; anchorAt = 0;
-    locate (clipWithSong ? clipNow() : 0);
+    locate ((clipWithSong ? l.at : 0) * clipRate - 2 * close() * clipRate);
     shownSlot.store (clipSlot, std::memory_order_relaxed);
 }
 
@@ -597,9 +624,9 @@ void Player::readPart (int64_t number, double start) noexcept
 {
     const auto& c = clip();
     const int mode = whole (P::clip (clipSlot, ClipMode));
-    part = number; partStart = start;
+    part = number; partStart = start; readAs = recording.load (std::memory_order_relaxed);
     const double from = double (c.start), loop = double (c.loopStart), end = double (c.loopEnd);
-    if (recording.load (std::memory_order_relaxed) == Extend) { partFrom = from; partLength = 1e9; }
+    if (readAs == Extend) { partFrom = from; partLength = 1e9; }
     else if (mode == ClipShuffles)
     {
         const double unit = std::min (orBars (slices, whole (P::clip (clipSlot, ClipSlice)), barLength()), end - from);
@@ -647,7 +674,7 @@ void Player::locate (double e) noexcept
         const auto number = int64_t (std::floor ((e + 1e-9) / partLength));
         readPart (number, double (number) * partLength);
     }
-    const double at = partFrom + e - partStart - 2 * close() * clipRate;
+    const double at = partFrom + e - partStart;
     const auto& notes = clip().notes;
     noteIndex = int (std::lower_bound (notes.begin(), notes.end(), at, [] (const ClipNote& n, double t) { return double (n.start) < t; }) - notes.begin());
 }

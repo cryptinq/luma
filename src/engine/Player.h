@@ -14,9 +14,9 @@ class Player
 {
 public:
     // What the voices are told, in order.
-    struct Note { bool on; uint8_t channel, key; float velocity; float slide = 0; uint8_t from = 0; }; // slide: seconds the pitch takes to come from `from`
+    struct Note { bool on; uint8_t channel, key; float velocity; float slide = 0; uint8_t from = 0; bool arp = false; }; // slide: seconds the pitch takes to come from `from`
     struct Drive { int target; float value; };           // a parameter held by the clip that plays
-    struct Taken { double position; uint8_t key, velocity; bool on; }; // heard while recording, position in the clip
+    struct Taken { double position; uint8_t key, velocity; bool on; uint8_t slot; }; // heard while recording, position and key in this clip
 
     void prepare (double sampleRate) noexcept { rate = sampleRate; reset(); }
     void use (const float* params, const Score* s) noexcept; // the values are read when needed
@@ -31,7 +31,7 @@ public:
 
     void press (int channel, int key, float velocity) noexcept;
     void release (int channel, int key, float velocity) noexcept;
-    bool pedal (bool down) noexcept;                     // true: the arpeggiator took it
+    void pedal (bool down) noexcept;                     // for the keys that the arpeggiator holds; the others are the voices' own
     void silence() noexcept;                             // all notes off
 
     // What was decided since the last clear().
@@ -62,12 +62,14 @@ public:
 
 private:
     enum Went : uint8_t { Nowhere, Voices, Arpeggio, Trigger, Followed };
-    struct Path { uint8_t went = Nowhere, key = 0; };
+    struct Path { uint8_t went = Nowhere, key = 0, slot = 0; };
     struct Held { uint8_t channel, key; float velocity; uint32_t order; int downs; };
     struct Sounding { double end; double start; uint8_t channel, key, went, by; };   // `by` the clip or the arpeggiator, end as written
     enum : uint8_t { ByClip, ByArp };
 
     double rate = 48000, now = 0, perSample = 120.0 / (60 * 48000), bpm = 120;       // quarter notes, as played
+    double done = 0;                                     // all that is due until there was played: what comes next begins after it
+    double barOff = 0;                                   // from the bars that would begin at 0
     bool playing = false;
     int numerator = 4, denominator = 4;
     const float* v = nullptr;
@@ -99,7 +101,8 @@ private:
     bool clipWithSong = false;
     double anchor = 0, anchorAt = 0, clipRate = 1;       // the clip was at anchorAt (since its launch) at `anchor`, as written
     double partStart = 0, partFrom = 0, partLength = 0;  // the stretch of the clip being read, since its launch
-    int64_t part = 0; int noteIndex = 0;
+    int64_t part = 0; int noteIndex = 0, readAs = 0;     // readAs: recording, or not
+    bool pickUp = false;                                 // the keys held begin again with the new sound
     struct Launch { int slot = -1, shift = 0, key = -1; float velocity = 1; double at = 0; } next;
     std::atomic<int> asked { 0 };
     std::array<float, 1 + kNumExpressions> expressions {};
@@ -117,14 +120,19 @@ private:
     double written() const noexcept { return swing.written (now); }
     int samplesTo (double position, bool swung = true) const noexcept;
     bool due (double position, bool swung = true) const noexcept { return samplesTo (position, swung) <= 0; }
+    double at (double played) const noexcept { return arpSwung() ? swing.written (played) : played; } // as the arpeggiator counts
+    bool songMode() const noexcept { return whole (P::arp (slot, P::ArpRestart)) == P::RestartSong; }
+    void place (double to) noexcept { now = to; done = to - perSample + close(); } // what falls between two samples belongs to the second
+    double onLine (double x, int launch) const noexcept; // the nearest one
     double nextLine (int launch) const noexcept;         // of the grid of launches, from now
     double barLength() const noexcept { return 4.0 * numerator / denominator; }
 
     void jump (double to) noexcept;
-    void emit (bool on, int channel, int key, float velocity, float slide = 0, int from = 0) noexcept;
+    void emit (bool on, int channel, int key, float velocity, float slide = 0, int from = 0, bool arp = false) noexcept;
     void send (bool on, int channel, int key, float velocity) noexcept;
     void sendOffs() noexcept;
     int outKey (int key) const noexcept;
+    uint8_t asWritten (int heard) const noexcept { return uint8_t (clamp (heard - whole (P::clip (clipSlot, P::ClipShift)) - clipShift, 0, 127)); } // in the clip that plays, which adds its own transposition
     bool arpTakes (int key, float velocity) const noexcept;
 
     void hold (int channel, int key, float velocity) noexcept;
@@ -138,6 +146,7 @@ private:
     double nextStep (int64_t& number) const noexcept;
     void step (int64_t number, double at, double length) noexcept;
     void restartArp() noexcept;
+    void regrid() noexcept;                              // the way steps are counted has changed
     void ending (int i) noexcept;                        // the note is over
     void endAll (int by) noexcept;
     void add (const Sounding&) noexcept;
@@ -148,7 +157,8 @@ private:
     const Clip& clip() const noexcept { return *score->clips[size_t (clipSlot)]; }
     double clipNow() const noexcept { return anchorAt + (written() - anchor) * clipRate; }
     double clipWhen (double elapsed) const noexcept { return anchor + (elapsed - anchorAt) / clipRate; }
-    void locate (double elapsed) noexcept;
+    void locate (double elapsed) noexcept;               // what begins there or later is next
+    double clipDone() const noexcept { return anchorAt + (swing.written (done) - anchor) * clipRate; }
     bool nextPart() noexcept;                            // false: the clip is over
     void readPart (int64_t number, double start) noexcept;
     int slice (int64_t number, int count) const noexcept;

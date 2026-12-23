@@ -120,6 +120,7 @@ public:
     PianoRoll& roll();
     void record (bool);
     void keep();                         // what was just played goes in the clip
+    void read();                         // what was played since the last time
 private:
     struct Slot;
     struct Settings;

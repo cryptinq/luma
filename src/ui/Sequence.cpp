@@ -342,7 +342,7 @@ void PianoRoll::edit (const std::function<void (Clip&)>& f, bool keepsChoice)
         chosen.assign (c.notes.size(), 0);
         for (auto& m : marked) for (size_t i = 0; i < c.notes.size(); ++i) if (! chosen[i] && c.notes[i] == m) { chosen[i] = 1; break; }
     }
-    if (c == *now) { repaint(); return; }
+    if (const auto& there = ui.patch().score.clips[size_t (slot)]; c == *there) { now = there; repaint(); return; } // what the sound has, not what is shown: a note may be back where it was
     now = std::make_shared<const Clip> (std::move (c));
     ui.p.edit ([&] (Patch& p) { p.score.clips[size_t (slot)] = now; });
     repaint();
@@ -834,14 +834,21 @@ ClipPage::ClipPage (Ui& u) : Live (u), octave (u, ClipOctave, "PLAYED BY", "the 
     file = std::make_unique<Midi> (*this); addAndMakeVisible (*file);
     tick();
 }
-ClipPage::~ClipPage() { ui.p.engine.player().record (Player::NotRecording); }
+ClipPage::~ClipPage() { record (false); }
 PianoRoll& ClipPage::roll() { return settings->roll; }
 void ClipPage::record (bool on)
 {
     auto& p = ui.p.engine.player();
     if (on == (recording != 0)) return;
+    if (! on)
+    {
+        read();
+        const float at = p.shownClip() == slot ? p.shownPosition() : 0; // the keys still down end here
+        for (auto& d : down) roll().recorded.push_back ({ d.at, at > d.at ? at - d.at : std::max (1.0f / 32, roll().clip().loopEnd - d.at), d.velocity, d.key });
+        down.clear();
+        keep();
+    }
     down.clear();
-    if (! on) keep();
     recording = ! on ? int (Player::NotRecording) : extends ? int (Player::Extend) : int (Player::Overdub);
     p.record (recording);
     if (on) { Player::Taken old[64]; while (p.take (old, 64) == 64) {} roll().recorded.clear(); p.launchClip (slot); }
@@ -876,11 +883,15 @@ void ClipPage::tick()
         resized();
     }
     for (juce::Component* c : { (juce::Component*) &keepIt, (juce::Component*) &drop }) c->setVisible (recording != 0);
-    if (recording == 0) return;
+    if (recording != 0) read();
+}
+void ClipPage::read()
+{
     Player::Taken t[64];
     const int n = ui.p.engine.player().take (t, 64);
     for (int i = 0; i < n; ++i)
     {
+        if (t[i].slot != slot) continue; // another one was still playing
         if (t[i].on) { down.push_back ({ t[i].key, float (t[i].position), float (t[i].velocity) / 127 }); continue; }
         const auto d = std::find_if (down.begin(), down.end(), [&] (auto& x) { return x.key == t[i].key; });
         if (d == down.end()) continue;

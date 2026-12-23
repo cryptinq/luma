@@ -82,7 +82,7 @@ private:
     struct Key { uint8_t channel, key; bool operator== (const Key&) const = default; };
     void midi (const MidiEvent&) noexcept;
     void noteOn (const Player::Note&) noexcept;
-    void noteOff (int channel, int key, float velocity) noexcept;
+    void noteOff (int channel, int key, float velocity, bool arp = false) noexcept;
     void play (const Player::Note&, bool tied) noexcept; // tied: another key is held
     void drain (int offset) noexcept;              // what the player has decided
     void drive() noexcept;                         // the parameters that a clip moves
@@ -91,7 +91,7 @@ private:
     void setFixedSources (Voice&, bool sameNote = false) noexcept;
     void releaseVoice (Voice&, float velocity) noexcept;
     void pickUpChanges (bool snap) noexcept;
-    void swapSound() noexcept;
+    void swapSound (int at) noexcept;
     bool asked() const noexcept { return swapsHeld.load() > 0 || swapsAsked.load() != swapsDone; } // another sound is being written, or waits
     void beginStep() noexcept;
     void endStep() noexcept;

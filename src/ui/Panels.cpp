@@ -812,7 +812,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
           mode (u, P::lfo (l, P::LfoMode), "TRIGGER"), division (u, P::lfo (l, P::LfoDivision), "RATE"), direction (u, P::lfo (l, P::LfoDirection), "DIRECTION"),
           sync (u, P::lfo (l, P::LfoSync), "BPM", "rate in subdivisions of the beat"), triplet (u, P::lfo (l, P::LfoTriplet), "TRIP"), dotted (u, P::lfo (l, P::LfoDotted), "DOT"),
           ten (u, P::lfo (l, P::LfoTimesTen), "x10", "ten times faster, up to 1000 Hz"), host (u, P::lfo (l, P::LfoHost), "ANCHOR", "stays aligned with the song position"),
-          mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"),
+          mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"), swings (u, P::lfo (l, P::LfoSwing), "SWING", "follows the general swing, as the notes do"),
           rate (u, P::lfo (l, P::LfoRate), "RATE"), phase (u, P::lfo (l, P::LfoPhase), "PHASE"), rise (u, P::lfo (l, P::LfoRise), "RISE", "time to reach full depth"),
           delay (u, P::lfo (l, P::LfoDelay), "DELAY"), smooth (u, P::lfo (l, P::LfoSmooth), "SMOOTH"), menu ("SHAPES", [this] { square.isVisible() ? square.showMenu (menu) : editor.showMenu (menu); }, "Library of shapes"),
           snap ("SNAP", [this] { editor.snap = snap.selected = ! snap.selected; snap.repaint(); }, "Points stick to the grid. Alt does the opposite while dragging")
@@ -820,7 +820,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         editor.colour = sourceColour (Source::Lfo1 + l);
         editor.position = [&u, l] { return u.countFrom (Source::Lfo1 + l) > 0 ? u.p.engine.shownLfoPosition (l) : -1.0f; };
         for (juce::Component* c : { (juce::Component*) &editor, (juce::Component*) &mode, (juce::Component*) &division, (juce::Component*) &direction, (juce::Component*) &sync, (juce::Component*) &triplet, (juce::Component*) &dotted,
-                                    (juce::Component*) &ten, (juce::Component*) &host, (juce::Component*) &mono, (juce::Component*) &rate, (juce::Component*) &phase, (juce::Component*) &rise, (juce::Component*) &delay, (juce::Component*) &smooth,
+                                    (juce::Component*) &ten, (juce::Component*) &host, (juce::Component*) &mono, (juce::Component*) &swings, (juce::Component*) &rate, (juce::Component*) &phase, (juce::Component*) &rise, (juce::Component*) &delay, (juce::Component*) &smooth,
                                     (juce::Component*) &menu, (juce::Component*) &snap, (juce::Component*) &type }) addAndMakeVisible (c);
         for (juce::Component* c : { (juce::Component*) &square, (juce::Component*) &tabX, (juce::Component*) &tabY, (juce::Component*) &hand }) addChildComponent (c);
         hand.colour = editor.colour;
@@ -861,7 +861,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
             square.setVisible (two); tabX.setVisible (two); tabY.setVisible (two); hand.setVisible (path); menu.setVisible (! two || path);
         }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
-        rate.setVisible (! s); ten.setVisible (! s);
+        rate.setVisible (! s); ten.setVisible (! s); swings.setVisible (s);
         host.setEnabled (free); host.setAlpha (free ? 1.0f : 0.4f);
         if (const bool env = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() > 0.75f; env != editor.canLoop) { editor.canLoop = env; editor.repaint(); }
     }
@@ -898,7 +898,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         const int h = right.getHeight() / 2, w = right.getWidth() / 3;
         auto top = right.removeFromTop (h);
         phase.setBounds (top.removeFromLeft (w)); rise.setBounds (top.removeFromLeft (w)); delay.setBounds (top.removeFromLeft (w));
-        smooth.setBounds (right.removeFromLeft (w)); rate.setBounds (right.removeFromLeft (w));
+        smooth.setBounds (right.removeFromLeft (w)); swings.setBounds (right.withSizeKeepingCentre (std::min (64, w), 20)); rate.setBounds (right.removeFromLeft (w));
     }
     int index, kind = -1;
     ShapeEditor editor;
@@ -907,7 +907,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
     ModTab tabX, tabY;
     Push hand;
     Choice mode, division, direction;
-    Switch sync, triplet, dotted, ten, host, mono;
+    Switch sync, triplet, dotted, ten, host, mono, swings;
     Floater rate, phase, rise, delay, smooth;
     Push menu, snap;
     juce::OwnedArray<Push> tools, grids;

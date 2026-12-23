@@ -157,6 +157,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             if (const auto q = p->getPpqPosition()) t.ppq = *q;
             if (const auto s = p->getTimeInSeconds()) t.seconds = *s;
             if (const auto s = p->getTimeSignature()) { t.numerator = s->numerator; t.denominator = s->denominator; }
+            if (const auto b = p->getPpqPositionOfLastBarStart()) t.bar = *b;
             if (const auto l = p->getLoopPoints()) { t.loopStart = l->ppqStart; t.loopEnd = l->ppqEnd; }
         }
     if (buffer.getNumChannels() < 2 || n == 0) return;

@@ -84,6 +84,14 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     p.undo(); editor.frame(); CHECK (clip().notes[0].start == 1);
     p.redo(); p.redo(); editor.frame(); CHECK (clip().notes[0].length == 1);
     drag (*roll, at (2.3f, y - 20), at (2.3f, y)); drag (*roll, at (2.3f, y), at (2.3f, y - 20)); // up and down again
+    { // out and back in one gesture: where it was
+        const Clip was = clip();
+        const auto from = at (2.3f, y - 20), far = at (3.1f, y + 20);
+        roll->mouseDown (event (*roll, from, from)); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was));
+        editor.frame(); roll->mouseDrag (event (*roll, from, from)); CHECK (clip() == was);
+        editor.frame(); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was)); roll->mouseDrag (event (*roll, from, from)); roll->mouseUp (event (*roll, from, from));
+        CHECK (clip() == was);
+    }
 
     // Selection, copy, paste after it, keys.
     drag (*roll, at (1.5f, 25), at (3.5f, h - 80)); CHECK (roll->selected() == 1);
@@ -116,6 +124,29 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     CHECK (p.patch().score.clips[1]->notes[0].key == 64); CHECK (p.patch().score.clips[1]->notes[0].length == Catch::Approx (0.4).margin (0.01)); // 0.2 s at 120
     p.undo(); CHECK (p.patch().score.clips[1]->notes.empty());
     e->createComponentSnapshot (e->getLocalBounds());
+
+    // Stopped with a key down: its note is kept. The clip has its transposition: what is written sounds as what was played.
+    p.setParam (P::clip (1, P::ClipShift), registry()[size_t (P::clip (1, P::ClipShift))].toNorm (12));
+    page->record (true); play (p, 2); play (p, 10, { juce::MidiMessage::noteOn (1, 66, 0.5f) });
+    page->record (false); editor.frame();
+    REQUIRE (p.patch().score.clips[1]->notes.size() == 1); CHECK (p.patch().score.clips[1]->notes[0].key == 54); CHECK (p.patch().score.clips[1]->notes[0].length == Catch::Approx (0.2).margin (0.03));
+    // The window is closed while the clip gets longer and longer: it loops again.
+    p.setParam (P::clip (1, P::ClipShift), 0.5f); p.setParam (P::clip (1, P::ClipLaunch), 0);
+    play (p, 1, { juce::MidiMessage::noteOff (1, 66) });
+    for (auto* c : page->getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "OVERDUB") { b->onClick(); break; }
+    page->record (true); play (p, 20);
+    e.reset(); play (p, 2);
+    float most = 0; for (int i = 0; i < 500; ++i) { play (p, 1); most = std::max (most, p.engine.player().shownPosition()); }
+    CHECK (p.engine.player().shownClip() == 1); CHECK (most <= p.patch().score.clips[1]->length); CHECK (p.engine.player().recordingMode() == Player::NotRecording);
+}
+
+TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
+{
+    Processor p; std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e); editor.content.showPage ("osc"); editor.frame();
+    int found = 0;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "SWING") ++found; for (auto* x : c.getChildren()) look (*x); };
+    look (*e); CHECK (found >= 1);
 }
 
 TEST_CASE ("Arpeggiator page: steps drawn with the mouse and the keys", "[quick]")

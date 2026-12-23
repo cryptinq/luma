@@ -13,7 +13,7 @@ using namespace houle;
 // which tells everything that goes to the voices, to the sample.
 namespace
 {
-struct Heard { int64_t at; bool on; int key, velocity; bool operator== (const Heard&) const = default; };
+struct Heard { int64_t at; bool on; int key, velocity, channel = 0; bool operator== (const Heard&) const = default; };
 struct Stage
 {
     Engine e;
@@ -52,7 +52,7 @@ struct Stage
             now.clear();
             for (; next < in.size() && in[next].offset < pos + n; ++next) { auto m = in[next]; m.offset -= int (pos); now.push_back (m); }
             { const AudioThreadScope watched; e.process (l.data() + pos, r.data() + pos, n, now.data(), int (now.size()), t); }
-            for (int i = 0; i < e.numMidiOut(); ++i) { const auto& m = e.midiOut()[i]; out.push_back ({ pos + m.offset, (m.status & 0xF0) == 0x90, m.d1, m.d2 }); }
+            for (int i = 0; i < e.numMidiOut(); ++i) { const auto& m = e.midiOut()[i]; out.push_back ({ pos + m.offset, (m.status & 0xF0) == 0x90, m.d1, m.d2, m.status & 15 }); }
             if (t.playing) { t.ppq += n / rate * t.bpm / 60; t.seconds += n / rate; if (t.looping && t.ppq >= t.loopEnd - 1e-9) t.ppq -= t.loopEnd - t.loopStart; }
             pos += n;
         }
@@ -447,7 +447,7 @@ TEST_CASE ("sequence_fuzz")
         {
             if (at < 48000 * 6)
             {
-                for (int i = pick (3); i-- > 0;) { const int q = P::arpBase + pick (P::zoneBase - P::arpBase); if (q != P::MidiOut) s.e.setParam (q, uni()); }
+                for (int i = pick (3); i-- > 0;) { const int q = P::arpBase + pick (P::zoneBase - P::arpBase); if (q != P::MidiOut || pick (4) == 0) s.e.setParam (q, uni()); }
                 if (pick (20) == 0) { s.t.ppq = uni() * 40 - 4; s.t.playing = pick (4); }
                 if (pick (30) == 0) { auto& c = s.p.score.clips[size_t (pick (12))]; Clip x = *c; if (! x.notes.empty()) x.notes.erase (x.notes.begin()); c = std::make_shared<const Clip> (x); s.e.setPatch (s.p); }
                 if (pick (40) == 0) { s.e.hold (true); s.e.setPatch (s.p); s.e.hold (false); }
@@ -456,7 +456,9 @@ TEST_CASE ("sequence_fuzz")
             else { s.put (P::ArpLatch, 0); s.e.player().launchClip (-1); }
         };
         const auto h = s.play (7.5, seed + 1);
-        std::map<int, int> down; for (auto& x : h) down[x.key] = x.on; // the output has no channel here: only the end is looked at
+        std::map<int, bool> down; int64_t last = 0;
+        for (auto& x : h) { down[x.channel * 128 + x.key] = x.on; if (x.at < last) ++wrong; last = x.at; }
+        for (auto& [k, d] : down) if (d) { ++wrong; WARN ("seed " << seed << ": the output holds key " << k % 128); }
         bool left = s.e.activeVoices() > 0 || s.e.player().shownClip() >= 0;
         if (left) { ++wrong; WARN ("seed " << seed << ": " << s.e.activeVoices() << " voices left"); }
         for (float x : s.l) if (! std::isfinite (x)) { ++wrong; break; }
@@ -491,4 +493,120 @@ TEST_CASE ("Clips and arpeggios in files, copies and locks", "[quick]")
     module::Locks l {}; l[module::Clips] = true;
     auto next = Processor().sound(); module::keepLocked (p.sound(), l, next);
     CHECK (*next.patch.score.clips[4] == c); CHECK (*next.patch.score.patterns[0] == *Score::plainPattern()); CHECK (next.values[size_t (P::clip (4, P::ClipShift))] == p.sound().values[size_t (P::clip (4, P::ClipShift))]);
+}
+
+// What a review of the player found.
+TEST_CASE ("Sequencer: a loop that ends between two samples loses nothing", "[quick]")
+{
+    for (double rate : { 44100.0, 48000.0 })
+        for (double bpm : { 140.0, 133.7 })
+            for (bool clip : { false, true })
+            {
+                CAPTURE (rate, bpm, clip);
+                Stage s; s.rate = rate; s.t.bpm = bpm; s.t.looping = true; s.t.loopEnd = 4;
+                if (clip) { s.put (P::ArpOn, 0); s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 60 }, { 1, 0.5f, 0.8f, 62 }, { 3.75f, 0.25f, 0.8f, 64 } }); s.put (P::clip (0, P::ClipLaunch), 0); s.put (P::clip (0, P::ClipFromStart), 0); s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); }; }
+                else s.chord (0, 11.9, { 60, 64, 67, 72 });
+                const auto h = s.play (12); CHECK (hanging (h) == 0);
+                std::vector<int64_t> want; std::vector<int> keys;
+                for (int turn = 0; turn < 20; ++turn)
+                    for (int i = 0; i < (clip ? 3 : 16); ++i)
+                    {
+                        const double beat = turn * 4 + (clip ? std::array { 0.0, 1.0, 3.75 }[size_t (i)] : i * 0.25), at = beat * 60 / bpm * rate;
+                        if (at < (clip ? 12 : 11.9) * rate - 2) { want.push_back (int64_t (std::ceil (at - 1e-3))); keys.push_back (clip ? std::array { 60, 62, 64 }[size_t (i)] : std::array { 60, 64, 67, 72 }[size_t (i % 4)]); }
+                    }
+                CHECK (keysOf (h) == keys);
+                const auto at = timesOf (h); REQUIRE (at.size() == want.size());
+                int64_t worst = 0; for (size_t i = 0; i < at.size(); ++i) worst = std::max (worst, int64_t (std::llabs (at[i] - want[i])));
+                CHECK (worst <= 1); // each turn rounds the position of the host once
+            }
+}
+
+TEST_CASE ("Sequencer: no burst and no silence after a jump or another sound", "[quick]")
+{
+    const auto even = [] (Stage& s, double seconds, int64_t from)
+    {
+        const auto h = s.play (seconds); CHECK (hanging (h) == 0);
+        const auto at = timesOf (h); int64_t last = from, close = 1 << 30, far = 0;
+        for (auto x : at) if (x > from) { if (last > from) close = std::min (close, x - last); far = std::max (far, x - last); last = x; }
+        CHECK (close >= 5900); CHECK (far < 12200); CHECK (int64_t (seconds * 48000) - last < 12200);
+    };
+    for (double to : { 60.13, 1.37 }) { Stage s; s.key (0.505, 9, 60); s.jumps = { { 100003, to } }; even (s, 5, 100003); } // late for its step, then the song goes elsewhere
+    for (int before : { P::RestartSong, P::RestartFirst })
+        for (int after : { P::RestartSong, P::RestartFirst })
+        {
+            CAPTURE (before, after);
+            Stage s; s.arp (P::ArpRestart, float (before)); s.key (0.505, 9, 60);
+            s.before = [&] (int64_t at) { static thread_local bool done; if (at == 0) done = false; if (at > 96000 && ! done) { done = true; s.e.hold (true); s.arp (P::ArpRestart, float (after)); s.e.setPatch (s.p); s.e.hold (false); } };
+            even (s, 5, 100000);
+        }
+    { Stage s; s.arp (P::ArpRestart, P::RestartFirst); s.put (P::ArpLaunch, 5); s.key (0.1, 9, 60); s.jumps = { { 120000, 21.3 } }; even (s, 6, 120000 + 40000); }
+    {
+        // A clip that feeds the arpeggiator, then another sound: its keys are let go.
+        Stage s; s.p.score.clips[0] = clipOf ({ { 0, 4, 0.8f, 60 } }); s.put (P::clip (0, P::ClipLaunch), 0); bool done = false;
+        s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); if (at > 48000 && ! done) { done = true; s.e.hold (true); s.e.setPatch (s.p); s.e.hold (false); } };
+        const auto h = s.play (3); CHECK (hanging (h) == 0); CHECK (timesOf (h).back() < 52000);
+    }
+}
+
+TEST_CASE ("Arpeggiator: ties, turns and hertz, wherever the steps fall", "[quick]")
+{
+    for (double bpm : { 133.7, 140.0, 97.3 })
+    {
+        CAPTURE (bpm);
+        ArpPattern p; p.steps.resize (4); p.steps[1].tie = p.steps[2].tie = true;
+        Stage s; s.rate = 44100; s.t.bpm = bpm; s.put (P::SwingAmount, bpm > 135 ? 0.7f : 0); s.p.score.patterns[0] = std::make_shared<const ArpPattern> (p); s.arp (P::ArpShape, P::ShapePattern); s.key (0, 7.9, 60);
+        const auto h = s.play (8); CHECK (hanging (h) == 0);
+        const double steps = std::ceil (7.9 * bpm / 15); CHECK (std::abs (int (keysOf (h).size()) - int (steps / 2)) <= 1); // two notes for four steps
+    }
+    { Stage s; s.arp (P::ArpRepeats, 2); s.t.ppq = 17; s.chord (0, 3, { 60, 64, 67 }); CHECK (keysOf (s.play (3)).size() == 6); }
+    { Stage s; s.arp (P::ArpRepeats, 2); s.arp (P::ArpOffset, 2); s.chord (0, 3, { 60, 64, 67 }); CHECK (keysOf (s.play (3)).size() == 6); }
+    for (double beat : { 0.0, 400.0 })
+    {
+        Stage s; s.t.ppq = beat; s.arp (P::ArpSync, 0); s.arp (P::ArpRate, 8); s.key (0, 1, 60);
+        s.before = [&] (int64_t at) { s.arp (P::ArpRate, 8 + 2 * float (at) / 48000); };
+        const auto n = keysOf (s.play (1)).size(); CHECK (n >= 8); CHECK (n <= 10);
+    }
+    { // Out of the pattern: its expression is let go.
+        ArpPattern p; p.steps = { { 1, 0, 1, 1, 1, false, 0, 0.8f } }; Stage s; s.p.score.patterns[0] = std::make_shared<const ArpPattern> (p); s.arp (P::ArpShape, P::ShapePattern); s.key (0, 2, 60); float at1 = 0;
+        s.before = [&] (int64_t at) { if (at > 20000 && at < 23000) at1 = s.e.shownSource (Source::ArpExpression); if (at > 24000) s.arp (P::ArpShape, P::ShapeUp); };
+        s.play (1.5); CHECK (std::fabs (at1 - 0.8f) < 0.01f); CHECK (s.e.shownSource (Source::ArpExpression) < 0.01f);
+    }
+}
+
+TEST_CASE ("Clips: bars of the song, gate, overlaps, launches that wait", "[quick]")
+{
+    { // a bar of three, then bars of four: 3, 7, 11
+        Stage s; s.put (P::ArpOn, 0); s.t.ppq = 3.5; s.t.bar = 3; s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 60 } }); s.put (P::clip (0, P::ClipLaunch), 5);
+        s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); };
+        CHECK (timesOf (s.play (3)).at (0) == int64_t (3.5 * 24000));
+    }
+    { // two notes of the same key, one over the other
+        Stage s; s.put (P::ArpOn, 0); s.put (P::MidiOut, P::OutClips); s.put (P::clip (0, P::ClipLaunch), 0); s.p.score.clips[0] = clipOf ({ { 0, 2, 0.8f, 60 }, { 1, 2, 0.8f, 60 } });
+        s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); };
+        const auto h = s.play (1.9); REQUIRE (h.size() == 4);
+        CHECK (h[1].at == 24000); CHECK (! h[1].on); CHECK (h[2].at == 24000); CHECK (h[2].on); CHECK (h[3].at == 72000); CHECK (! h[3].on);
+    }
+    { // the key stops what it launched, whatever is shown since
+        Stage s; s.put (P::ArpOn, 0); s.put (P::clip (0, P::ClipLaunch), 0); s.put (P::clip (0, P::ClipFollow), 1); s.put (P::clip (0, P::ClipGate), 1); s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 60 } }, 1);
+        s.before = [&] (int64_t at) { if (at > 10000) s.put (P::ClipSlot, 1); };
+        s.key (0, 1, 60); const auto h = s.play (3); CHECK (s.e.player().shownClip() == -1); CHECK (timesOf (h).back() < 48000);
+    }
+    { // asked for the next bar, but the song stops before
+        Stage s; s.put (P::ArpOn, 0); s.t.ppq = 0.5; s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 60 } }); s.put (P::clip (0, P::ClipLaunch), 5);
+        s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); s.t.playing = at < 20000; };
+        CHECK (s.play (4).empty());
+    }
+    { // a note that comes while the sound changes, let go right after: in order at the output
+        for (int late : { 350, 420, 500 })
+        {
+            Stage s; s.put (P::ArpOn, 0); s.key (0, 0.45, 40); s.in.push_back ({ 24000 + late, 0x90, 60, 100 }); s.in.push_back ({ 24000 + late + 420, 0x80, 60, 64 }); bool done = false;
+            s.before = [&] (int64_t at) { if (at >= 23800 && ! done) { done = true; s.e.hold (true); s.e.setPatch (s.p); s.e.hold (false); } };
+            const auto h = s.play (1, 0); CHECK (hanging (h) == 0); int64_t last = 0; for (auto& x : h) { CHECK (x.at >= last); last = x.at; }
+        }
+    }
+    { // the pedal holds what is played outside the zone of the arpeggiator
+        Stage s; s.put (P::ArpKeyLow, 60); s.in.push_back ({ 0, 0xB0, 64, 127 }); s.key (0.1, 0.2, 48); s.in.push_back ({ 48000, 0xB0, 64, 0 }); int held = 0;
+        s.before = [&] (int64_t at) { if (at > 24000 && at < 40000) held = std::max (held, s.e.activeVoices()); };
+        s.put (P::env (0, P::EnvRelease), 0.01f); s.play (2); CHECK (held == 1); CHECK (s.e.activeVoices() == 0);
+    }
 }

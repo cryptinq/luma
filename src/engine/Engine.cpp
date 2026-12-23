@@ -725,7 +725,7 @@ void Engine::releaseVoice (Voice& v, float velocity) noexcept
     prime (v);
 }
 
-void Engine::noteOff (int channel, int key, float vel) noexcept
+void Engine::noteOff (int channel, int key, float vel, bool arp) noexcept
 {
     const Key gone { uint8_t (channel), uint8_t (key) };
     stackSize = int (std::remove (stack.begin(), stack.begin() + stackSize, gone) - stack.begin());
@@ -737,7 +737,7 @@ void Engine::noteOff (int channel, int key, float vel) noexcept
         {
             if (&v == newest) { const auto back = stack[size_t (stackSize - 1)]; play ({ true, back.channel, back.key, v.velocity }, true); return; } // back to the previous key
             v.held = false;
-            if (pedal) v.sustained = true;
+            if (pedal && ! arp) v.sustained = true;
             else releaseVoice (v, vel);
         }
 }
@@ -772,8 +772,8 @@ void Engine::midi (const MidiEvent& e) noexcept
             {
                 case 1: shared[0].wheel.goal = float (e.d2 & 127) / 127; break;
                 case 64:
-                    if (keys.pedal (e.d2 >= 64)) { if (! pedal) break; pedal = false; } // it holds the arpeggio instead
-                    else pedal = e.d2 >= 64;
+                    keys.pedal (e.d2 >= 64); // what the arpeggiator plays is not held, its keys are
+                    pedal = e.d2 >= 64;
                     if (! pedal) for (auto& v : voices) if (v.active && v.sustained) releaseVoice (v, 0.5f);
                     break;
                 case 120: keys.silence(); drain (e.offset); for (auto& v : voices) { v.dying = v.active; v.held = v.sustained = false; } stackSize = 0; break;
@@ -793,7 +793,7 @@ void Engine::midi (const MidiEvent& e) noexcept
 void Engine::drain (int offset) noexcept
 {
     for (int i = 0; i < keys.numNotes(); ++i)
-        if (const auto& n = keys.notes()[i]; n.on) noteOn (n); else noteOff (n.channel, n.key, n.velocity);
+        if (const auto& n = keys.notes()[i]; n.on) noteOn (n); else noteOff (n.channel, n.key, n.velocity, n.arp);
     for (int i = 0; i < keys.numSent() && numOut < int (outEvents.size()); ++i)
     {
         const auto& n = keys.sent()[i];
@@ -1579,7 +1579,7 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
         next = pos + std::max (1, keys.until (next - pos));
         // Asked during this very block: nothing of the next sound is taken before this one is out.
         if (stepLeft == 0 && ! swapping && asked()) { swapping = true; racks.wait(); }
-        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound();
+        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound (pos);
         if (stepLeft == 0) beginStep();
         const int len = std::min (stepLeft, next - pos);
         if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }
@@ -1611,7 +1611,7 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
 }
 
 // The hands stay where they are: wheel, bend, pressure and pedal. The keys held before are forgotten.
-void Engine::swapSound() noexcept
+void Engine::swapSound (int at) noexcept
 {
     const auto wheel = shared[0].wheel, pressure = shared[0].pressure, bent = shared[0].bend;
     const float b = bend;
@@ -1620,7 +1620,7 @@ void Engine::swapSound() noexcept
     keepKeys = true; reset(); keepKeys = false;
     shared[0].wheel = wheel; shared[0].pressure = pressure; shared[0].bend = bent;
     bend = b; pedal = down;
-    for (int i = 0; i < n; ++i) { midi (waiting[size_t (i)]); drain (waiting[size_t (i)].offset); }
+    for (int i = 0; i < n; ++i) { midi (waiting[size_t (i)]); drain (at); } // now: the time they came at is over
 }
 
 void Engine::show() noexcept
