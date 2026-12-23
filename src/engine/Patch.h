@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Instrument.h"
 #include "core/Sample.h"
+#include "core/Score.h"
 #include "core/Wavetable.h"
 #include "engine/FxPatch.h"
 #include "engine/Modulation.h"
@@ -36,6 +37,8 @@ struct Patch
     std::array<Shape, size_t (P::numOscs) * 2> remaps; // curves of the Remap warps, two for each oscillator
     std::shared_ptr<const Sample> noise = computedNoises()[0];
     FxPatch fx;
+    Score score;                                 // the clips, the drawn arpeggios
+    int previewClip = -1;                        // the one the browser plays, -1: none
     std::string name = "Init";
     About about;
 

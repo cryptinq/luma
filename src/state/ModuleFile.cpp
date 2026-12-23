@@ -12,7 +12,7 @@ juce::File moduleFolder (int m, int type)
     using namespace module;
     const auto root = userFolder().getChildFile ("Modules");
     if (m >= Fx1) return root.getChildFile ("Effects").getChildFile (type >= 0 ? fxTypes()[size_t (type)].name : "Other");
-    return root.getChildFile (m <= OscC ? "Oscillators" : m == Sub ? "Subs" : m == Noise ? "Noises" : m < Env1 ? "Filters" : m < Lfo1 ? "Envelopes" : "LFOs");
+    return root.getChildFile (m <= OscC ? "Oscillators" : m == Sub ? "Subs" : m == Noise ? "Noises" : m < Env1 ? "Filters" : m < Lfo1 ? "Envelopes" : m < Arp1 ? "LFOs" : m < Clip1 ? "Arpeggios" : "Clips");
 }
 juce::File rackFolder() { return userFolder().getChildFile ("Modules").getChildFile ("Racks"); }
 juce::Array<juce::File> filesOf (const juce::File& folder) { auto f = folder.findChildFiles (juce::File::findFiles, true, "*." HOULE_PRESET_EXTENSION); f.sort(); return f; }
@@ -26,7 +26,7 @@ static Sound nothing()
 }
 // The module goes to the first place of its kind. An oscillator stays where it was: what modulates it is
 // told by its place, as when it is copied.
-static int placeOf (int m) { using namespace module; return m <= OscC || m == Sub || m == Noise ? m : m < Env1 ? int (Filter1) : m < Lfo1 ? int (Env1) : m < Fx1 ? int (Lfo1) : int (Fx1); }
+static int placeOf (int m) { using namespace module; return m <= OscC || m == Sub || m == Noise ? m : m < Env1 ? int (Filter1) : m < Lfo1 ? int (Env1) : m < Arp1 ? int (Lfo1) : m < Clip1 ? int (Arp1) : m < Fx1 ? int (Clip1) : int (Fx1); }
 
 juce::Result saveModule (const juce::File& f, const Sound& from, int m)
 {
@@ -40,6 +40,8 @@ juce::Result saveModule (const juce::File& f, const Sound& from, int m)
     if (m == Noise) s.patch.noise = c.noise;
     if (m == Filter1 || m == Filter2) s.patch.drawn[0] = c.drawn;
     if (m >= Fx1) { s.patch.fx.slots[0] = c.effect; s.patch.fx.racks[0] = { 0 }; }
+    else if (m >= Clip1) s.patch.score.clips[0] = c.clip;
+    else if (m >= Arp1) s.patch.score.patterns[0] = c.pattern;
     else if (m >= Lfo1) { s.patch.lfos[0] = c.curves[0]; s.patch.paths[0] = c.path; }
     return savePreset (f, s, true);
 }
@@ -56,13 +58,40 @@ juce::Result loadModule (const juce::File& f, module::Copy& c, juce::StringArray
     using namespace module;
     const auto is = [&] (int m) { return f.isAChildOf (moduleFolder (m)); };
     int m = -1;
-    for (int k : { int (OscA), int (Sub), int (Noise), int (Filter1), int (Env1), int (Lfo1) }) if (is (k)) m = k;
+    for (int k : { int (OscA), int (Sub), int (Noise), int (Filter1), int (Env1), int (Lfo1), int (Arp1), int (Clip1) }) if (is (k)) m = k;
     if (m < 0) m = s.patch.fx.racks[0].empty() ? int (OscA) : int (Fx1) + s.patch.fx.racks[0][0];
     if (m == OscA) for (int o : { int (OscB), int (OscC) }) if (s.patch.about.tags == std::vector<std::string> { name (o) }) m = o;
     c = copy (s, m);
     c.lines.clear();
     return juce::Result::ok();
 }
+
+// Twelve slots at once.
+static bool ofBank (int param, bool clips) { return clips ? param >= P::clipBase && param < P::MidiOut : param >= P::arpBase && param < P::clipBase && param != P::ArpOn; }
+juce::File bankFolder (bool clips) { return userFolder().getChildFile ("Modules").getChildFile (clips ? "Clip Banks" : "Arpeggio Banks"); }
+juce::Result saveBank (const juce::File& f, const Sound& from, bool clips)
+{
+    auto s = nothing();
+    s.patch.name = f.getFileNameWithoutExtension().toStdString();
+    for (int i = 0; i < P::Count; ++i) if (ofBank (i, clips)) s.values[size_t (i)] = from.values[size_t (i)];
+    if (clips) s.patch.score.clips = from.patch.score.clips; else s.patch.score.patterns = from.patch.score.patterns;
+    return savePreset (f, s, true);
+}
+juce::Result loadBank (const juce::File& f, Processor& p, bool clips, juce::StringArray& missing)
+{
+    Sound s;
+    if (const auto r = open (f, s, missing); r.failed()) return r;
+    setBank (p, s, clips);
+    return juce::Result::ok();
+}
+void setBank (Processor& p, const Sound& s, bool clips)
+{
+    p.beginEdit();
+    p.edit ([&] (Patch& q) { if (clips) q.score.clips = s.patch.score.clips; else q.score.patterns = s.patch.score.patterns; });
+    for (int i = 0; i < P::Count; ++i) if (ofBank (i, clips)) p.setParam (i, s.values[size_t (i)]);
+    p.endEdit();
+}
+void clearBank (Processor& p, bool clips) { setBank (p, nothing(), clips); }
 
 juce::Result saveRack (const juce::File& f, const Sound& from, int rack)
 {

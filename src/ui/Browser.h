@@ -24,6 +24,7 @@ public:
     const state::Entry& entry (int row) const { return all[size_t (shown[size_t (row)])]; }
     int currentRow() const;              // of the present sound, -1 when it is not in the list
     bool busy() const { return working > 0; }
+    bool previewing() const { return wanted; }
     const juce::String& message() const { return said; }
 
     void random();                       // from those of the list
@@ -57,13 +58,15 @@ private:
     void exportMenu();
     void clipMenu();
     void restartPreview();
+    void stopPreview();
+    bool wanted = false, playsClip = false;
 
     std::function<void()> close;
     std::vector<state::Entry> all;
     std::vector<int> shown;
     juce::StringArray places, categories;
     juce::String inPlace, inCategory, current, said;
-    int working = 0, scanning = 0, pending = 0, asked = 0, clip = -1; // clip -1: the one that suits the preset
+    int working = 0, scanning = 0, pending = 0, asked = 0, clip = -1; // what is played: a phrase, -1: what suits the preset, from 100: a clip of the preset
     int version = -1;
     bool mixing = false, saving = false, quiet = false, scanned = false;
     std::shared_ptr<const Sound> before;

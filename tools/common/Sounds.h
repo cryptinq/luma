@@ -48,6 +48,21 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         p.edit ([] (Patch& s) { s.lfos[0].points = { { 0, 1, 0 }, { 0.5f, 1, 0 }, { 0.5f, 0, 0 }, { 1, 0, 0 } }; });
         return true;
     }
+    if (name == "short" || name == "arp" || name == "arp-out" || name == "clip") // notes with straight edges; the last three play an eighth note, half of its length, while a key is held
+    {
+        put (P::env (0, P::EnvAttack), 0); put (P::env (0, P::EnvRelease), 0);
+        if (name == "short") return true;
+        if (name == "clip")
+        {
+            put (P::ClipOctave, registry()[size_t (P::ClipOctave)].toReal (0)); // off: the key does not choose the clip
+            put (P::clip (0, P::ClipFollow), 1); put (P::clip (0, P::ClipLaunch), 0); put (P::clip (0, P::ClipFromStart), 0); put (P::clip (0, P::ClipGate), 1);
+            p.edit ([] (Patch& s) { Clip c; for (int i = 0; i < 8; ++i) c.notes.push_back ({ float (i) * 0.5f, 0.25f, 1, 60 }); s.score.clips[0] = std::make_shared<const Clip> (c); });
+            return true;
+        }
+        put (P::ArpOn, 1); put (P::arp (0, P::ArpDivision), 8); put (P::arp (0, P::ArpGate), 0.5f); put (P::arp (0, P::ArpRestart), P::RestartSong);
+        if (name == "arp-out") { put (P::MidiOut, P::OutAll); put (P::osc (0, P::OscLevel), 0); }
+        return true;
+    }
     if (name == "filters") // both filters, in series, moved by an envelope and an LFO
     {
         put (P::osc (0, P::OscPosition), 2.0f / 7); put (P::osc (1, P::OscOn), 1); put (P::osc (1, P::OscPosition), 0.5f); put (P::osc (1, P::OscBalance), 1);
@@ -88,6 +103,10 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         {
             s.fx.slots[0].curves[1].points = { { 0, 0.2f, 0 }, { 0.4f, 0.8f, 0.1f }, { 1, 1, 0 } };
             s.name = "Everything";
+            Clip c; c.name = "Swell"; c.length = 6; c.loopStart = 1; c.loopEnd = 5; c.notes = { { 0.5f, 1, 0.7f, 62 }, { 2, 0.25f, 1, 50 } }; c.lanes = { { P::macro (5), { { 0, 0.1f }, { 4, 0.9f, true } } } };
+            s.score.clips[3] = std::make_shared<const Clip> (c); s.previewClip = 3;
+            ArpPattern a; a.name = "Steps"; a.steps = { { 1, 1, 0.5f }, { ArpStep::Rest }, { ArpStep::All, 0, 1, 0.5f, 0.8f, true, 0.3f, 0.6f } };
+            s.score.patterns[2] = std::make_shared<const ArpPattern> (a);
             s.paths[2] = { { { 0.1f, 0.2f }, { 0.7f, 0.9f }, { 0.4f, 0.3f } }, false, false };
             s.drawn[1] = DrawnFilter::make ({ std::vector<DrawnElement> { { DrawnElement::Bell, 440, 3, 12 } }, {}, { { DrawnElement::Low, 900, 2, 0 }, { DrawnElement::Notch, 200, 1, 0 } }, {} });
             std::vector<float> h[2] { std::vector<float> (3000), std::vector<float> (3000) };

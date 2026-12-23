@@ -58,7 +58,7 @@ struct Engine::Motion
 struct Engine::Shared
 {
     houle::Lfo lfo[numLfos];
-    Glide wheel, pressure, bend;
+    Glide wheel, pressure, bend, expression[1 + kNumExpressions];
     // The mixer: where each strip goes, whether it is heard; the same for the buses and the four mixes.
     Glide place[numStrips][numMixes], open[numStrips], busPlace[2][busPlaces], mixOpen[numMixes];
     bool turning = true;
@@ -112,6 +112,8 @@ struct Engine::Voice
     float velocity = 0, each = 0;
     uint32_t turn = 0;                         // of the recordings that take turns
     float bent = 0;                            // semitones, by the wheel
+    float slide = 0;                           // seconds, when this note has its own glide
+    bool inZone[numOscs] { true, true, true }; // the key and the velocity it was played with
     bool active = false, held = false, sustained = false, stale = true;
     uint64_t born = 0, released = 0;
     float gain = 0, dgain = 0;   // amplitude of the voice
@@ -168,6 +170,7 @@ const ParamInfo& Engine::info (int i) const noexcept
 void Engine::setPatch (const Patch& p)
 {
     racks.setPatch (p.fx);
+    if (const auto now = scoreSlot.latest(); ! now || ! (*now == p.score)) scoreSlot.publish (std::make_shared<const Score> (p.score));
     for (size_t i = 0; i < remapSlots.size(); ++i)
     {
         if (remapSlots[i].latest() && p.remaps[i] == remapShapes[i]) continue;
@@ -246,6 +249,7 @@ void Engine::prepare (double sr)
     filterMemory.assign (each * size_t (maxVoices * numFilters), 0.0f);
     racks.prepare (rate);
     oversampling = 0; // everything is prepared again
+    keys.prepare (rate);
     reset();
 }
 
@@ -253,6 +257,7 @@ void Engine::reset() noexcept
 {
     swapsDone = swapsAsked.load(); // before anything is taken
     swapping = false; swapGain = 1; numWaiting = 0;
+    numDriven = 0; isDriven = {}; for (auto& d : drivenShown) d.store (false, std::memory_order_relaxed);
     for (auto& v : voices)
     {
         for (auto& e : v.at().env) e.kill();
@@ -269,6 +274,10 @@ void Engine::reset() noexcept
     noiseSlot.adopt(); drawnSlot.adopt();
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
+    if (keepKeys) keys.restart();
+    keys.use (real.data(), scoreSlot.adopt());
+    if (! keepKeys) keys.reset();
+    keys.settle();
     for (int o = 0; o < numOscs; ++o) oscType[o] = int (base[osc (o, OscType)]);
     for (int o = 0; o < numOscs; ++o) { grains[size_t (o)]->clear(); spectra[size_t (o)]->clear(); }
     applyQuality();
@@ -324,7 +333,6 @@ void Engine::setOversampling (int factor) noexcept
 // Values changed by the host or the interface since the last block.
 void Engine::pickUpChanges (bool snap) noexcept
 {
-    const auto& r = registry();
     const bool newPlan = (planSlot.changed() && ! asked()) || snap, still = idle > 0 && racks.silent(); // still: nobody can hear a jump
     racks.look();
     if (newPlan) plan = planSlot.adopt();
@@ -338,14 +346,9 @@ void Engine::pickUpChanges (bool snap) noexcept
 #endif
             const size_t i = w * 64 + size_t (b);
             if (i >= P::Count) break;
+            if (isDriven[i]) continue; // taken when the clip lets go of it
             goal[i] = target[i].load (std::memory_order_relaxed);
-            if (int (i) >= mixBase) shared[0].turning = true;
-            if (snap || info (int (i)).discrete() || still || (P::isFx (int (i)) && ! racks.heard (fxSlotOf (int (i)))))
-            {
-                norm[i] = mid[i] = goal[i];
-                setBase (i, r[i].toReal (norm[i]));
-            }
-            else if (! isMoving[i]) { isMoving[i] = true; moving[size_t (numMoving++)] = int (i); }
+            aim (i, snap || still);
         }
     if (newPlan)
     {
@@ -364,6 +367,38 @@ void Engine::adoptCurves (int i) noexcept
 
 // A modulated value is left to applyRoutes(): the envelopes and LFOs must never see it without its
 // modulation, even for one step.
+void Engine::aim (size_t i, bool snap) noexcept
+{
+    if (int (i) >= mixBase && int (i) < arpBase) shared[0].turning = true;
+    if (snap || info (int (i)).discrete() || (P::isFx (int (i)) && ! racks.heard (fxSlotOf (int (i)))))
+    {
+        norm[i] = mid[i] = goal[i];
+        setBase (i, registry()[i].toReal (norm[i]));
+    }
+    else if (! isMoving[i]) { isMoving[i] = true; moving[size_t (numMoving++)] = int (i); }
+}
+
+void Engine::drive() noexcept
+{
+    std::array<Player::Drive, kMaxLanes> now;
+    const int n = keys.drives (now);
+    if (n == 0 && numDriven == 0) return;
+    for (int i = 0; i < numDriven; ++i) isDriven[size_t (driven[size_t (i)])] = false;
+    const auto old = driven; const int numOld = numDriven;
+    numDriven = 0;
+    const bool still = idle > 0 && racks.silent();
+    for (int i = 0; i < n; ++i)
+    {
+        const auto p = size_t (now[size_t (i)].target);
+        const auto& f = info (int (p));
+        if (! f.automatable || isDriven[p]) continue;
+        isDriven[p] = true; driven[size_t (numDriven++)] = int (p); drivenShown[p].store (true, std::memory_order_relaxed);
+        if (const float x = f.snap (now[size_t (i)].value); x != goal[p]) { goal[p] = x; aim (p, still); }
+    }
+    for (int i = 0; i < numOld; ++i) // let go: back to what the user had set
+        if (const auto p = size_t (old[size_t (i)]); ! isDriven[p]) { drivenShown[p].store (false, std::memory_order_relaxed); goal[p] = target[p].load (std::memory_order_relaxed); aim (p, still); }
+}
+
 void Engine::setBase (size_t i, float value) noexcept
 {
     base[i] = value;
@@ -466,15 +501,24 @@ LfoSettings Engine::lfoSettings (int l, const float* v) const noexcept
 
 void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead) noexcept
 {
-    const auto s = lfoSettings (l, v);
+    auto s = lfoSettings (l, v);
     const float* p = v + lfo (l, 0);
     const auto& t = curvesOf (l, s.kind);
     if (s.mode == LfoSettings::Free && p[LfoHost] > 0.5f && transport.playing)
     {
-        const double c = p[LfoSync] > 0.5f ? transport.ppq * s.cyclesPerSample * rate * 60 / transport.bpm : transport.seconds * s.cyclesPerSample * rate;
-        o.placeAt (c + s.cyclesPerSample * ahead, s, t, n, rate);
+        const double perBeat = s.cyclesPerSample * rate * 60 / transport.bpm;
+        if (p[LfoSync] < 0.5f) o.placeAt (transport.seconds * s.cyclesPerSample * rate + s.cyclesPerSample * ahead, s, t, n, rate);
+        else if (base[SwingAmount] <= 0 || p[LfoSwing] < 0.5f) o.placeAt (transport.ppq * perBeat + s.cyclesPerSample * ahead, s, t, n, rate);
+        else o.placeAt (keys.written (transport.ppq + ahead * transport.bpm / (60 * rate)) * perBeat, s, t, n, rate);
+        return;
     }
-    else o.advance (s, t, n, rate);
+    if (base[SwingAmount] > 0 && p[LfoSync] > 0.5f && p[LfoSwing] > 0.5f && n > 0)
+    {
+        // As fast as the song as written goes by, during these samples.
+        const double each = transport.bpm / (60 * rate), to = keys.position() + ahead * each;
+        s.cyclesPerSample *= (keys.written (to) - keys.written (to - n * each)) / (n * each);
+    }
+    o.advance (s, t, n, rate);
 }
 
 bool Engine::sharedLfo (int l) const noexcept { return base[lfo (l, LfoMono)] > 0.5f || int (base[lfo (l, LfoMode)]) == LfoSettings::Free; }
@@ -507,16 +551,18 @@ void Engine::prime (Voice& v) noexcept
     applyRoutes (plan->voice, v.src.data(), v.v.data(), v.each);
 }
 
-void Engine::noteOn (int channel, int key, int vel) noexcept
+void Engine::noteOn (const Player::Note& n) noexcept
 {
     const bool tied = stackSize > 0;
     if (stackSize == int (stack.size())) { std::copy (stack.begin() + 1, stack.end(), stack.begin()); --stackSize; }
-    stack[size_t (stackSize++)] = { uint8_t (channel), uint8_t (key) };
-    play (channel, key, float (vel) / 127, tied);
+    stack[size_t (stackSize++)] = { n.channel, n.key };
+    play (n, tied);
 }
 
-void Engine::play (int channel, int key, float velocity, bool tied) noexcept
+void Engine::play (const Player::Note& note, bool tied) noexcept
 {
+    const int channel = note.channel, key = note.key;
+    const float velocity = note.velocity;
     const bool mono = base[Mono] > 0.5f, connected = tied && base[Legato] > 0.5f;
     const float to = notePitch (key), from = last ? last->pitchTo : to;
     Voice* v = nullptr;
@@ -593,6 +639,13 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     }
 
     v->channel = channel; v->key = key; v->velocity = velocity;
+    const int struck = clamp (int (std::lround (velocity * 127)), 1, 127);
+    for (int o = 0; o < numOscs; ++o)
+    {
+        const float* z = base.data() + zone (o, 0);
+        v->inZone[o] = key >= int (z[ZoneKeyLow]) && key <= int (z[ZoneKeyHigh]) && struck >= int (z[ZoneVelLow]) && struck <= int (z[ZoneVelHigh]);
+    }
+    v->still = 0;
     v->active = v->held = true; v->sustained = false;
     v->born = ++order;
     v->at().pressure.jump (0);
@@ -643,7 +696,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     {
         v->reads[o] = oscType[o] != TypeWavetable;
         v->reader[o].released = -1;
-        v->reader[o].on = base[osc (o, OscOn)] > 0.5f;
+        v->reader[o].on = base[osc (o, OscOn)] > 0.5f && v->inZone[o];
         if (v->reads[o] && v->reader[o].on && (! keep || ! connected || ! v->reader[o].sounding())) startReader (*v, o, keep);
     }
     if (! keep) v->sub.start (p[sub (SubPhase)] / 360, 0, random);
@@ -653,7 +706,9 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
     v->noiseOn = base[noise (NoiseOn)] > 0.5f;
     if (const auto* s = noiseSlot.get(); s && v->noiseOn && (! keep || ! connected || ! v->noise.sounding())) v->noise.start (*s, from01, keep);
     const bool glide = p[PortaTime] > 0.0005f && notes > 0 && (base[PortaAlways] > 0.5f || tied);
-    if (glide) { if (! keep) v->pitchFrom = from; v->at().glide = 0; }
+    v->slide = note.slide;
+    if (note.slide > 0) { if (! keep) v->pitchFrom = notePitch (note.from); v->at().glide = 0; }
+    else if (glide) { if (! keep) v->pitchFrom = from; v->at().glide = 0; }
     else { v->pitchFrom = to; v->at().glide = 1; }
     last = v;
     ++notes;
@@ -670,7 +725,7 @@ void Engine::releaseVoice (Voice& v, float velocity) noexcept
     prime (v);
 }
 
-void Engine::noteOff (int channel, int key, int vel) noexcept
+void Engine::noteOff (int channel, int key, float vel, bool arp) noexcept
 {
     const Key gone { uint8_t (channel), uint8_t (key) };
     stackSize = int (std::remove (stack.begin(), stack.begin() + stackSize, gone) - stack.begin());
@@ -680,10 +735,10 @@ void Engine::noteOff (int channel, int key, int vel) noexcept
     for (auto& v : voices)
         if (v.active && v.held && v.key == key && v.channel == channel)
         {
-            if (&v == newest) { const auto back = stack[size_t (stackSize - 1)]; play (back.channel, back.key, v.velocity, true); return; } // back to the previous key
+            if (&v == newest) { const auto back = stack[size_t (stackSize - 1)]; play ({ true, back.channel, back.key, v.velocity }, true); return; } // back to the previous key
             v.held = false;
-            if (pedal) v.sustained = true;
-            else releaseVoice (v, float (vel) / 127);
+            if (pedal && ! arp) v.sustained = true;
+            else releaseVoice (v, vel);
         }
 }
 
@@ -700,10 +755,10 @@ void Engine::midi (const MidiEvent& e) noexcept
     switch (e.status & 0xF0)
     {
         case 0x90:
-            if (e.d2 > 0) { noteOn (channel, e.d1 & 127, e.d2 & 127); break; }
+            if (e.d2 > 0) { keys.press (channel, e.d1 & 127, float (e.d2 & 127) / 127); break; }
             [[fallthrough]];
-        case 0x80: noteOff (channel, e.d1 & 127, (e.status & 0xF0) == 0x80 ? e.d2 & 127 : 64); break;
-        case 0xA0: for (auto& v : voices) if (v.active && v.key == e.d1 && v.channel == channel) v.at().pressure.goal = float (e.d2 & 127) / 127; break;
+        case 0x80: keys.release (channel, e.d1 & 127, float ((e.status & 0xF0) == 0x80 ? e.d2 & 127 : 64) / 127); break;
+        case 0xA0: for (auto& v : voices) if (v.active && v.key == keys.heardAs (channel, e.d1 & 127) && v.channel == channel) v.at().pressure.goal = float (e.d2 & 127) / 127; break;
         case 0xD0: shared[0].pressure.goal = float (e.d1 & 127) / 127; break;
         case 0xE0:
         {
@@ -717,21 +772,34 @@ void Engine::midi (const MidiEvent& e) noexcept
             {
                 case 1: shared[0].wheel.goal = float (e.d2 & 127) / 127; break;
                 case 64:
+                    keys.pedal (e.d2 >= 64); // what the arpeggiator plays is not held, its keys are
                     pedal = e.d2 >= 64;
                     if (! pedal) for (auto& v : voices) if (v.active && v.sustained) releaseVoice (v, 0.5f);
                     break;
-                case 120: for (auto& v : voices) { v.dying = v.active; v.held = v.sustained = false; } stackSize = 0; break;
+                case 120: keys.silence(); drain (e.offset); for (auto& v : voices) { v.dying = v.active; v.held = v.sustained = false; } stackSize = 0; break;
                 case 121: // reset all controllers
                     shared[0].wheel.goal = shared[0].pressure.goal = 0; shared[0].bend.goal = 0.5f; bend = 0;
-                    pedal = false;
+                    pedal = false; keys.pedal (false);
                     for (auto& v : voices) if (v.active) { v.at().pressure.goal = 0; if (v.sustained) releaseVoice (v, 0.5f); }
                     break;
-                case 123: for (auto& v : voices) if (v.active && (v.held || v.sustained)) releaseVoice (v, 0.5f); stackSize = 0; break;
+                case 123: keys.silence(); drain (e.offset); for (auto& v : voices) if (v.active && (v.held || v.sustained)) releaseVoice (v, 0.5f); stackSize = 0; break;
                 default: break;
             }
             break;
         default: break;
     }
+}
+
+void Engine::drain (int offset) noexcept
+{
+    for (int i = 0; i < keys.numNotes(); ++i)
+        if (const auto& n = keys.notes()[i]; n.on) noteOn (n); else noteOff (n.channel, n.key, n.velocity, n.arp);
+    for (int i = 0; i < keys.numSent() && numOut < int (outEvents.size()); ++i)
+    {
+        const auto& n = keys.sent()[i];
+        outEvents[size_t (numOut++)] = { offset, uint8_t ((n.on ? 0x90 : 0x80) | n.channel), n.key, uint8_t (clamp (int (std::lround (n.velocity * 127)), n.on ? 1 : 0, 127)) };
+    }
+    keys.clear();
 }
 
 // How far a value held by hand goes in n samples: the same for every voice, so kept.
@@ -763,8 +831,8 @@ void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
     m.series.goal = p[FilterSeries]; m.series.move (k);
     if (m.glide < 1)
     {
-        double t = double (p[PortaTime]);
-        if (p[PortaScaled] > 0.5f) t *= std::max (0.02, std::fabs (double (v.pitchTo - v.pitchFrom)) / 12);
+        double t = v.slide > 0 ? double (v.slide) : double (p[PortaTime]);
+        if (p[PortaScaled] > 0.5f && v.slide <= 0) t *= std::max (0.02, std::fabs (double (v.pitchTo - v.pitchFrom)) / 12);
         m.glide = std::min (1.0, m.glide + n / (rate * std::max (t, 0.0005)));
     }
     if (v.dying) m.fade = std::max (0.0f, m.fade - float (n / (rate * 0.004)));
@@ -775,6 +843,7 @@ void Engine::moveOn (Shared& m, int n, int ahead) noexcept
         if (plan->lfosUsed >> l & 1) advanceLfo (m.lfo[l], l, real.data(), n, ahead);
     const float k = idle > 0 ? 1.0f : follow (n);
     for (auto* g : { &m.wheel, &m.pressure, &m.bend }) g->move (k);
+    for (int i = 0; i <= kNumExpressions; ++i) { m.expression[i].goal = keys.expression (i); m.expression[i].move (k); }
     if (m.turning) place (m, k);
 }
 
@@ -838,7 +907,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         if (v.still > 2 && ! (plan->touched >> o & 1) && (! (sounding >> o & 1) || v.osc[o].steady())) { v.osc[o].hold(); continue; }
         const float* q = p + osc (o, 0);
         const Wavetable* t = tableSlots[size_t (o)].get();
-        const bool on = q[OscOn] > 0.5f;
+        const bool on = q[OscOn] > 0.5f && v.inZone[o];
         if (! t || (! on && ! v.osc[o].sounding())) { v.osc[o].rest(); continue; }
         const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
         if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
@@ -988,7 +1057,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
 {
     auto& r = v.reader[o];
     const float* q = v.v.data() + osc (o, 0);
-    const bool on = q[OscOn] > 0.5f;
+    const bool on = q[OscOn] > 0.5f && v.inZone[o];
     if (on != r.on) { r.on = on; if (on && ! r.sounding()) startReader (v, o, true); }
     if (! r.sounding()) return;
     const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
@@ -1157,6 +1226,7 @@ void Engine::beginStep() noexcept
     for (auto& s : spectra) s->beginStep (turn);
     for (auto& g : grains) g->beginStep();
     if (int (time & 511) < n) showGrains();
+    drive();
     smoothParams (quiet ? int (rate) : n);
     // A table is replaced in silence: down in 5 ms, swap, then up.
     for (int o = 0; o < numFades; ++o)
@@ -1210,6 +1280,7 @@ void Engine::beginStep() noexcept
     globalSources[Source::ModWheel] = shared[1].wheel.value;
     globalSources[Source::ChannelPressure] = shared[1].pressure.value;
     globalSources[Source::PitchBend] = shared[1].bend.value;
+    for (int i = 0; i <= kNumExpressions; ++i) globalSources[size_t (Source::ArpExpression + i)] = shared[1].expression[i].value;
 
     for (auto& v : voices) if (v.active) stepVoice (v, n);
 
@@ -1478,7 +1549,13 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
                 swapsAsked.load() != swapsDone;
     if (swapping) racks.wait();
     else { pickUpChanges (false); applyQuality(); }
+    numOut = 0;
     if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
+    if (! swapping && scoreSlot.changed() && ! asked()) keys.use (real.data(), scoreSlot.adopt());
+    keys.begin (transport, ! swapping);
+    // What the player has just decided goes to the voices as they are at this very sample.
+    const auto hear = [&] (int at) { if (keys.numNotes() == 0 && keys.numSent() == 0) return; if (stepLeft > 0 && keys.numNotes() > 0) cutStep(); drain (at); };
+    hear (0);
 
     int e = 0;
     for (int pos = 0; pos < n;)
@@ -1487,11 +1564,22 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
         {
             if (stepLeft > 0) cutStep();
             midi (ev[e]);
+            hear (pos);
         }
-        const int next = e < numEv ? std::min (n, ev[e].offset) : n;
+        keys.settle(); hear (pos);
+        int next = e < numEv ? std::min (n, ev[e].offset) : n;
+        if (transport.playing && transport.looping && transport.loopEnd > transport.loopStart && transport.ppq < transport.loopEnd + 1e-6)
+        {
+            // A host that leaves the end of its loop within a block.
+            const double each = transport.bpm / (60 * rate), left = (transport.loopEnd - transport.ppq) / each - 1e-3;
+            if (left <= 0) { if (pos > 0) { const double back = transport.loopEnd - transport.loopStart; transport.ppq -= back; transport.seconds -= back * 60 / transport.bpm; keys.begin (transport); hear (pos); } }
+            else if (left < double (next - pos)) next = pos + std::max (1, int (std::ceil (left)));
+        }
+        if (keys.until (1) == 0) { keys.play(); hear (pos); }
+        next = pos + std::max (1, keys.until (next - pos));
         // Asked during this very block: nothing of the next sound is taken before this one is out.
         if (stepLeft == 0 && ! swapping && asked()) { swapping = true; racks.wait(); }
-        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound();
+        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound (pos);
         if (stepLeft == 0) beginStep();
         const int len = std::min (stepLeft, next - pos);
         if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }
@@ -1509,8 +1597,9 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
         if (! sounding) idle += len;
         pos += len; time += uint64_t (len);
         transport.ppq += len * transport.bpm / (60 * rate); transport.seconds += len / rate;
+        keys.advance (len);
     }
-    for (; e < numEv; ++e) midi (ev[e]);
+    for (; e < numEv; ++e) { midi (ev[e]); hear (n - 1); }
     int count = 0;
     for (auto& v : voices) count += v.active;
     shownVoices.store (count, std::memory_order_relaxed);
@@ -1522,16 +1611,16 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
 }
 
 // The hands stay where they are: wheel, bend, pressure and pedal. The keys held before are forgotten.
-void Engine::swapSound() noexcept
+void Engine::swapSound (int at) noexcept
 {
     const auto wheel = shared[0].wheel, pressure = shared[0].pressure, bent = shared[0].bend;
     const float b = bend;
     const bool down = pedal;
     const int n = numWaiting;
-    reset();
+    keepKeys = true; reset(); keepKeys = false;
     shared[0].wheel = wheel; shared[0].pressure = pressure; shared[0].bend = bent;
     bend = b; pedal = down;
-    for (int i = 0; i < n; ++i) midi (waiting[size_t (i)]);
+    for (int i = 0; i < n; ++i) { auto e = waiting[size_t (i)]; e.offset = at; midi (e); drain (at); } // now: the time they came at is over
 }
 
 void Engine::show() noexcept
@@ -1541,6 +1630,7 @@ void Engine::show() noexcept
     if (! sounding) { for (auto& x : shownPlaces) x.store (-1, std::memory_order_relaxed); for (auto& x : grainsShown) x.store (0, std::memory_order_relaxed); }
     for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
     for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
+    for (int i = 0; i < numDriven; ++i) { const auto d = size_t (driven[size_t (i)]); if (! plan->toVoice[d] && ! plan->toGlobal[d]) shownValues[d].store (real[d], std::memory_order_relaxed); }
     for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);
     for (int i = 0; i < numLfos; ++i)
         if (plan->lfosUsed >> i & 1)

@@ -37,7 +37,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.12 Presets de module et de rack | fait | « Presets of a module and of a rack » |
 | 7.13 Quatre enveloppes AHDSR, courbures, synchro, legato inversé, édition | fait | modulation_depth, block_invariance, captures |
 | 7.14 LFO dessinés, déclenchement, vitesse, calage, mouvement, portée | fait | N7, « Curve editor », modulation_depth |
-| 7.14 Suivi du swing | à faire | |
+| 7.14 Suivi du swing | fait | `param_has_effect`, tests de `tests/SequenceTests.cpp` |
 | 7.14 LFO Path, Chaos, S&H | fait | `lfo_kinds`, « The square of an LFO… » |
 | 7.14 Bibliothèque de formes, copie entre LFO | fait | « Curve editor » |
 | 7.15 Sources MIDI, aléas, macros, constante | fait | « MIDI sources reach the matrix » |
@@ -47,11 +47,11 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.15 Matrice de 64 lignes | fait | modulation_depth, « Matrix lines can be moved and sorted » |
 | 7.16 Polyphonie, vol de voix, mono, legato, une voix par hauteur, portamento | fait | click_voice_stealing, block_invariance |
 | 7.16 Variation par voix | fait | « Variation by voice », destinations_without_effect |
-| 7.16 Zones | à faire | |
+| 7.16 Zones | fait | `tests/SequenceTests.cpp`, `tests/SequencePageTests.cpp`, captures |
 | 7.16 Clavier affiché | fait | captures |
-| 7.16 Transposition, gamme, swing | à faire | |
-| 7.17 Arpégiateur | à faire | |
-| 7.18 Clips | à faire | |
+| 7.16 Transposition, gamme, swing | fait | `tests/SequenceTests.cpp`, `param_has_effect` |
+| 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 (perdu par Nova, passe dans `houle-host`) |
+| 7.18 Clips | fait | `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, `tests/SequencePageTests.cpp`, captures |
 | 7.19 Éditeur de wavetables | fait | `tests/TableTests.cpp`, `tests/TableFileTests.cpp`, « Wavetable editor: drawn, chosen… », « Capture… », « Undo has no end… » |
 | 7.20 MPE | à faire | |
 | 7.20 Accordage Scala, MTS-ESP, A4 | à faire | |
@@ -62,7 +62,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 8.1 Pages OSC, FX, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens », « Effects page… » |
 | 8.1 Éditeur de tables | fait | « Wavetable editor… », captures |
 | 8.1 Page MIX | fait | « Mixer page… », captures |
-| 8.1 Panneaux ARP et CLIP | à faire | phase 11 |
+| 8.1 Panneaux ARP et CLIP | fait | `tests/SequencePageTests.cpp`, captures |
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |

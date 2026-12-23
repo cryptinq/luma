@@ -225,6 +225,74 @@ static void sampleChunk (juce::OutputStream& s, const char* tag, int slot, const
     chunk (s, tag, w.getData(), w.getDataSize());
 }
 
+static var toVar (const Clip& c)
+{
+    auto* o = new Object(); var v (o);
+    if (! c.name.empty()) o->setProperty ("name", juce::String::fromUTF8 (c.name.c_str()));
+    o->setProperty ("length", c.length); o->setProperty ("start", c.start); o->setProperty ("loopStart", c.loopStart); o->setProperty ("loopEnd", c.loopEnd);
+    juce::Array<var> notes, lanes;
+    for (auto& n : c.notes) { notes.add (n.start); notes.add (n.length); notes.add (n.key); notes.add (n.velocity); }
+    o->setProperty ("notes", notes);
+    for (auto& l : c.lanes)
+    {
+        auto* q = new Object(); var w (q);
+        q->setProperty ("target", l.target < 0 ? "expression" + juce::String (-l.target) : juce::String (registry()[size_t (l.target)].id));
+        juce::Array<var> points;
+        for (auto& x : l.points) { points.add (x.time); points.add (x.value); points.add (x.step ? 1 : 0); }
+        q->setProperty ("points", points);
+        lanes.add (w);
+    }
+    if (! lanes.isEmpty()) o->setProperty ("lanes", lanes);
+    return v;
+}
+static Clip toClip (const var& v)
+{
+    Clip c;
+    const auto number = [] (const var& x, float otherwise) { return x.isDouble() || x.isInt() || x.isInt64() ? float (double (x)) : otherwise; };
+    c.name = v["name"].toString().substring (0, 40).toStdString();
+    c.length = number (v["length"], 4); c.start = number (v["start"], 0); c.loopStart = number (v["loopStart"], 0); c.loopEnd = number (v["loopEnd"], c.length);
+    if (const auto* a = v["notes"].getArray())
+        for (int i = 0; i + 3 < a->size() && i < 4 * kMaxNotes; i += 4)
+            c.notes.push_back ({ number ((*a)[i], 0), number ((*a)[i + 1], 0.25f), number ((*a)[i + 3], 0.8f), juce::jlimit (0, 127, int (number ((*a)[i + 2], 60))) });
+    if (const auto* a = v["lanes"].getArray())
+        for (auto& w : *a)
+        {
+            Lane l;
+            const auto target = w["target"].toString();
+            if (target.startsWith ("expression")) l.target = -juce::jlimit (1, kNumExpressions, target.getTrailingIntValue());
+            else if ((l.target = findParam (target.toStdString())) < 0) continue; // of a later version
+            if (const auto* q = w["points"].getArray())
+                for (int i = 0; i + 2 < q->size() && i < 3 * kMaxLanePoints; i += 3) l.points.push_back ({ number ((*q)[i], 0), number ((*q)[i + 1], 0), number ((*q)[i + 2], 0) > 0.5f });
+            c.lanes.push_back (std::move (l));
+        }
+    c.tidy();
+    return c;
+}
+static var toVar (const ArpPattern& p)
+{
+    auto* o = new Object(); var v (o);
+    if (! p.name.empty()) o->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
+    juce::Array<var> steps;
+    for (auto& s : p.steps) for (const float x : { float (s.note), float (s.octave), s.velocity, s.length, s.chance, s.tie ? 1.0f : 0.0f, s.slide, s.expression }) steps.add (x);
+    o->setProperty ("steps", steps);
+    return v;
+}
+static ArpPattern toPattern (const var& v)
+{
+    ArpPattern p;
+    p.steps.clear();
+    p.name = v["name"].toString().substring (0, 40).toStdString();
+    if (const auto* a = v["steps"].getArray())
+        for (int i = 0; i + 7 < a->size() && i < 8 * kMaxArpSteps; i += 8)
+        {
+            float x[8];
+            for (int k = 0; k < 8; ++k) { x[k] = float (double ((*a)[i + k])); if (! std::isfinite (x[k])) x[k] = 0; }
+            p.steps.push_back ({ int (juce::jlimit (-1.0f, 16.0f, x[0])), int (juce::jlimit (-4.0f, 4.0f, x[1])), x[2], x[3], x[4], x[5] > 0.5f, x[6], x[7] });
+        }
+    p.tidy();
+    return p;
+}
+
 void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 {
     const auto& r = registry();
@@ -351,6 +419,14 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
         recordings.add (v);
     }
     root->setProperty ("recordings", recordings);
+    // Notes and points as plain lists of numbers: a clip may hold thousands.
+    juce::Array<var> clips, patterns;
+    for (size_t i = 0; i < p.score.clips.size(); ++i)
+        if (const auto& c = p.score.clips[i]; c && ! (*c == *Score::blankClip())) { auto v = toVar (*c); v.getDynamicObject()->setProperty ("slot", int (i) + 1); clips.add (v); }
+    for (size_t i = 0; i < p.score.patterns.size(); ++i)
+        if (const auto& c = p.score.patterns[i]; c && ! (*c == *Score::plainPattern())) { auto v = toVar (*c); v.getDynamicObject()->setProperty ("slot", int (i) + 1); patterns.add (v); }
+    root->setProperty ("clips", clips); root->setProperty ("arpeggios", patterns);
+    if (p.previewClip >= 0) root->setProperty ("previewClip", p.previewClip + 1);
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
@@ -511,6 +587,11 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
         for (int i = 0; i < a->size() && i < kNumLfos; ++i) p.lfos[size_t (i)] = toShape (a->getReference (i), Shape());
     if (const auto* a = root["paths"].getArray())
         for (auto& v : *a) if (const int l = int (v.getProperty ("lfo", -1)); l >= 0 && l < kNumLfos) p.paths[size_t (l)] = toPath (v);
+    if (const auto* a = root["clips"].getArray())
+        for (auto& v : *a) if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kNumClips) p.score.clips[size_t (slot)] = std::make_shared<const Clip> (toClip (v));
+    if (const auto* a = root["arpeggios"].getArray())
+        for (auto& v : *a) if (const int slot = int (v.getProperty ("slot", 0)) - 1; slot >= 0 && slot < kNumArps) p.score.patterns[size_t (slot)] = std::make_shared<const ArpPattern> (toPattern (v));
+    p.previewClip = juce::jlimit (-1, kNumClips - 1, int (root.getProperty ("previewClip", 0)) - 1);
     if (const auto* a = root["drawnFilters"].getArray())
         for (int i = 0; i < a->size() && i < P::numFilters; ++i) p.drawn[size_t (i)] = toDrawn (a->getReference (i));
     if (const auto* a = root["macros"].getArray())

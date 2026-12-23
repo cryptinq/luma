@@ -25,6 +25,40 @@ static void playRecording (Patch& p, int osc)
     r.sample = up; r.instrument = instrument; r.slices = recording::grid (*up, 100);
 }
 
+// The arpeggiator, the clips and the keyboard: something for the parameter d to act on.
+static void aroundPlayer (Patch& p, int d, const std::function<void (int, float)>& put)
+{
+    using namespace P;
+    const bool ofArp = d < ArpOn, ofClip = d >= clipBase && d < ClipSlot;
+    if (d < clipBase || d == ScaleOut || d == SwingAmount || d == SwingUnit)
+    {
+        put (ArpOn, 1);
+        const int a = ofArp ? (d - arpBase) / ArpParams : 0, which = ofArp ? (d - arpBase) % ArpParams : -1;
+        put (ArpSlot, float (a));
+        for (int s = 0; s < numArps; ++s) { put (arp (s, ArpDivision), 11); put (arp (s, ArpRange), which == ArpEvery ? 3 : 4); if (! ofArp && s > 0) put (arp (s, ArpDivision), 10); }
+        if (which == ArpRate) put (arp (a, ArpSync), 0);
+        if (which == ArpRepeats) put (arp (a, ArpRange), 1);
+        if (which == ArpVelTarget) put (arp (a, ArpVelTime), 0.3f);
+        if (d == ArpLaunch || d == ArpLaunchRestart) for (int s = 0; s < 2; ++s) put (arp (s, ArpRestart), RestartFirst);
+        if (d == ArpLaunchRestart) put (ArpOctave, 4);
+        if (d == SwingAmount || d == SwingUnit) put (arp (0, ArpDivision), 10);
+        if (d == ScaleOut) put (arp (0, ArpShift), 1);
+    }
+    if (d == SwingUnit) put (SwingAmount, 1);
+    if (d == ScaleRoot || d == ScaleIn || d == ScaleOut) put (ScaleKind, 1);
+    if (d == ScaleKind || d == ScaleIn) put (ScaleRoot, 1);
+    if (ofClip || d == ClipSlot || d == ClipOctave || d == MidiOut)
+    {
+        const int c = ofClip ? (d - clipBase) / ClipParams : 0, which = ofClip ? (d - clipBase) % ClipParams : -1;
+        Clip x; x.length = x.loopEnd = 1; x.notes = { { 0, 0.2f, 0.8f, 60 }, { 0.25f, 0.2f, 0.8f, 64 }, { 0.5f, 0.2f, 0.8f, 67 }, { 0.75f, 0.2f, 0.8f, 71 } }; x.tidy();
+        p.score.clips[size_t (c)] = std::make_shared<const Clip> (x);
+        for (int k = 0; k < numClips; ++k) { put (clip (k, ClipLaunch), 0); if (d == ClipSlot) put (clip (k, ClipFollow), 1); }
+        put (ClipSlot, float (c));
+        if (d != ClipOctave && d != ClipSlot) put (ClipOctave, 4);
+        if (which == ClipSlice) put (clip (c, ClipMode), ClipShuffles);
+    }
+}
+
 // Plays a few notes in a setting where the parameter d matters. change: what is done to it.
 static std::vector<float> playAround (int d, int variant, const std::function<void (Engine&, Patch&)>& change)
 {
@@ -112,6 +146,9 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         put (P::env (0, P::EnvRelease), 0.2f);
     }
     put (P::matrix (0), 0.2f);
+    const bool sequenced = d >= P::arpBase && d < P::zoneBase;
+    if (sequenced) { aroundPlayer (p, d, put); p.routes[1] = { Source::Velocity, Source::None, P::osc (0, P::OscLevel) }; put (P::matrix (1), 0.5f); } // so that the velocity is heard
+    if (P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoSwing) put (P::SwingAmount, 1);
     if (d == P::Mono || d == P::Legato || d == P::PortaScaled || d == P::PortaAlways || (P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoMono)
         || (d >= P::envBase && d < P::lfoBase && (d - P::envBase) % P::EnvParams == P::EnvLegatoInvert)) put (P::Mono, d == P::Mono || P::isLfo (d) ? 0.0f : 1.0f);
     if (d == P::Legato) { put (P::env (0, P::EnvDecay), 0.1f); put (P::env (0, P::EnvSustain), 0.2f); }
@@ -142,6 +179,22 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
     if (d == P::OfflineQuality) e.setOffline (true);
     e.complete();
     Transport t;
+    if (sequenced)
+    {
+        t.playing = true; t.ppq = 3.3; t.seconds = 1.65;
+        // Keys of the octave that commands: the clip that is looked at, the first slot, or the second one a little later.
+        if (d == P::ArpOctave || d == P::ClipOctave || d == P::MidiOut) notes.insert (notes.begin(), { 0, 0.3, 36 });
+        else if (d == P::ArpLaunchRestart) notes.insert (notes.begin() + 1, { 0.17, 0.2, 37 });
+        else if (d >= P::clipBase && d < P::ClipSlot) notes.insert (notes.begin(), { 0, 0.3, 36 + (d - P::clipBase) / P::ClipParams });
+    }
+    if (d == P::MidiOut) // not heard in this sound, by nature: what goes out is looked at instead
+    {
+        std::vector<float> out (38400), l (256), r (256);
+        const MidiEvent on[] = { { 0, 0x90, 36, 100 }, { 0, 0x90, 48, 100 } };
+        e.prepare (48000);
+        for (int i = 0; i + 256 <= 38400; i += 256) { e.process (l.data(), r.data(), 256, on, i == 0 ? 2 : 0, t); t.ppq += 256 / 24000.0; for (int k = 0; k < e.numMidiOut(); ++k) out[size_t (i + e.midiOut()[k].offset)] += float (e.midiOut()[k].d1) / 127; }
+        return out;
+    }
     if (P::isLfo (d)) { t.playing = true; t.ppq = 3.3; t.seconds = 1.65; }
     auto y = render (e, 48000, seconds, 256, notes, t);
     y.l.insert (y.l.end(), y.r.begin(), y.r.end());

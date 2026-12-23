@@ -455,7 +455,7 @@ TEST_CASE ("The phrases of the preview", "[quick]")
         std::array<MidiEvent, 64> e;
         CHECK (v.add (e.data(), 0, 64, 8192, 48000, bpm) == 0);
     }
-    for (int clip = 0; clip < int (clips().size()); ++clip)
+    for (int clip = 0; clip < int (phrases().size()); ++clip)
     {
         std::vector<std::vector<std::array<int, 4>>> all;
         for (int block : { 32, 512, 6000 })

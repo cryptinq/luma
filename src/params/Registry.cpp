@@ -2,6 +2,7 @@
 #include "core/Number.h"
 #include "params/Params.h"
 #include "core/Filter.h"
+#include "core/Score.h"
 #include "core/Warp.h"
 #include <algorithm>
 #include <cassert>
@@ -244,13 +245,14 @@ std::vector<ParamInfo> build()
     }
     assert (int (b.list.size()) == P::lfoBase);
 
+    const std::vector<std::string> divisions { "32 bar", "16 bar", "8 bar", "4 bar", "2 bar", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64", "1/128", "1/256" };
     for (int l = 0; l < P::numLfos; ++l)
     {
         const std::string i = "lfo" + std::to_string (l + 1) + "_", n = "LFO " + std::to_string (l + 1) + " ";
         b.choice (i + "mode", n + "Trigger", { "Free", "Retrigger", "Envelope" }, 0);
         b.toggle (i + "sync", n + "Tempo Sync", true);
         b.add (i + "rate", n + "Rate", 0.01f, 100, 1, Unit::Hertz, Curve::Exponential);
-        b.choice (i + "division", n + "Division", { "32 bar", "16 bar", "8 bar", "4 bar", "2 bar", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64", "1/128", "1/256" }, 7).modulatable = true;
+        b.choice (i + "division", n + "Division", divisions, 7).modulatable = true;
         b.toggle (i + "triplet", n + "Triplet", false);
         b.toggle (i + "dotted", n + "Dotted", false);
         b.toggle (i + "times_ten", n + "Rate x10", false);
@@ -262,6 +264,7 @@ std::vector<ParamInfo> build()
         b.choice (i + "direction", n + "Direction", { "Forward", "Reverse", "Ping-pong" }, 0);
         b.toggle (i + "mono", n + "Mono", false);
         b.choice (i + "type", n + "Type", { "Drawn", "Path", "Lorenz", "Rossler", "Sample & Hold" }, 0);
+        b.toggle (i + "swing", n + "Follows Swing", true);
     }
     assert (int (b.list.size()) == P::oscBase);
 
@@ -438,6 +441,80 @@ std::vector<ParamInfo> build()
     }
     b.choice ("bus1_out", "Bus 1 Output", { "Main", "Main Effects", "Bus 2", "Direct" }, 0);
     b.choice ("bus2_out", "Bus 2 Output", { "Main", "Main Effects", "Bus 1", "Direct" }, 0);
+    assert (int (b.list.size()) == P::arpBase);
+
+    // Where a launch waits for: nothing, or the next line of this grid.
+    const std::vector<std::string> launches { "Off", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bar", "4 bar" };
+    std::vector<std::string> slots, octaves { "Off" }, kinds;
+    for (int i = 1; i <= P::numArps; ++i) slots.push_back (std::to_string (i));
+    for (int o = -2; o <= 7; ++o) octaves.push_back ("C" + std::to_string (o));
+    for (auto& x : scales()) kinds.push_back (x.name);
+    for (int a = 0; a < P::numArps; ++a)
+    {
+        const std::string i = "arp" + std::to_string (a + 1) + "_", n = "Arp " + std::to_string (a + 1) + " ";
+        b.choice (i + "shape", n + "Shape", { "Up", "Down", "Up-Down", "Up-Down (repeat)", "Converge", "Diverge", "Random", "Random (no repeat)", "Chord", "As Played", "Pattern" }, 0);
+        b.toggle (i + "sync", n + "Tempo Sync", true);
+        b.add (i + "rate", n + "Rate", 0.1f, 100, 8, Unit::Hertz, Curve::Exponential);
+        b.choice (i + "division", n + "Division", divisions, 9).modulatable = true;
+        b.toggle (i + "triplet", n + "Triplet", false);
+        b.toggle (i + "dotted", n + "Dotted", false);
+        b.add (i + "gate", n + "Gate", 0.01f, 2, 0.8f, Unit::Percent);
+        b.level (i + "chance", n + "Chance", 1);
+        b.integer (i + "offset", n + "Offset", 0, 16, 0).modulatable = true;
+        b.integer (i + "repeats", n + "Repeats", 0, 16, 0).modulatable = true; // 0: for ever
+        b.integer (i + "shift", n + "Transpose", -24, 24, 12, Unit::Semitones).modulatable = true;
+        b.integer (i + "range", n + "Range", 1, 8, 1).modulatable = true;
+        b.choice (i + "range_shape", n + "Range Shape", { "Up", "Down", "Up-Down", "Random" }, 0);
+        b.add (i + "velocity_time", n + "Velocity Time", 0, 20, 0, Unit::Seconds, Curve::Power, 4); // 0: as played
+        b.level (i + "velocity_target", n + "Velocity Target", 0.5f);
+        b.choice (i + "restart", n + "Restart", { "Song", "First Note", "Each Note" }, 0);
+        b.choice (i + "every", n + "Restart Every", { "Off", "1/4", "1/2", "1 bar", "2 bar", "4 bar", "8 bar" }, 0);
+    }
+    b.toggle ("arp_on", "Arpeggiator On", false);
+    b.choice ("arp_slot", "Arpeggiator Slot", slots, 0);
+    b.toggle ("arp_latch", "Arpeggiator Latch", false);
+    b.choice ("arp_octave", "Arpeggiator Trigger Octave", octaves, 0);
+    b.choice ("arp_launch", "Arpeggiator Launch", launches, 0);
+    b.toggle ("arp_launch_restart", "Arpeggiator Launch Restarts", false);
+    b.integer ("arp_key_low", "Arpeggiator Lowest Key", 0, 127, 0, Unit::Key);
+    b.integer ("arp_key_high", "Arpeggiator Highest Key", 0, 127, 127, Unit::Key);
+    b.integer ("arp_velocity_low", "Arpeggiator Lowest Velocity", 1, 127, 1);
+    b.integer ("arp_velocity_high", "Arpeggiator Highest Velocity", 1, 127, 127);
+    assert (int (b.list.size()) == P::clipBase);
+
+    for (int c = 0; c < P::numClips; ++c)
+    {
+        const std::string i = "clip" + std::to_string (c + 1) + "_", n = "Clip " + std::to_string (c + 1) + " ";
+        b.choice (i + "rate", n + "Rate", { "1/8", "1/4", "1/2", "2/3", "3/4", "1", "4/3", "3/2", "2", "4", "8" }, 5).modulatable = true;
+        b.integer (i + "shift", n + "Transpose", -24, 24, 0, Unit::Semitones).modulatable = true;
+        b.choice (i + "mode", n + "Mode", { "Loop", "Once", "Random Slices" }, 0);
+        b.choice (i + "slice", n + "Slice", { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bar", "4 bar" }, 2);
+        b.choice (i + "launch", n + "Launch", launches, 5);
+        b.toggle (i + "from_start", n + "Starts from its Beginning", true);
+        b.toggle (i + "follow", n + "Played by Notes", false);
+        b.toggle (i + "velocity", n + "Follows Velocity", false);
+        b.toggle (i + "gate", n + "Stops with the Note", false);
+    }
+    b.choice ("clip_slot", "Clip Slot", slots, 0);
+    b.choice ("clip_octave", "Clip Trigger Octave", octaves, 0);
+    b.choice ("midi_out", "MIDI Output", { "Off", "Clips", "All" }, 0);
+    b.integer ("transpose", "Keyboard Transpose", -24, 24, 0, Unit::Semitones);
+    b.choice ("scale_root", "Key", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0);
+    b.choice ("scale", "Scale", kinds, 0);
+    b.toggle ("scale_in", "Scale on Incoming Notes", true);
+    b.toggle ("scale_out", "Scale on Arpeggiator and Clips", true);
+    b.level ("swing", "Swing", 0);
+    b.choice ("swing_unit", "Swing Unit", { "1/8", "1/16", "1/32" }, 1);
+    from = b.list.size();
+    for (int o = 0; o < P::numOscs; ++o)
+    {
+        const std::string i = std::string ("osc_") + char ('a' + o) + "_", n = std::string ("Osc ") + char ('A' + o) + " ";
+        b.integer (i + "key_low", n + "Lowest Key", 0, 127, 0, Unit::Key);
+        b.integer (i + "key_high", n + "Highest Key", 0, 127, 127, Unit::Key);
+        b.integer (i + "velocity_low", n + "Lowest Velocity", 1, 127, 1);
+        b.integer (i + "velocity_high", n + "Highest Velocity", 1, 127, 127);
+    }
+    voice (from);
     assert (int (b.list.size()) == P::Count);
     return std::move (b.list);
 }

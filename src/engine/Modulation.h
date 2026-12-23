@@ -16,7 +16,7 @@ enum : int
     None, Env1, Env4 = Env1 + 3, Lfo1, Lfo10 = Lfo1 + kNumLfos - 1, LfoY1, LfoY10 = LfoY1 + kNumLfos - 1,
     Macro1, Macro8 = Macro1 + kNumMacros - 1,
     Velocity, ReleaseVelocity, NoteNumber, ModWheel, PitchBend, ChannelPressure, PolyPressure, MpeX, MpeY, MpeZ,
-    Random1, Random2, RandomEach, Alternate1, Alternate2, VoiceIndex, ActiveVoices, Constant,
+    Random1, Random2, RandomEach, Alternate1, Alternate2, VoiceIndex, ActiveVoices, Constant, ArpExpression, ClipExpression1, ClipExpression2,
     OscA, OscB, OscC, Sub, Noise, Filter1, Filter2,
     Count
 };

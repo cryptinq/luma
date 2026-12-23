@@ -52,7 +52,7 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
         }, [&ui, c] { if (c) tell (ui, "There is not enough memory for this preset", *c); });
     }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
     menu.addSeparator();
-    addLock (ui, menu, slot < 0 ? m : int (module::Effects));
+    addLock (ui, menu, module::lockOfModule (m));
     ui.showMenu (menu, at);
 }
 
@@ -65,7 +65,7 @@ void ModuleButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
     g.setColour (hasKeyboardFocus (false) || down ? theme::action : over ? theme::text : theme::dim);
     const auto c = getLocalBounds().toFloat().getCentre();
-    if (ui.p.locks[size_t (std::min (module, int (module::Effects)))]) // a padlock
+    if (ui.p.locks[size_t (module::lockOfModule (module))]) // a padlock
     {
         g.setColour (theme::action);
         g.fillRoundedRectangle (c.x - 5, c.y - 1, 10, 7, 1.5f);

@@ -186,3 +186,21 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Constat** : un passage de N10 a gagné 11,8 Mo (8 permis), alors que les précédents donnaient entre −2,1 et +3,6 Mo. Le moteur seul, avec son éditeur, reste stable sur 250 changements de preset : rien ne fuit.
 - **Choix** : sous Linux, tables, lignes de retard et réponses de convolution de 64 Ko et plus sont demandées au système et lui sont rendues (`src/core/Pages.h`). L'allocateur les gardait selon le thread qui les libérait.
 - **Limite** : l'explication par la fragmentation est une hypothèse. Un test isolé sur les tables n'a pas montré de différence ; c'est N10 qui surveille ce point.
+
+## Phase 11 : arpégiateur et clips
+
+- **Un seul lecteur** entre le clavier et les voix : transposition, gamme, clip, puis arpégiateur. Une note relâchée retrouve toujours celle qu'elle a déclenchée, même si un réglage a changé entre-temps.
+- **Temps** : les positions sont en noires, celles du morceau quand il joue. À l'arrêt, une horloge propre prend la suite au même tempo. Un saut ou une boucle du DAW coupe les notes en cours et reprend à la nouvelle position.
+- **Swing** : une déformation du temps, appliquée aux clips, à l'arpégiateur et aux LFO qui la suivent. Le temps écrit reste régulier.
+- **Partition publiée d'un bloc**, comme les tables : le thread audio n'attend jamais l'interface.
+- **Automations d'un clip** : elles tiennent leur paramètre tant que le clip joue, puis le réglage revient.
+- **Enregistrement** : le thread audio dépose les notes entendues dans une file sans verrou ; l'interface les ajoute au clip, en une seule étape d'annulation.
+- **Hasard** : il dépend de la position dans le morceau. Rejouer le même passage donne les mêmes notes.
+- **Notes liées** : une liaison prolonge la note jusque dans le pas suivant, puis la relâche trois échantillons après son début, pour que la voix enchaîne sans nouvelle attaque.
+- **Répétitions** : comptées depuis le premier pas entendu, pas depuis le début du morceau.
+- **Vitesse en hertz** : les pas se suivent à la cadence du moment. Ils ne sont pas calés sur la grille du morceau, qui n'existe pas en hertz.
+- **Mesures** : leur début vient du DAW quand il le donne. Un morceau à 7/8 ou un changement de mesure ne décale donc pas les départs calés.
+- **Pédale** : elle tient les touches de l'arpégiateur, pas les notes qu'il joue. Les voix hors de sa zone sont tenues normalement.
+- **Sortie MIDI** : ce que jouent l'arpégiateur et les clips, avec le décalage exact de chaque note dans le bloc.
+- **N7, sauts** : l'arpégiateur et les clips ne reprennent pas une note en son milieu. Quand un saut tombe dans un pas déjà commencé, le scénario exige le silence jusqu'au pas suivant ; auparavant il attendait la fin d'une note jamais commencée.
+- **N10, clics** : la recherche porte sur le fondu réel du changement (12 ms) et plus sur 20 ms, où l'attaque d'un accord joué juste avant la demande passait pour un clic (9,7 dB, reproduit hors temps réel). Le seuil n'a pas changé. Contrôle sur 498 changements simulés : 2,1 dB au pire avec le fondu, 60 dB et 232 dépassements si le son est coupé net au même endroit.

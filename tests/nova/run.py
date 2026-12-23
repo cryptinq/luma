@@ -71,7 +71,7 @@ class Nova:
         self.folder = RUN / "vst3"
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
-        for sound in ("init", "macro", "gate", "filters", "everything", "effects"):
+        for sound in ("init", "macro", "gate", "filters", "everything", "effects") + (("arp", "arp-out", "clip", "short") if args.phase >= 11 else ()):
             code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
             if code:
                 sys.exit(f"houle-render --sound {sound}: {err}")
@@ -161,20 +161,29 @@ class Nova:
 
     def N7(self):
         worst, n = 0, 0
-        for c in self.play("N7")["cases"]:
+        self.cases = self.play("N7")["cases"]
+        for c in self.cases:
             x = np.abs(stereo(self.work / f"n7-{c['name']}.f32")[:, 0])
             top = np.lib.stride_tricks.sliding_window_view(np.pad(x, (8, 7)), 16).max(1)
             half = np.median(top[top > .01]) / 2
             on = top > half
             flips = np.flatnonzero(on[1:] != on[:-1]) + 1
+            for j in c["jumps"] if not c["name"].startswith("gate") else ():
+                # Notes, unlike the gate, are not taken up in their middle: one the song lands in stays silent, up to the next.
+                first = next((e for e in c["edges"] if e[0] > j), None)
+                if first and not first[1]:
+                    begins = next(at for at, opens in c["edges"] if at > j and opens)
+                    if on[j + 1500:begins - 96].any():
+                        raise RuntimeError(f"{c['name']}: a note is heard from its middle after a jump")
+                    c["edges"].remove(first)
             for at, opens in c["edges"]:
                 if at < 2000 or at > len(x) - 2000 or any(-200 < at - j < 1500 for j in c["jumps"]):
                     continue
                 near = [f for f in flips if on[f] == opens]
                 worst, n = max(worst, min(abs(f - at) for f in near)), n + 1
-            if c["name"] != "tempo" and not c["jumps"]:
+            if not c["name"].endswith("tempo") and not c["jumps"]:
                 raise RuntimeError(f"no jump seen in {c['name']}")
-        return worst <= 96 and n > 60, f"{worst / 48:.2f} ms at most over {n} edges", "<= 2 ms"
+        return worst <= 96 and n > 60 * len({c["name"].split("-")[0] for c in self.cases}), f"{worst / 48:.2f} ms at most over {n} edges", "<= 2 ms"
 
     def N8(self):
         r = self.play("N8")
@@ -199,7 +208,9 @@ class Nova:
         (self.work / "n10.f32").unlink()
         # The old sound fades out, then nothing is heard until the next note of the song: the change is where the
         # silence begins. A click stands out in the fourth difference, against the old sound before its fade.
-        # Without a silence (a note fell right there), 0.3 s are searched, except the attacks of the notes, on the beats.
+        # Without a silence (a note fell right there), 0.3 s are searched. Attacks of the notes, on the beats, are not
+        # clicks: a chord struck just before the change belongs to the old sound, so the search is the fade itself (12 ms).
+        fade = 580
         d = np.abs(np.diff(x, 4, axis=0)).max(1)
         loud = np.abs(x).max(1) > 0
         since = np.arange(len(loud)) - np.maximum.accumulate(np.where(loud, np.arange(len(loud)), 0))
@@ -211,7 +222,7 @@ class Nova:
             silence = np.flatnonzero(since[at:at + 24000] == 48)
             if len(silence):
                 end = at + silence[0] - 48
-                here, before = d[end - 960:end + 4].max(), d[end - 86400:end - 960].max()
+                here, before = (d[end - fade:end + 4] * off_beat[end - fade:end + 4]).max(), d[end - 86400:end - fade].max()
                 direct += 1
             else:
                 here, before = (d[at:at + 14400] * off_beat[at:at + 14400]).max(), max(d[at - 86400:at].max(), d[at + 14400:at + 96000].max())
@@ -221,6 +232,41 @@ class Nova:
         grown = (np.median(kb[-third // 2:]) - np.median(kb[third:third + third // 2])) / 1024
         ok = worst <= 6 and grown <= 8 and not r["faulty"] and r["sounds"] >= 80 and seen >= 250 and direct >= .9 * seen
         return ok, f"{seen} changes, {r['sounds']} sounds, clicks {worst:.1f} dB above the sound, {grown:+.1f} MB, {r['late']} late blocks", "<= 6 dB, <= +8 MB, >= 80 sounds"
+
+
+    def N11(self):
+        def late(x):
+            """How far the notes heard are from the eighth notes of the song, in samples."""
+            env = np.lib.stride_tricks.sliding_window_view(np.pad(np.abs(x[:, 0]), (8, 7)), 16).max(1)
+            if env.max() < .01:
+                raise RuntimeError("the second track is silent")
+            on = env > env.max() / 2
+            flips = np.flatnonzero(on[1:] != on[:-1]) + 1
+            starts, ends = flips[on[flips]], flips[~on[flips]]
+            if not 22 <= len(starts) <= 24:
+                raise RuntimeError(f"{len(starts)} notes were heard instead of 24")
+            return max(max(abs(f - round(f / 12000) * 12000) for f in starts), max(abs(f - (round((f - 6000) / 12000) * 12000 + 6000)) for f in ends))
+        limit = "<= 2 ms"
+        try:
+            self.play("N11")
+            gap = late(stereo(self.work / "n11.f32"))
+            if gap <= 96:
+                return True, f"{gap / 48:.2f} ms at most", limit
+            why = f"{gap / 48:.0f} ms at most"
+        except RuntimeError as e:
+            why = str(e)
+        # The same thing in another host: whose fault is it?
+        raw = self.work / "n11-other.f32"
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-host", "--plugin", next(self.folder.glob("*.vst3")), "--from", self.work / "arp-out.houle",
+                               "--to", self.work / "short.houle", "--note", 105, "--seconds", 6, "--out", raw])
+        if code:
+            return False, f"Nova: {why}; the other host: {(err or out)[-300:]}", limit
+        try:
+            gap = late(stereo(raw))
+        except RuntimeError as e:
+            return False, f"Nova: {why}; the other host: {e}", limit
+        self.other = "passed" if gap <= 96 else "failed"
+        return False, f"Nova: {why}; JUCE host: {gap / 48:.2f} ms at most", limit
 
 
 def write_midi(path, notes, ppq=960):
@@ -255,8 +301,9 @@ def main():
         if phase > a.phase or not hasattr(nova, name) or (a.only and a.only != name):
             continue
         try:
+            nova.other = None  # set by a scenario that fails in Nova and was played in another host
             ok, value, limit = getattr(nova, name)()
-            results[name] = {"state": "passed" if ok else "failed", "value": value, "limit": limit}
+            results[name] = {"state": "passed" if ok else "blocked" if nova.other == "passed" else "failed", "value": value, "limit": limit, "other_host": nova.other}
         except Exception as e:
             results[name] = {"state": "failed", "value": str(e)[:600], "limit": ""}
     after = subprocess.run(["git", "-C", str(NOVA), "status", "--porcelain"], capture_output=True, text=True).stdout

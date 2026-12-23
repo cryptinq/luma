@@ -13,6 +13,11 @@ juce::Array<juce::File> filesOf (const juce::File& folder);
 
 juce::Result saveModule (const juce::File&, const Sound&, int module);
 juce::Result loadModule (const juce::File&, module::Copy&, juce::StringArray& missing); // to be pasted
+juce::File bankFolder (bool clips);                        // the twelve clips, or the twelve arpeggios
+juce::Result saveBank (const juce::File&, const Sound&, bool clips);
+juce::Result loadBank (const juce::File&, Processor&, bool clips, juce::StringArray& missing);
+void setBank (Processor&, const Sound&, bool clips);       // one step of undo, like the next one
+void clearBank (Processor&, bool clips);
 juce::Result saveRack (const juce::File&, const Sound&, int rack);
 juce::Result loadRack (const juce::File&, Processor&, int rack, juce::StringArray& missing); // one step of undo; it replaces what is there
 }

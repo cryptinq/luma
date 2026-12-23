@@ -3,13 +3,18 @@
 
 namespace houle::module
 {
-const char* lockName (int m) { return m == Effects ? "Effects" : name (m); }
+const char* lockName (int m) { return m == Effects ? "Effects" : m == Clips ? "Clips" : m == Arpeggiator ? "Arpeggiator" : name (m); }
+int lockOfModule (int m) { return m < Arp1 ? m : m < Clip1 ? int (Arpeggiator) : m < Fx1 ? int (Clips) : int (Effects); }
 int lockOf (int param)
 {
+    if (param >= P::zoneBase) return OscA + (param - P::zoneBase) / P::ZoneParams;
+    if (param >= P::MidiOut) return -1;
+    if (param >= P::clipBase) return Clips;
+    if (param >= P::arpBase) return Arpeggiator;
     if (P::isFx (param) || param >= P::mixStripBase) return Effects; // the buses go with the racks
     if (const int s = P::stripOf (param); s >= 0) return OscA + s; // each strip with what it carries
     for (int f = 0; f < P::numFilters; ++f) if (param == P::filterPan (f)) return Filter1 + f;
-    for (int m = 0; m < Fx1; ++m) if (param >= first (m) && param < first (m) + size (m)) return m;
+    for (int m = 0; m < Arp1; ++m) if (param >= first (m) && param < first (m) + size (m)) return m;
     return -1;
 }
 
@@ -19,7 +24,7 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
     auto& p = next.patch;
     const auto locked = [&] (int param) { const int m = lockOf (param); return m >= 0 && locks[size_t (m)]; };
     for (int i = 0; i < P::Count; ++i) if (locked (i)) next.values[size_t (i)] = now.values[size_t (i)];
-    for (int m = 0; m < Fx1; ++m)
+    for (int m = 0; m < Arp1; ++m)
     {
         if (! locks[size_t (m)]) continue;
         if (m <= OscC) { p.recordings[size_t (m)] = now.patch.recordings[size_t (m)]; p.tables[size_t (m)] = now.patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) p.remaps[size_t (m) * 2 + s] = now.patch.remaps[size_t (m) * 2 + s]; }
@@ -28,6 +33,8 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
         if (m >= Lfo1) { p.lfos[size_t (m - Lfo1)] = now.patch.lfos[size_t (m - Lfo1)]; p.paths[size_t (m - Lfo1)] = now.patch.paths[size_t (m - Lfo1)]; }
     }
     if (locks[Effects]) p.fx = now.patch.fx;
+    if (locks[Clips]) { p.score.clips = now.patch.score.clips; p.previewClip = now.patch.previewClip; }
+    if (locks[Arpeggiator]) p.score.patterns = now.patch.score.patterns;
 
     // --- Modulations
     const auto drop = [&] (int line) { p.routes[size_t (line)] = Route(); next.values[size_t (P::matrix (line))] = registry()[size_t (P::matrix (line))].defaultNorm(); };
@@ -44,6 +51,8 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
         if (s >= Source::Lfo1 && s < Source::Lfo1 + kNumLfos) return bool (locks[size_t (Lfo1 + s - Source::Lfo1)]);
         if (s >= Source::LfoY1 && s < Source::LfoY1 + kNumLfos) return bool (locks[size_t (Lfo1 + s - Source::LfoY1)]);
         if (s >= Source::Macro1 && s < Source::Macro1 + kNumMacros) return false;
+        if (s == Source::ArpExpression) return bool (locks[Arpeggiator]);
+        if (s == Source::ClipExpression1 || s == Source::ClipExpression2) return bool (locks[Clips]);
         if (s >= Source::OscA && s <= Source::Filter2) return bool (locks[size_t (OscA + s - Source::OscA)]);
         return true;
     };

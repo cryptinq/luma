@@ -812,7 +812,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
           mode (u, P::lfo (l, P::LfoMode), "TRIGGER"), division (u, P::lfo (l, P::LfoDivision), "RATE"), direction (u, P::lfo (l, P::LfoDirection), "DIRECTION"),
           sync (u, P::lfo (l, P::LfoSync), "BPM", "rate in subdivisions of the beat"), triplet (u, P::lfo (l, P::LfoTriplet), "TRIP"), dotted (u, P::lfo (l, P::LfoDotted), "DOT"),
           ten (u, P::lfo (l, P::LfoTimesTen), "x10", "ten times faster, up to 1000 Hz"), host (u, P::lfo (l, P::LfoHost), "ANCHOR", "stays aligned with the song position"),
-          mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"),
+          mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"), swings (u, P::lfo (l, P::LfoSwing), "SWING", "follows the general swing, as the notes do"),
           rate (u, P::lfo (l, P::LfoRate), "RATE"), phase (u, P::lfo (l, P::LfoPhase), "PHASE"), rise (u, P::lfo (l, P::LfoRise), "RISE", "time to reach full depth"),
           delay (u, P::lfo (l, P::LfoDelay), "DELAY"), smooth (u, P::lfo (l, P::LfoSmooth), "SMOOTH"), menu ("SHAPES", [this] { square.isVisible() ? square.showMenu (menu) : editor.showMenu (menu); }, "Library of shapes"),
           snap ("SNAP", [this] { editor.snap = snap.selected = ! snap.selected; snap.repaint(); }, "Points stick to the grid. Alt does the opposite while dragging")
@@ -820,7 +820,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         editor.colour = sourceColour (Source::Lfo1 + l);
         editor.position = [&u, l] { return u.countFrom (Source::Lfo1 + l) > 0 ? u.p.engine.shownLfoPosition (l) : -1.0f; };
         for (juce::Component* c : { (juce::Component*) &editor, (juce::Component*) &mode, (juce::Component*) &division, (juce::Component*) &direction, (juce::Component*) &sync, (juce::Component*) &triplet, (juce::Component*) &dotted,
-                                    (juce::Component*) &ten, (juce::Component*) &host, (juce::Component*) &mono, (juce::Component*) &rate, (juce::Component*) &phase, (juce::Component*) &rise, (juce::Component*) &delay, (juce::Component*) &smooth,
+                                    (juce::Component*) &ten, (juce::Component*) &host, (juce::Component*) &mono, (juce::Component*) &swings, (juce::Component*) &rate, (juce::Component*) &phase, (juce::Component*) &rise, (juce::Component*) &delay, (juce::Component*) &smooth,
                                     (juce::Component*) &menu, (juce::Component*) &snap, (juce::Component*) &type }) addAndMakeVisible (c);
         for (juce::Component* c : { (juce::Component*) &square, (juce::Component*) &tabX, (juce::Component*) &tabY, (juce::Component*) &hand }) addChildComponent (c);
         hand.colour = editor.colour;
@@ -861,7 +861,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
             square.setVisible (two); tabX.setVisible (two); tabY.setVisible (two); hand.setVisible (path); menu.setVisible (! two || path);
         }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
-        rate.setVisible (! s); ten.setVisible (! s);
+        rate.setVisible (! s); ten.setVisible (! s); swings.setVisible (s);
         host.setEnabled (free); host.setAlpha (free ? 1.0f : 0.4f);
         if (const bool env = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() > 0.75f; env != editor.canLoop) { editor.canLoop = env; editor.repaint(); }
     }
@@ -898,7 +898,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         const int h = right.getHeight() / 2, w = right.getWidth() / 3;
         auto top = right.removeFromTop (h);
         phase.setBounds (top.removeFromLeft (w)); rise.setBounds (top.removeFromLeft (w)); delay.setBounds (top.removeFromLeft (w));
-        smooth.setBounds (right.removeFromLeft (w)); rate.setBounds (right.removeFromLeft (w));
+        smooth.setBounds (right.removeFromLeft (w)); swings.setBounds (right.withSizeKeepingCentre (std::min (64, w), 20)); rate.setBounds (right.removeFromLeft (w));
     }
     int index, kind = -1;
     ShapeEditor editor;
@@ -907,7 +907,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
     ModTab tabX, tabY;
     Push hand;
     Choice mode, division, direction;
-    Switch sync, triplet, dotted, ten, host, mono;
+    Switch sync, triplet, dotted, ten, host, mono, swings;
     Floater rate, phase, rise, delay, smooth;
     Push menu, snap;
     juce::OwnedArray<Push> tools, grids;
@@ -977,12 +977,70 @@ void ModPanel::resized()
 }
 
 // --- Voices and keyboard
+RangeBar::RangeBar (Ui& u, int low, int high, const juce::String& title) : Live (u), params { low, high }
+{
+    setWantsKeyboardFocus (true); setTitle (title);
+    setTooltip (title + ". Drag an end, double-click it to type; arrows: the low end, with Shift the high one");
+}
+void RangeBar::tick()
+{
+    const float a = ui.p.parameter (params[0]).getValue(), b = ui.p.parameter (params[1]).getValue();
+    if (juce::exactlyEqual (a, shown[0]) && juce::exactlyEqual (b, shown[1])) return;
+    shown[0] = a; shown[1] = b; repaint();
+}
+void RangeBar::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (theme::well); g.fillRoundedRectangle (r, 2);
+    const float a = r.getX() + shown[0] * r.getWidth(), b = r.getX() + shown[1] * r.getWidth();
+    if (b >= a) { g.setColour (theme::wave.withAlpha (0.28f)); g.fillRect (a, r.getY(), std::max (2.0f, b - a), r.getHeight()); }
+    g.setColour (hasKeyboardFocus (false) ? theme::action : theme::wave);
+    for (float x : { a, b }) g.fillRect (juce::jlimit (r.getX(), r.getRight() - 2, x - 1), r.getY(), 2.0f, r.getHeight());
+    g.setColour (theme::text); g.setFont (theme::value (10.5f));
+    for (int i = 0; i < 2; ++i) g.drawText (ui.p.parameter (params[i]).getCurrentValueAsText(), getLocalBounds().reduced (6, 0), i ? Justification::centredRight : Justification::centredLeft);
+}
+void RangeBar::put (float v) { if (held >= 0) { ui.p.parameter (params[held]).change (juce::jlimit (0.0f, 1.0f, v)); tick(); } }
+void RangeBar::mouseDown (const juce::MouseEvent& e)
+{
+    const float x = float (e.x) / float (std::max (1, getWidth())), a = std::fabs (x - shown[0]), b = std::fabs (x - shown[1]);
+    held = juce::exactlyEqual (a, b) ? (x > shown[0] ? 1 : 0) : a < b ? 0 : 1;
+    if (e.mods.isPopupMenu()) { parameterMenu (ui, params[held], *this); held = -1; return; }
+    gesture = std::make_unique<Gesture> (ui, std::initializer_list<int> { params[held] });
+}
+void RangeBar::mouseDrag (const juce::MouseEvent& e) { if (gesture) put (float (e.x) / float (std::max (1, getWidth()))); }
+void RangeBar::mouseUp (const juce::MouseEvent&) { gesture.reset(); }
+void RangeBar::mouseDoubleClick (const juce::MouseEvent&) { gesture.reset(); if (held >= 0) ui.typeValue (params[held], *this, getLocalBounds()); }
+bool RangeBar::keyPressed (const juce::KeyPress& k)
+{
+    const int d = k.getKeyCode() == juce::KeyPress::rightKey ? 1 : k.getKeyCode() == juce::KeyPress::leftKey ? -1 : 0;
+    if (d == 0) return false;
+    held = k.getModifiers().isShiftDown() ? 1 : 0;
+    const Gesture g (ui, { params[held] });
+    put (ui.p.parameter (params[held]).getValue() + float (d) / 127);
+    return true;
+}
+std::unique_ptr<juce::AccessibilityHandler> RangeBar::createAccessibilityHandler()
+{
+    struct Value final : juce::AccessibilityTextValueInterface
+    {
+        explicit Value (RangeBar& b) : bar (b) {}
+        bool isReadOnly() const override { return true; }
+        juce::String getCurrentValueAsString() const override { return bar.ui.p.parameter (bar.params[0]).getCurrentValueAsText() + " to " + bar.ui.p.parameter (bar.params[1]).getCurrentValueAsText(); }
+        void setValueAsString (const juce::String&) override {}
+        RangeBar& bar;
+    };
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::slider, juce::AccessibilityActions(), juce::AccessibilityHandler::Interfaces { std::make_unique<Value> (*this) });
+}
+
 VoicePanel::VoicePanel (Ui& u)
     : ui (u), mono (u, P::Mono, "MONO"), legato (u, P::Legato, "LEGATO", "tied notes do not restart the envelopes"), always (u, P::PortaAlways, "ALWAYS", "glides even between separate notes"),
       scaled (u, P::PortaScaled, "SCALED", "the glide lasts longer for wider intervals"), time (u, P::PortaTime, "PORTA"), curve (u, P::PortaCurve, "CURVE"), voices (u, P::Polyphony, "POLY"),
+      transpose (u, P::Transpose, "TRANSP", "all the notes received, in semitones"), swing (u, P::SwingAmount, "SWING", "the second of two steps comes late: arpeggiator, clips and LFOs that follow it"),
+      root (u, P::ScaleRoot, {}, "root of the scale"), scale (u, P::ScaleKind, {}, "notes out of the scale go to the nearest one"), unit (u, P::SwingUnit, {}, "the steps that the swing moves"),
+      in (u, P::ScaleIn, "IN", "the notes received are put in the scale"), out (u, P::ScaleOut, "OUT", "what the arpeggiator and the clips play is put in the scale"),
       keys (u.p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
-    for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &legato, (juce::Component*) &always, (juce::Component*) &scaled, (juce::Component*) &time, (juce::Component*) &curve, (juce::Component*) &voices, (juce::Component*) &keys }) addAndMakeVisible (c);
+    for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &legato, (juce::Component*) &always, (juce::Component*) &scaled, (juce::Component*) &time, (juce::Component*) &curve, (juce::Component*) &voices, (juce::Component*) &transpose, (juce::Component*) &swing, (juce::Component*) &root, (juce::Component*) &scale, (juce::Component*) &unit, (juce::Component*) &in, (juce::Component*) &out, (juce::Component*) &keys }) addAndMakeVisible (c);
     keys.setKeyWidth (17);
     keys.setLowestVisibleKey (24);
     keys.setScrollButtonsVisible (true);
@@ -1006,6 +1064,13 @@ void VoicePanel::resized()
     mono.setBounds (top.removeFromLeft (58).reduced (0, 1)); legato.setBounds (top.withTrimmedLeft (4).reduced (0, 1));
     always.setBounds (b.removeFromLeft (58).reduced (0, 1)); scaled.setBounds (b.withTrimmedLeft (4).reduced (0, 1));
     r.removeFromLeft (8);
+    transpose.setBounds (r.removeFromLeft (54));
+    auto s = r.removeFromLeft (170).reduced (0, 5);
+    auto high = s.removeFromTop (s.getHeight() / 2);
+    root.setBounds (high.removeFromLeft (46).reduced (0, 1)); scale.setBounds (high.withTrimmedLeft (4).reduced (0, 1));
+    in.setBounds (s.removeFromLeft (46).reduced (0, 1)); s.removeFromLeft (4); out.setBounds (s.removeFromLeft (52).reduced (0, 1)); unit.setBounds (s.withTrimmedLeft (4).reduced (0, 1));
+    swing.setBounds (r.removeFromLeft (54));
+    r.removeFromLeft (6);
     keys.setBounds (r);
 }
 
@@ -1232,6 +1297,13 @@ GlobalPage::GlobalPage (Ui& u)
         steps.getLast()->colour = theme::wave;
         for (int i = 0; i < P::VaryParams; ++i) addAndMakeVisible (variation.add (new Floater (u, P::vary (s, i), {}, helps[i])));
     }
+    for (int z = 0; z <= P::numOscs; ++z)
+    {
+        const bool a = z == P::numOscs;
+        const auto of = a ? juce::String ("the arpeggiator") : "oscillator " + juce::String::charToString (juce::juce_wchar ('A' + z));
+        addAndMakeVisible (zones.add (new RangeBar (u, a ? int (P::ArpKeyLow) : P::zone (z, P::ZoneKeyLow), a ? int (P::ArpKeyHigh) : P::zone (z, P::ZoneKeyHigh), "Keys of " + of)));
+        addAndMakeVisible (zones.add (new RangeBar (u, a ? int (P::ArpVelLow) : P::zone (z, P::ZoneVelLow), a ? int (P::ArpVelHigh) : P::zone (z, P::ZoneVelHigh), "Velocities of " + of)));
+    }
     calm.setToggleState (u.reducedMotion, juce::dontSendNotification);
     calm.setColour (juce::ToggleButton::textColourId, theme::text);
     calm.setTooltip ("Displays are refreshed four times per second instead of sixty");
@@ -1263,6 +1335,10 @@ void GlobalPage::paint (juce::Graphics& g)
     static constexpr const char* rows[] = { "Pan", "Tune", "Cutoff", "Envelope time" };
     for (int i = 0; i < P::VaryParams; ++i) g.drawText (rows[i], variation[i]->getX() + 3, variation[i]->getY() - 13, 140, 13, Justification::centredLeft);
     g.drawText ("Note", note.getX(), note.getY() - 16, 100, 14, Justification::centredLeft);
+    g.drawText ("Plays with these keys", zones[0]->getX(), zones[0]->getY() - 16, 200, 14, Justification::centredLeft);
+    g.drawText ("and these velocities", zones[1]->getX(), zones[1]->getY() - 16, 140, 14, Justification::centredLeft);
+    static constexpr const char* who[] = { "A", "B", "C", "ARP" };
+    for (int z = 0; z < zones.size() / 2; ++z) g.drawText (who[z], 10, zones[z * 2]->getY(), 28, zones[z * 2]->getHeight(), Justification::centredLeft);
 }
 void GlobalPage::resized()
 {
@@ -1273,6 +1349,12 @@ void GlobalPage::resized()
     a.removeFromTop (14);
     for (auto* c : { &quality, &offline, &steal }) { c->setBounds (a.removeFromTop (36).withWidth (220)); a.removeFromTop (10); }
     same.setBounds (a.removeFromTop (24).withWidth (220));
+    a.removeFromTop (20);
+    for (int z = 0; z < zones.size() / 2; ++z)
+    {
+        auto line = a.removeFromTop (19).withTrimmedLeft (34).withTrimmedBottom (2);
+        zones[z * 2]->setBounds (line.removeFromLeft (200)); zones[z * 2 + 1]->setBounds (line.withTrimmedLeft (6));
+    }
     auto b = r.removeFromLeft (390).withTrimmedTop (44).reduced (10, 6); r.removeFromLeft (8);
     const int h = (b.getHeight() - 24) / 2;
     velocity.setBounds (b.removeFromTop (h)); b.removeFromTop (24); note.setBounds (b);

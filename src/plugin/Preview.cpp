@@ -5,11 +5,11 @@
 
 namespace houle
 {
-const std::vector<Clip>& clips()
+const std::vector<Phrase>& phrases()
 {
-    static const std::vector<Clip> all = []
+    static const std::vector<Phrase> all = []
     {
-        std::vector<Clip> v;
+        std::vector<Phrase> v;
         v.push_back ({ "One note", 4, { { 0, 3.5, 48, 100 } } });
         v.push_back ({ "Slow chords", 16, {} });
         const int chords[4][4] = { { 48, 55, 60, 63 }, { 44, 51, 60, 63 }, { 51, 55, 58, 65 }, { 46, 53, 58, 62 } };
@@ -28,10 +28,10 @@ const std::vector<Clip>& clips()
     }();
     return all;
 }
-int clipFor (const std::string& c)
+int phraseFor (const std::string& c)
 {
     const char* want = c == "Bass" ? "Bass line" : c == "Lead" ? "Melody" : c == "Pad" || c == "Texture" ? "Slow chords" : c == "Pluck" ? "Arpeggio" : c == "Percussion" ? "Hits" : c == "Sequence" ? "One note" : "Stabs";
-    for (size_t i = 0; i < clips().size(); ++i) if (std::string (clips()[i].name) == want) return int (i);
+    for (size_t i = 0; i < phrases().size(); ++i) if (std::string (phrases()[i].name) == want) return int (i);
     return 0;
 }
 
@@ -51,8 +51,8 @@ int Preview::add (MidiEvent* e, int count, int room, int n, double rate, double 
         for (auto& h : held) if (h.key >= 0) end (h, 0);
         clip = wanted.load (std::memory_order_relaxed); beat = 0; next = 0;
     }
-    if (clip < 0 || clip >= int (clips().size()) || ! (rate > 0 && bpm > 1 && bpm < 10000)) return count;
-    const auto& c = clips()[size_t (clip)];
+    if (clip < 0 || clip >= int (phrases().size()) || ! (rate > 0 && bpm > 1 && bpm < 10000)) return count;
+    const auto& c = phrases()[size_t (clip)];
     const double each = bpm / (60 * rate), length = n * each, hair = each * 1e-3; // in quarter notes; what falls on the edge is for the next block
     for (auto& h : held) if (h.key >= 0) { if (h.left < length) end (h, std::min (n - 1, int (h.left / each + 1e-3))); else h.left -= length; }
     for (double from = 0; from < length;)

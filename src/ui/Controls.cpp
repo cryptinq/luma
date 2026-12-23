@@ -59,7 +59,7 @@ void Floater::paintField (juce::Graphics& g)
         const juce::Graphics::ScopedSaveState s (g);
         g.reduceClipRegion (shape);
         g.setColour (theme::wave.withAlpha (0.28f * strength)); g.fillRect (d.withWidth (d.getWidth() * v));
-        if (ui.isModulated (param.index)) { g.setColour (theme::text); g.fillRect (d.getX() + d.getWidth() * ui.now (param.index) - 0.75f, d.getY(), 1.5f, d.getHeight()); }
+        if (ui.isModulated (param.index) || ui.p.engine.shownDriven (param.index)) { g.setColour (theme::text); g.fillRect (d.getX() + d.getWidth() * ui.now (param.index) - 0.75f, d.getY(), 1.5f, d.getHeight()); }
         const auto lines = ui.routesTo (param.index);
         const float each = d.getWidth() / float (std::max<size_t> (1, lines.size()));
         for (size_t k = 0; k < lines.size(); ++k)
@@ -103,7 +103,7 @@ void Floater::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float>::leftTopRightBottom (d.getX(), y (std::max (v, zero)), d.getRight(), y (std::min (v, zero))));
         g.setColour (theme::wave.withMultipliedAlpha (strength));
         g.fillRect (d.getX(), juce::jlimit (d.getY(), d.getBottom() - 2, y (v) - 1), d.getWidth(), 2.0f);
-        if (ui.isModulated (param.index))
+        if (ui.isModulated (param.index) || ui.p.engine.shownDriven (param.index))
         {
             g.setColour (theme::text);
             g.fillRect (d.getX(), y (ui.now (param.index)) - 0.75f, d.getWidth(), 1.5f);
