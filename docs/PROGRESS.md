@@ -72,5 +72,6 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est l
 | 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Houle » |
 | 9 Contenu pour la 1.0 : 80 tables, 30 bruits, 20 réponses, 60 formes et motifs, 200 presets | fait | `factory_content`, `factory_presets`, `tools/factory/` |
 | 12 Installateurs provisoires | fait | `tools/package.py`, CI |
+| 11 Rendus de référence, états conservés de la 0.5 | fait | `reference_renders`, `old_projects` |
 | 12 Livraison : documentation, licences, installateurs définitifs | fait | `README.md`, `README.fr.md`, `docs/GUIDE.md`, `CHANGELOG.md`, `licences`, `tools/package.py` |
 | 5.2 `fuzz` : dix minutes de paramètres, MIDI et presets au hasard | fait | `fuzz` |

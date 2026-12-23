@@ -15,6 +15,18 @@
 #include "ui/Curves.h"
 using namespace houle;
 
+namespace houle { template <class T> struct SlotProbe { static void announce (Slot<T>& s, const T* p) { s.inUse = p; } }; }
+TEST_CASE ("What the audio thread announces too late is not read", "[quick]")
+{
+    // It had looked, then something else was published: it announces what is gone already, and will look again.
+    Slot<int> s; auto first = std::make_shared<const int> (1), second = std::make_shared<const int> (2);
+    s.publish (first); s.adopt(); CHECK (s.used() == first);
+    s.publish (second); const int* gone = second.get(); std::weak_ptr<const int> there = second; second.reset();
+    s.publish (std::make_shared<const int> (3)); CHECK (there.expired());
+    SlotProbe<int>::announce (s, gone); CHECK (s.used() == nullptr);
+    CHECK (*s.adopt() == 3); CHECK (*s.used() == 3);
+}
+
 namespace
 {
 struct Home // a folder of Houle's own, gone with the test

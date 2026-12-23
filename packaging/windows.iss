@@ -29,6 +29,7 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "License.txt"
 Source: "..\tools\factory\LICENSE.txt"; DestDir: "{app}"; DestName: "License of the content.txt"
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"; DestName: "Third-party licenses.md"
 Source: "..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide.md"
+Source: "..\README.fr.md"; DestDir: "{app}"; DestName: "Lisez-moi.md"
 Source: "..\CHANGELOG.md"; DestDir: "{app}"; DestName: "Changes.md"
 
 [Icons]

@@ -321,6 +321,12 @@ void PianoRoll::fit()
     for (auto& n : now->notes) { low = std::min (low, n.key); high = std::max (high, n.key); }
     const int rows = std::max (1, int (float (notesArea().getHeight()) / rowHeight));
     top = low > high ? 60 + rows / 2 : (low + high + rows) / 2;
+    if (high - low >= rows) // they do not all fit: where most of them are
+    {
+        int most = -1;
+        for (int t = low + rows - 1; t <= high; ++t)
+            if (const int n = int (std::count_if (now->notes.begin(), now->notes.end(), [&] (auto& x) { return x.key <= t && x.key > t - rows; })); n > most) { most = n; top = t; }
+    }
     clampView();
     repaint();
 }

@@ -181,7 +181,7 @@ void Content::resized()
     for (auto* t : tabs) { t->setBounds (x, 11, 52, 26); x += 54; }
     undo->setBounds (788, 12, 50, 24); redo->setBounds (841, 12, 50, 24); init->setBounds (897, 12, 44, 24);
     take->setBounds (956, 12, 74, 24); meter->setBounds (1038, 4, 86, 42);
-    volume->setBounds (1128, 0, 64, 48);
+    volume->setBounds (1128, 2, 64, 46);
     for (auto* p : pages) p->setBounds (8, 56, width - 16, 416);
     tableEditor->setBounds (8, 56, width - 16, 636);
     browser->setBounds (8, 56, width - 16, 416);

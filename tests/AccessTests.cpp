@@ -47,9 +47,16 @@ TEST_CASE ("text_contrast", "[quick]")
             {
                 ++faint;
                 const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 4.0f);
-                double best = 1;
-                for (int y = 0; y < image.getHeight(); ++y) for (int x = 0; x < image.getWidth(); ++x) if (const auto q = image.getPixelAt (x, y); q.getAlpha() > 0) best = std::max (best, contrast (q.withMultipliedAlpha (c.getAlpha()), panel));
-                CAPTURE (page, c.getTitle()); CHECK (best >= 4.5); least = std::min (least, best);
+                // Each line of text on its own: a bright outline does not make up for it.
+                const auto line = [&] (juce::Rectangle<int> r)
+                {
+                    double best = 1;
+                    for (int y = r.getY() * 4; y < r.getBottom() * 4; ++y) for (int x = r.getX() * 4; x < r.getRight() * 4; ++x) if (const auto q = image.getPixelAt (x, y); q.getAlpha() > 0) best = std::max (best, contrast (q.withMultipliedAlpha (c.getAlpha()), panel));
+                    CAPTURE (page, c.getTitle(), r.toString()); CHECK (best >= 4.5); least = std::min (least, best);
+                };
+                auto r = c.getLocalBounds();
+                if (dynamic_cast<Floater*> (&c)) { line (r.removeFromBottom (12)); if (c.getHeight() >= 54) line (r.removeFromBottom (12)); }
+                else line (r.reduced (3));
             }
             for (auto* k : c.getChildren()) visit (*k);
         };

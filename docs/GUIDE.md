@@ -55,6 +55,7 @@ Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to 
 ## GLOBAL
 
 - **MPE**: each note has its own bend, pressure and vertical axis (*MPE X*, *Y* and *Z* in the matrix). BEND must match your controller: 48 semitones for most of them. Most controllers say by themselves how many channels they use, and the switch follows. Your music software must pass the channels through:
+  (tried with Nova and with the test hosts of this project; the lines below follow the documentation of each program and have not been tried)
   - *Bitwig Studio*: the plug-in is recognised, or tick *Use MPE* in the device.
   - *Ableton Live 11 or later*: right-click the title of the device, *Enable MPE Mode*.
   - *Cubase, Nuendo*: Note Expression is sent as MIDI channels; set the input of the track to *MPE input*, or *Any* channel.

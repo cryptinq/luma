@@ -218,3 +218,6 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **La en Hz** : sans effet quand une session MTS-ESP donne les hauteurs, puisqu'elle fixe déjà la fréquence de chaque note.
 - **Dernière prise** : une seconde de silence arrête l'enregistrement. Ce qui a été joué reste disponible aussi longtemps qu'on veut.
 - **JPEG** : la bibliothèque de l'Independent JPEG Group vient avec JUCE. Son texte et sa phrase obligatoire sont dans `THIRD_PARTY.md`, comparé à l'inventaire de JUCE à chaque vérification.
+- **Rendus de référence** : `tests/references` garde 13 sons courts, comparés à −80 dB (RMS, par rapport au son). Après un changement voulu du son : `HOULE_WRITE_REFERENCES=1 houle-tests reference_renders`.
+- **Projets de la 0.5** : `tests/fixtures/0.5` contient sept états enregistrés par la vraie version 0.5, et leur rendu par cette version. La 1.0 en redonne six à −140 dB près. Le septième, « Night Watch », n'est comparé que réglage par réglage : au septième tour d'un LFO libre qui tombe juste sur une frontière entre deux pas, l'arrondi change le pas, soit 0,33 ms une fois en 1,5 s.
+- **Annulation** : les tables d'usine restent de toute façon en mémoire ; une étape les cite au lieu d'en garder une copie.

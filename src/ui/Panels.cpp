@@ -334,7 +334,6 @@ void OscPanel::resized()
     if (expanded)
     {
         kind.setBounds (top.removeFromLeft (82)); top.removeFromLeft (4);
-        if (cycles) { view.setBounds (top.removeFromRight (30)); top.removeFromRight (4); smooth.setBounds (top.removeFromRight (58)); top.removeFromRight (4); }
         track.setBounds (top.removeFromRight (36)); top.removeFromRight (4);
         if (cycles) { edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4); }
         next.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
@@ -355,6 +354,7 @@ void OscPanel::resized()
     const int row = 60, w = r.getWidth() / 8;
     auto low = r.removeFromBottom (row + 22), second = r.removeFromBottom (row), top1 = r.removeFromBottom (row);
     wave.setBounds (r.withTrimmedBottom (4)); recording.setBounds (wave.getBounds());
+    if (cycles) { auto corner = wave.getBounds().reduced (4).withHeight (20); view.setBounds (corner.removeFromRight (30)); corner.removeFromRight (4); smooth.setBounds (corner.removeFromRight (58)); view.toFront (false); smooth.toFront (false); }
     const auto line = [&] (juce::Rectangle<int>& l, std::initializer_list<int> which) { for (int i : which) knobs[i]->setBounds (l.removeFromLeft (w)); };
     const auto pair = [] (juce::Rectangle<int> l, juce::Component& a, juce::Component& b) { a.setBounds (l.removeFromTop (30).reduced (2, 0)); b.setBounds (l.removeFromTop (30).reduced (2, 0)); };
     for (int i : { 15, 16 }) knobs[i]->setBounds (top1.withWidth (w));

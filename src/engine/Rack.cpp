@@ -57,7 +57,7 @@ void Racks::collect()
     plans.collect();
     const uint32_t done = settled.load (std::memory_order_acquire);
     // Neither does it know what came and went while it was not running: the plans after the one it holds, but the last.
-    const auto* held = plans.used();                 // in this order: what it held before is in `seen`
+    const auto held = plans.used();                  // in this order: what it held before is in `seen`
     const uint32_t known = std::max (held ? held->serial : 0, seen.load (std::memory_order_seq_cst));
     old.erase (std::remove_if (old.begin(), old.end(), [&] (auto& o) { return int32_t (done - o.until) >= 0 || int32_t (o.from - known) > 0; }), old.end());
 }

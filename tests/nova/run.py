@@ -222,6 +222,8 @@ class Nova:
             silence = np.flatnonzero(since[at:at + 24000] == 48)
             if len(silence):
                 end = at + silence[0] - 48
+                if off_beat[end - fade:end + 4].mean() < .5:
+                    continue  # hidden by the attack of a note: not measured, not counted
                 here, before = (d[end - fade:end + 4] * off_beat[end - fade:end + 4]).max(), d[end - 86400:end - fade].max()
                 direct += 1
             else:

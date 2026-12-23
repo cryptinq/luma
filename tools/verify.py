@@ -87,6 +87,8 @@ MEASURES = [
     (11, "sequence_jumps", "<=", 1, "samples"),
     (11, "sequence_blocks", "<=", -100, "dB"),
     (11, "sequence_fuzz", "<=", 0, "faults"),
+    (12, "reference_renders", "<=", -80, "dB"),
+    (12, "old_projects", "<=", -80, "dB"),
     (12, "tuning_files", "<=", 1, "cents"),
     (12, "mpe", "<=", 1, "cents"),
     (12, "factory_content", "<=", 0, "faults"),
@@ -271,6 +273,9 @@ def bundle(b):
 def papers():
     code, out = run([sys.executable, ROOT / "tools/licences.py", "--check"])
     row("licences", "complete" if code == 0 else out.strip()[:60], "THIRD_PARTY.md matches the dependencies", code == 0)
+    lost = [f"{f.name}: {link}" for f in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")] if f.name != "SPEC.md"
+            for link in re.findall(r"\]\(([^)#\s]+)[^)]*\)", f.read_text("utf-8")) if "://" not in link and not link.startswith("mailto:") and not (f.parent / link).exists()]
+    row("links of the documents", ", ".join(lost)[:60] or "all there", "every file exists", not lost)
 
 
 def hosts(b):
