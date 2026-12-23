@@ -54,6 +54,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
             if (which != P::OscType) rec (P::OscType, float (which >= P::SetTimbre ? P::TypeMultisample : P::TypeSample));
             rec (P::RecMode, float (which == P::RecEnd || which == P::RecMode ? ReadMode::OneShot : ReadMode::Forward));
             rec (P::RecLoopStart, 0.05f); rec (P::RecLoopEnd, 0.2f);
+            if (which == P::RecEnd) rec (P::RecSpeed, 3); // the notes reach the end
             if (which == P::RecSliceKey || which == P::RecSliceToEnd) rec (P::RecSlicing, P::SliceKeys);
             if (which == P::RecSlice) rec (P::RecSlicing, P::SliceOne);
             if (which >= P::SetDelay) { rec (P::SetOwnEnv, 1); rec (P::SetAttack, 0.05f); rec (P::SetHold, 0.05f); rec (P::SetDecay, 0.1f); rec (P::SetSustain, 0.4f); rec (P::SetRelease, 0.1f); }

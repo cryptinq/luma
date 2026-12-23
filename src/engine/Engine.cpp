@@ -918,6 +918,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
     for (auto& l : r.layers)
     {
         if (! l.sample) continue;
+        if (! l.waits && ! l.osc.sounding()) { l.sample = nullptr; continue; } // it came to its end
         const auto* z = l.zone;
         float gain = l.level, side = pan;
         to.on = on && ! l.leaving;

@@ -149,3 +149,14 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Dosages du mixeur** : une bande a une destination principale avec son dosage, plus des envois dosés vers Bus 1, Bus 2 et Direct. Les quatre mélanges sont donc tous réglables en même temps.
 - **Décaleur réinjecté** : le gain de sa boucle est ramené sous 1, quel que soit l'équilibre des deux bandes. Même à 100 %, les répétitions finissent par s'éteindre.
 - **Réponses de convolution** : découpées en fond quand on dépose un fichier ou qu'on parcourt les presets. Quand l'hôte rend un projet, c'est fait dans son appel : un export peut partir juste après et doit déjà tout entendre.
+
+## Phase 9 : enregistrements
+
+- **Lecture** : l'enregistrement est gardé en plusieurs débits déjà filtrés, comme le bruit. Transposer vers le haut choisit un débit plus bas : pas de repliement, et un coût constant.
+- **Raccord de boucle** : les deux bouts se croisent à niveau constant, calculé d'après leur ressemblance. Quand la lecture se retourne, le point de départ est cherché, dans un cycle, là où les deux sens se ressemblent le plus. Sans cela, les deux ondes s'annulent en partie (raccord à −54 dB au lieu de −74 dB).
+- **Boucle courte** : un fondu plus long que ce qui précède la boucle prend le son de la boucle elle-même.
+- **Marques** : elles tombent au passage par zéro le plus proche. Maj les laisse libres.
+- **Tranche par touche** : jouée à sa hauteur d'origine. « Une tranche » suit le clavier.
+- **SFZ** : lu sans JUCE. Ce qui n'est pas suivi est signalé, jamais ignoré en silence. Les noms de fichiers sont cherchés sans tenir compte de la casse, car beaucoup de banques viennent d'autres systèmes.
+- **Sons intégrés** : en FLAC 24 bits dans l'état. Au-delà d'un pas de 24 bits, rien n'est perdu.
+- **Petits réglages** : sous 40 pixels de haut, un potentiomètre devient un champ avec sa valeur. Un disque de 8 pixels ne se lit pas.

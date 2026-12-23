@@ -29,6 +29,8 @@ public:
 
 private:
     bool compact() const { return caption.isNotEmpty() && getHeight() < 54; } // one line of text: the caption, or the value under the mouse
+    bool flat() const { return caption.isNotEmpty() && getHeight() < 40; }      // too low for a disc: a field, its modulations side by side under it
+    void paintField (juce::Graphics&);
     void tick() override;
     void set (float norm);
     void editText();

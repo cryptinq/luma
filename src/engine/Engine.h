@@ -191,7 +191,7 @@ private:
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
     std::array<std::array<std::atomic<float>, 2>, kNumLfos> shownOuts {};
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
-    std::array<std::atomic<float>, P::numOscs> shownPlaces {};
+    std::array<std::atomic<float>, P::numOscs> shownPlaces { -1.0f, -1.0f, -1.0f };
     std::array<std::atomic<int>, P::numOscs> shownZones {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};

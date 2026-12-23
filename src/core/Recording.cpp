@@ -16,6 +16,24 @@ void RecordingOsc::leap (const Sample& s, Lane& v, double to, int way, double le
     v.old = v.at; v.oldWay = v.way; v.left = 1;
     length = std::max (8.0, length);
     v.dleft = float (-1 / length); // over `length` samples of the output
+    if (way != v.way && fade > 32)
+    {
+        // Turning round, the wave goes back against itself. Within a cycle, it leaves from where both agree best.
+        const double reach = std::min ({ perCycle, fade * 0.5, 512.0 }), old = v.at, go = v.speed * length / 24;
+        double best = -1e30, chosen = to;
+        for (int i = 0; i < 32; ++i)
+        {
+            const double from = to + double (way) * (v.speed >= 0 ? 1 : -1) * reach * i / 32;
+            double sum = 0;
+            for (int k = 4; k < 20; ++k)
+            {
+                const int p = clamp (int (old + go * k * v.way), 0, int (size) - 1), q = clamp (int (from + go * k * way), 0, int (size) - 1);
+                sum += double (s.channel (0)[p]) * double (s.channel (0)[q]) + double (s.channel (1)[p]) * double (s.channel (1)[q]);
+            }
+            if (sum > best) { best = sum; chosen = from; }
+        }
+        to = clamp (chosen, 0.0, size - 1);
+    }
     v.at = to; v.way = way;
     // Two alike sounds add up, two unlike ones do not: what both have in common tells how loud their sum is.
     double both = 0, one = 1e-12, two = 1e-12;
@@ -25,7 +43,7 @@ void RecordingOsc::leap (const Sample& s, Lane& v, double to, int way, double le
         const int a = clamp (int (v.old + go * v.oldWay), 0, int (size) - 1), b2 = clamp (int (v.at + go * v.way), 0, int (size) - 1);
         for (int c = 0; c < 2; ++c) { const double x = double (s.channel (c)[a]), y = double (s.channel (c)[b2]); both += x * y; one += x * x; two += y * y; }
     }
-    v.alike = float (clamp (both / std::sqrt (one * two), 0.0, 1.0));
+    v.alike = float (clamp (both / std::sqrt (one * two), -0.5, 1.0));
 }
 
 void RecordingOsc::step (const Sample& s, const UnisonLayout& u, const RecordingTargets& to, int samples) noexcept

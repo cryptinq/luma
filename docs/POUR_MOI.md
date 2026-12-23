@@ -2,7 +2,7 @@
 
 Rien ici ne bloque le développement.
 
-- **Minutes GitHub Actions.** Le dépôt est privé : Windows compte double et macOS dix fois. Je limite la CI aux fins de phase. Vérifie ton quota et ton plafond de dépense dans *Settings → Billing*.
+- **Minutes GitHub Actions.** Le dépôt est privé : Windows compte double et macOS dix fois. Je limite la CI aux fins de phase. Vérifie ton quota et ton plafond de dépense dans *Settings → Billing*. **Bloqué depuis le 23 décembre 2026 : GitHub refuse de lancer les travaux (« recent account payments have failed or your spending limit needs to be increased »). Il faut régler le paiement ou relever le plafond, puis relancer : `gh workflow run ci.yml --ref main`.**
 - **Nom définitif et identifiants** (`cmake/Product.cmake`) : à figer avant la première version publique.
 - **Signature** : compte Apple Developer (macOS) et certificat de signature (Windows), si tu en veux.
 - **Publication** : rendre le dépôt public et publier une version restent à ta main.
@@ -39,5 +39,11 @@ Rien ici ne bloque le développement.
 - Pour chaque catégorie, dis-moi si le niveau te semble égal d'un preset à l'autre : il est réglé sur la crête, pas à l'oreille.
 - RANDOM et HYBRID, dix fois chacun : combien de résultats sont utilisables ?
 - Pendant l'écoute, tourne les quatre premières macros.
+
+**Phase 9.** Page OSC, menu de type de l'oscillateur A.
+- Sample : dépose une boucle de batterie, choisis SLICES « One per Key » et joue à partir de C2. Les attaques doivent être franches.
+- Sample : dépose un son tenu, menu de l'affichage, recherche de boucle, puis Forward et Ping-Pong avec FADE à 30 %. Entends-tu le raccord ?
+- Multisample : charge un SFZ que tu connais et compare-le à ton lecteur habituel. Dis-moi ce qui diffère (niveau, vélocité, enveloppe).
+- Banques gratuites pour essayer : VCSL (Versilian Community Sample Library, CC0, dépôt GitHub `sgossner/VCSL`) et FreePats (`freepats.zenvoid.org`, licence indiquée pour chaque instrument, souvent CC0). Rien n'est joint à Houle : vérifie la licence avant d'en redistribuer.
 
 **Installateurs.** Chaque passage de la CI sur `main` en produit pour les trois systèmes (onglet *Actions*, *Artifacts*). Ils ne sont pas signés : macOS demande d'autoriser le `.pkg` dans *Réglages → Confidentialité et sécurité*, et Windows affiche SmartScreen. Rien n'est publié.

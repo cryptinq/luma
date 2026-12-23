@@ -146,13 +146,13 @@ void RecordingView::drawRecording (juce::Graphics& g)
 
 juce::Rectangle<float> RecordingView::zoneArea (const Zone& z) const
 {
-    const auto r = getLocalBounds().toFloat().reduced (6);
+    const auto r = getLocalBounds().toFloat().reduced (6).withTrimmedTop (12);
     const float w = r.getWidth() / 128, h = r.getHeight() / 128;
     return { r.getX() + float (z.lowKey) * w, r.getBottom() - float (z.highVelocity + 1) * h, float (std::max (1, z.highKey - z.lowKey + 1)) * w, float (std::max (1, z.highVelocity - z.lowVelocity + 1)) * h };
 }
 void RecordingView::drawZones (juce::Graphics& g)
 {
-    const auto r = getLocalBounds().toFloat().reduced (6);
+    const auto r = getLocalBounds().toFloat().reduced (6).withTrimmedTop (12);
     g.setFont (theme::label (12));
     if (! seenInstrument) { g.setColour (theme::dim); g.drawText ("Drop an SFZ file here, or click to choose one", getLocalBounds(), Justification::centred); return; }
     if (seenInstrument->zones.empty()) { g.setColour (theme::text); g.drawFittedText (utf8 (seenInstrument->name) + " was not found:\n" + utf8 (seenInstrument->file), getLocalBounds().reduced (12).withTrimmedBottom (24), Justification::centred, 3); return; }
@@ -171,10 +171,11 @@ void RecordingView::drawZones (juce::Graphics& g)
         const auto a = zoneArea (z);
         g.setColour (theme::action.withAlpha (place >= 0 ? 0.75f : 0.4f)); g.fillRect (a);
         g.setColour (theme::text); g.setFont (theme::value (10));
-        g.drawText (utf8 (z.sample->name()) + "  " + keyName (z.lowKey) + " - " + keyName (z.highKey), getLocalBounds().reduced (8, 4), Justification::topLeft, true);
+        g.drawText (utf8 (z.sample->name()) + "  " + keyName (z.lowKey) + " - " + keyName (z.highKey), getLocalBounds().reduced (6, 3), Justification::topLeft, true);
+        return;
     }
     g.setColour (theme::dim); g.setFont (theme::value (10));
-    g.drawText (juce::String (all.size()) + (all.size() == 1 ? " zone, " : " zones, ") + juce::String (seenInstrument->memory() / 1048576, 0) + " MB", getLocalBounds().reduced (8, 3), Justification::bottomRight, false);
+    g.drawText (juce::String (all.size()) + (all.size() == 1 ? " zone, " : " zones, ") + juce::String (std::max (1, int (std::lround (seenInstrument->memory() / 1048576)))) + " MB", getLocalBounds().reduced (6, 3), Justification::topLeft, true);
 }
 
 RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) const
@@ -450,7 +451,7 @@ RecordingPart::RecordingPart (Ui& u, int o)
     for (juce::Component* c : { (juce::Component*) &view, (juce::Component*) &mode, (juce::Component*) &how, (juce::Component*) &leave, (juce::Component*) &toEnd, (juce::Component*) &ownEnv, (juce::Component*) &locate }) addChildComponent (c);
     view.setVisible (true);
     const auto add = [&] (juce::OwnedArray<Floater>& to, int p, const char* c, const char* h) { addChildComponent (to.add (new Floater (u, P::osc (o, p), c, h))); };
-    add (marks, RecStart, "START", "where a note begins"); add (marks, RecEnd, "END", "where it stops"); add (marks, RecLoopStart, "LOOP IN", "where the loop begins"); add (marks, RecLoopEnd, "LOOP OUT", "where it turns back"); add (marks, RecFade, "FADE", "how long both ends of the loop are heard together");
+    add (marks, RecStart, "START", "where a note begins"); add (marks, RecEnd, "END", "where it stops"); add (marks, RecLoopStart, "IN", "where the loop begins"); add (marks, RecLoopEnd, "OUT", "where it turns back"); add (marks, RecFade, "FADE", "how long both ends of the loop are heard together");
     add (sliced, RecSliceKey, "KEY", "the key of the first slice"); add (sliced, RecSlice, "SLICE", "which one is played");
     add (envelope, SetDelay, "DELAY", "before the envelope begins"); add (envelope, SetAttack, "ATTACK", ""); add (envelope, SetHold, "HOLD", ""); add (envelope, SetDecay, "DECAY", ""); add (envelope, SetSustain, "SUSTAIN", ""); add (envelope, SetRelease, "RELEASE", "");
 }
@@ -461,7 +462,7 @@ void RecordingPart::tick()
     const bool gone = i && i->zones.empty();
     if (now (OscType) != type || now (RecSlicing) != slicing || (now (SetOwnEnv) != 0) != own || gone != lost)
     {
-        if (now (OscType) != type) { ++request; loading = {}; }
+        if (type >= 0 && now (OscType) != type) { ++request; loading = {}; }
         type = now (OscType); slicing = now (RecSlicing); own = now (SetOwnEnv) != 0; lost = gone;
         arrange();
     }
@@ -485,7 +486,7 @@ void RecordingPart::resized()
     if (type == TypeMultisample)
     {
         ownEnv.setBounds (low.removeFromLeft (72).reduced (0, 5)); low.removeFromLeft (6);
-        for (auto* e : envelope) e->setBounds (low.removeFromLeft (low.getWidth() / (envelope.size() - envelope.indexOf (e))));
+        for (auto* e : envelope) e->setBounds (low.removeFromLeft (low.getWidth() / (envelope.size() - envelope.indexOf (e))).withTrimmedRight (3));
         return;
     }
     mode.setBounds (low.removeFromLeft (86)); low.removeFromLeft (4);
@@ -493,7 +494,7 @@ void RecordingPart::resized()
     const auto switches = low.removeFromRight (52).reduced (0, 5);
     leave.setBounds (switches); toEnd.setBounds (switches); low.removeFromRight (4);
     for (auto* s : sliced) s->setBounds (low.withWidth (70));
-    for (auto* m : marks) m->setBounds (low.removeFromLeft (low.getWidth() / (marks.size() - marks.indexOf (m))));
+    for (auto* m : marks) m->setBounds (low.removeFromLeft (low.getWidth() / (marks.size() - marks.indexOf (m))).withTrimmedRight (2));
 }
 void RecordingPart::paint (juce::Graphics&) {}
 

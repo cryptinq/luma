@@ -1,4 +1,5 @@
 #include "Helpers.h"
+#include <catch2/catch_approx.hpp>
 #include "UserFolder.h"
 #include "core/Number.h"
 #include "core/Recording.h"
@@ -87,7 +88,7 @@ TEST_CASE ("sample_reading", "[quick]")
             CHECK (c < -60);
             worst = std::max (worst, c);
             off = std::max (off, std::fabs (analysis::cents (analysis::pitch (r.l.data() + 4800, size_t (std::min (0.3, over - 0.12) * 48000), 48000, hz), hz)));
-            if (mode == ReadMode::OneShot) CHECK (level (r, over + 0.05, std::min (2.9, over + 0.5)) < 1e-6); else CHECK (level (r, 2.5, 2.8) > 0.3);
+            if (mode == ReadMode::OneShot) CHECK (level (r, over + 0.05, std::min (2.9, over + 0.5)) < 1e-6); else CHECK (level (r, 2.5, 2.8) == Catch::Approx (0.25).epsilon (0.01)); // half a volt of sine, 3 dB down in the main volume
         }
     measure ("sample_loops", worst, "<=", -60, "dB");
     measure ("sample_tuning", off, "<=", 1, "cents");
@@ -258,7 +259,7 @@ TEST_CASE ("An instrument: the right recording for each note", "[quick]")
     const auto slow = with ({ { 0, 0.6, 48 } }, [] (Engine& e, Patch&) { put (e, P::env (0, P::EnvRelease), 2); });
     CHECK (level (slow, 0.04, 0.06) < 0.25 * level (slow, 0.45, 0.55)); CHECK (level (slow, 0.85, 0.95) < 1e-6);
     const auto ours = with ({ { 0, 0.6, 48 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetOwnEnv), 1); put (e, P::osc (0, P::SetDelay), 0.2f); });
-    CHECK (level (ours, 0, 0.19) == 0); CHECK (level (ours, 0.25, 0.5) > 0.2);
+    CHECK (level (ours, 0, 0.19) == 0); CHECK (level (ours, 0.25, 0.5) == Catch::Approx (0.2).epsilon (0.01));
     // Louder when it is played louder.
     i->zones[0].env = {}; i->zones[0].velocity = 1;
     CHECK (std::fabs (level (with ({ { 0, 0.5, 48, 127 } }), 0.1, 0.4) / level (with ({ { 0, 0.5, 48, 64 } }), 0.1, 0.4) - std::pow (127.0 / 64, 2)) < 0.05);
@@ -344,8 +345,9 @@ TEST_CASE ("Instruments on the disk, and in a sound", "[quick]")
         juce::MemoryBlock data; state::write (s, x, data);
         Sound t; REQUIRE (state::read (data.getData(), int (data.getSize()), t, x));
         CHECK (x.missing.isEmpty());
+        juce::String error; const auto original = state::loadSample (folder.getChildFile ("Samples/Pad A.wav"), error); REQUIRE (original);
         const auto& a = t.patch.recordings[1];
-        REQUIRE (a.sample); REQUIRE (a.instrument); CHECK (a.slices == s.patch.recordings[1].slices); CHECK (a.sample->length() == pad->length()); CHECK (std::equal (a.sample->channel (0), a.sample->channel (0) + 100, state::loadSample (folder.getChildFile ("Samples/Pad A.wav"), x.missing.getReference (0) = {})->channel (0)));
+        REQUIRE (a.sample); REQUIRE (a.instrument); CHECK (a.slices == s.patch.recordings[1].slices); CHECK (a.sample->length() == pad->length()); for (int i = 0; i < 100; ++i) CHECK (std::fabs (a.sample->channel (0)[i] - original->channel (0)[i]) < 3e-7f); // a step of 24 bits
         REQUIRE (a.instrument->zones.size() == 2); CHECK (a.instrument->name == "Set"); CHECK (a.instrument->zones[1].lowKey == 71); CHECK (a.instrument->zones[0].loopEnd == r.instrument->zones[0].loopEnd);
         // Cut anywhere: refused, never a crash.
         for (size_t n = 0; n < data.getSize(); n += 1 + data.getSize() / 97) { Sound u; state::Extras y; state::read (data.getData(), int (n), u, y); }
@@ -356,7 +358,7 @@ TEST_CASE ("Instruments on the disk, and in a sound", "[quick]")
     const auto moved = home.at.getChildFile ("moved");
     REQUIRE (folder.getChildFile ("Samples").moveFileTo (moved));
     const auto gone = state::loadInstrument (file);
-    CHECK (! gone.instrument); CHECK (gone.error.contains ("Pad") == gone.error.containsIgnoreCase ("pad a")); CHECK (gone.missing.size() == 2);
+    CHECK (! gone.instrument); INFO (gone.error); CHECK (gone.error.containsIgnoreCase ("pad a")); CHECK (gone.missing.size() == 2);
     const auto found = state::loadInstrument (file, moved);
     REQUIRE (found.instrument); CHECK (found.instrument->zones.size() == 2);
     REQUIRE (moved.getChildFile ("bell.wav").replaceWithText ("not a sound"));
@@ -375,6 +377,7 @@ TEST_CASE ("The oscillator with recordings, on screen", "[quick]")
     writeWav (state::sampleFolder().getChildFile ("Hum F2.wav"), *made ("hum", 48000, 1, sine (174.614)));
     writeWav (state::instrumentFolder().getChildFile ("Keys/a.wav"), *made ("a", 48000, 0.3, sine (440)));
     REQUIRE (state::instrumentFolder().getChildFile ("Keys/Keys.sfz").replaceWithText ("<region> sample=a.wav pitch_keycenter=69"));
+    { const auto r = state::loadInstrument (state::instrumentFolder().getChildFile ("Keys/Keys.sfz")); INFO (r.error); REQUIRE (r.instrument); }
     Processor p;
     std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
     auto& e = dynamic_cast<Editor&> (*window);
@@ -393,7 +396,7 @@ TEST_CASE ("The oscillator with recordings, on screen", "[quick]")
     RecordingView* view = nullptr;
     const std::function<void (juce::Component&)> find = [&] (juce::Component& c) { if (auto* v = dynamic_cast<RecordingView*> (&c); v && ! view) view = v; for (auto* k : c.getChildren()) find (*k); };
     find (*panel);
-    REQUIRE (view); REQUIRE (view->isShowing() == view->isVisible());
+    REQUIRE (view); REQUIRE (e.content.ui.visible (*view));
     view->findRoot(); REQUIRE (wait ([&] { return std::fabs (value (P::RecRoot) - 53) < 0.05f && value (P::RecRoot) != 53; }));
     view->loopItself(); REQUIRE (wait ([&] { return value (P::RecMode) == ReadMode::Forward; })); CHECK (value (P::RecLoopEnd) > value (P::RecLoopStart));
     view->slice (8); REQUIRE (wait ([&] { return p.patch().recordings[0].slices.size() == 8; })); CHECK (value (P::RecSlicing) == P::SliceKeys);
