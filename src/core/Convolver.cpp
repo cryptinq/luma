@@ -12,6 +12,18 @@ SplitFft::SplitFft (int size) : n (size), bits (0), order (size_t (size)), wr (s
         for (int k = 0; k < half; ++k) { wr[size_t (half + k)] = float (std::cos (kPi * k / half)); wi[size_t (half + k)] = float (-std::sin (kPi * k / half)); }
 }
 
+// Stages of a known, small size: the compiler lays them out flat.
+template <int half> static void shortStage (float* __restrict re, float* __restrict im, const float* __restrict cr, const float* __restrict ci, int n) noexcept
+{
+    for (int i = 0; i < n; i += half * 2)
+    {
+        float br[half], bi[half], tr[half], ti[half];
+        for (int k = 0; k < half; ++k) { br[k] = re[i + half + k]; bi[k] = im[i + half + k]; }
+        for (int k = 0; k < half; ++k) { tr[k] = br[k] * cr[k] - bi[k] * ci[k]; ti[k] = br[k] * ci[k] + bi[k] * cr[k]; }
+        for (int k = 0; k < half; ++k) { const float a = re[i + k]; re[i + k] = a + tr[k]; re[i + half + k] = a - tr[k]; }
+        for (int k = 0; k < half; ++k) { const float a = im[i + k]; im[i + k] = a + ti[k]; im[i + half + k] = a - ti[k]; }
+    }
+}
 void SplitFft::piece (int which, float* re, float* im) const noexcept
 {
     if (which == 0)
@@ -20,10 +32,15 @@ void SplitFft::piece (int which, float* re, float* im) const noexcept
         return;
     }
     const int half = 1 << (which - 1);
-    const float *cr = wr.data() + half, *ci = wi.data() + half;
+    const float* __restrict cr = wr.data() + half;
+    const float* __restrict ci = wi.data() + half;
+    if (half == 1) { for (int i = 0; i < n; i += 2) { const float a = re[i], b = re[i + 1], c = im[i], d = im[i + 1]; re[i] = a + b; re[i + 1] = a - b; im[i] = c + d; im[i + 1] = c - d; } return; }
+    if (half == 2) return shortStage<2> (re, im, cr, ci, n);
+    if (half == 4) return shortStage<4> (re, im, cr, ci, n);
+    if (half == 8) return shortStage<8> (re, im, cr, ci, n);
     for (int i = 0; i < n; i += half * 2)
     {
-        float *ar = re + i, *ai = im + i, *br = ar + half, *bi = ai + half;
+        float *__restrict ar = re + i, *__restrict ai = im + i, *__restrict br = ar + half, *__restrict bi = ai + half;
         for (int k = 0; k < half; ++k)
         {
             const float tr = br[k] * cr[k] - bi[k] * ci[k], ti = br[k] * ci[k] + bi[k] * cr[k];

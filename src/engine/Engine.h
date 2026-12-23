@@ -144,6 +144,8 @@ private:
     uint32_t recordingsGiven = 0;
     std::array<std::unique_ptr<GrainPool>, P::numOscs> grains;
     std::array<std::unique_ptr<SpectralPool>, P::numOscs> spectra;
+    SpectralTurn spectralTurn;                    // one voice begins at a time, all oscillators together
+    uint64_t lastTurn = ~uint64_t (0);
     bool needsSpectrum (int osc) const noexcept;
     struct Analysis { std::thread thread; std::atomic<bool> done { false }, stop { false }; std::shared_ptr<const Sample> from; std::shared_ptr<const Spectrum> made; };
     std::weak_ptr<const Sample> hopeless;          // could not be analysed: played whole, not tried again

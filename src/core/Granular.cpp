@@ -85,9 +85,21 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
     if (begins && pool.room() < budget && patience < int (rate * 0.006 / samples)) { ++patience; pool.wait(); return; }
     crowd = begins ? part : crowd + (part - crowd) * std::min (1.0, samples / (rate * 0.002));
     const auto& window = GrainWindow::of (to.window, to.amount);
+    double la = 0, lb = 0;
+    const bool turns = ReadingHead::loop (size, to.bounds, la, lb); // forwards even before the head is in the loop: a grain may be ahead of it
+    const bool loops = to.bounds.mode != ReadMode::OneShot && (! to.bounds.leave || to.bounds.mode == ReadMode::Tail);
+    const double start = double (std::min (to.bounds.start, to.bounds.end)) * size, last = double (std::max (to.bounds.start, to.bounds.end)) * size;
+    // Near the end, those that would go too far begin further back (see below), the more so as the head comes closer: they go the other way.
+    const int way = begins ? 1 : head.way;
+    const double heading = begins ? (to.scan < 0 ? last - double (first) * (last - start) : start + double (first) * (last - start)) : head.at;
+    const bool back = ! turns && (loops || pace * way <= 0) && heading + double (to.position) * size + length * std::fabs (to.speed) * perSample > last;
     // Grains that all read the same thing add up as one sound, others as so many sounds.
-    const double apart = std::fabs (to.speed - to.scan) * (length / (wished * crowd)) / rate + double (to.randomPosition) + double (to.randomPitch) * 0.01 + double (std::min (to.backwards, 1 - std::min (1.0f, to.backwards)) > 0 ? 1 : 0) * 0.01 + (to.backwards > 0 ? 0.01 : 0);
-    const double alike = 1 / (1 + (apart / 0.001) * (apart / 0.001)), n = std::min (wished * crowd, length / 4), one = std::max (1.0, n * double (window.mean)), many = std::max (1.0, n * double (window.power));
+    const double apart = std::fabs (to.speed - to.scan * (back ? -way : way)) * (length / (wished * crowd)) / rate + double (to.randomPosition) + double (to.randomPitch) * 0.01 + double (std::min (to.backwards, 1 - std::min (1.0f, to.backwards)) > 0 ? 1 : 0) * 0.01 + (to.backwards > 0 ? 0.01 : 0);
+    const double same = 1 / (1 + (apart / 0.001) * (apart / 0.001));
+    // As the grains of before go, one after the other, when the head turns: the share of those that go together, then what it is worth.
+    together = begins ? std::sqrt (same) : together + clamp (std::sqrt (same) - together, -samples / length, samples / length);
+    const double alike = together * together;
+    const double n = std::min (wished * crowd, length / 4), one = std::max (1.0, n * double (window.mean)), many = std::max (1.0, n * double (window.power));
     const float loud = float (1 / std::sqrt (alike * one * one + (1 - alike) * many));
 
     const int want = to.on ? u.voices : voices;
@@ -108,8 +120,6 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         int stay = 0;
         for (int i = 0; i < count; ++i) if (auto& g = pool.grains[mine[i]]; g.dfade >= 0 && ++stay > budget) g.dfade = leaves;
     }
-    double la = 0, lb = 0;
-    const bool turns = ReadingHead::loop (size, to.bounds, la, lb); // forwards even before the head is in the loop: a grain may be ahead of it
     const double before = rate * 0.002;
     for (int i = 0, all = count; i < all; ++i)
     {
@@ -146,6 +156,9 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         const double speed = double (speeds[lane]) * g.ratio;
         const double away = (double (to.position) + double (spread[lane]) * std::fabs (double (to.bounds.end - to.bounds.start))) * size + double (place * to.randomPosition) * s.rate();
         g.at = (away == 0 ? head.at : head.inside (size, to.bounds, head.at + away, mineLong * std::fabs (speed))) + pace * head.way * (when - ago);
+        // At the end of what is read, when the head does not go on from the other side of a loop: a grain would read the silence
+        // that follows. It comes back from the end by what it would have gone too far.
+        if (! turns && (loops || pace * head.way <= 0)) if (const double over = g.at + mineLong * std::fabs (speed) - last; over > 0) g.at = std::max (std::min (start, g.at), g.at - 2 * over);
         if (g.way < 0) g.at += mineLong * speed;
         g.at += ago * speed * g.way;
         // Too near the end of the loop to pass from one side to the other: it begins on the other side.

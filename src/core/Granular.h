@@ -98,7 +98,7 @@ private:
     double perCycle = 100;
     bool alive = false, fresh = true, rises = false, shut = false;
     bool again = false;                      // struck while it is heard: what is left goes first
-    double asking = 0, crowd = 1;            // what was said to the pool; the share that is heard, which moves slowly
+    double asking = 0, crowd = 1, together = 1;           // what was said to the pool; the share that is heard, which moves slowly
     int patience = 0, stepped = 0, stepLong = 1;
 };
 }

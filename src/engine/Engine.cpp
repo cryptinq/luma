@@ -146,7 +146,7 @@ Engine::Engine() : voices (maxVoices), shared (std::make_unique<Shared[]> (2))
     for (auto& d : dirty) d = ~0ull;
     prepareWarps(); prepareSamples(); prepareChaos(); GrainWindow::prepare();
     for (auto& g : grains) g = std::make_unique<GrainPool>();
-    for (auto& s : spectra) s = std::make_unique<SpectralPool>();
+    for (auto& s : spectra) { s = std::make_unique<SpectralPool>(); s->shared = &spectralTurn; }
     setPatch (Patch());
     prepare (48000);
 }
@@ -283,7 +283,7 @@ void Engine::reset() noexcept
     globalSources[Source::PitchBend] = 0.5f;
     stackSize = 0; last = nullptr;
     random.seed (1);
-    played.fill (0); time = order = notes = 0; stepLeft = 0; numMoved = 0; quiet = false;
+    played.fill (0); time = order = notes = 0; stepLeft = 0; lastTurn = ~uint64_t (0); spectralTurn.reset(); numMoved = 0; quiet = false;
     idle = 1ll << 40; // silent for long: the first values given by the host are taken as they are
     pedal = alternate = false; bend = 0;
     volume = real[MasterVolume]; volumeStep = 0;
@@ -1151,7 +1151,10 @@ void Engine::beginStep() noexcept
     quiet = ! sounding && idle >= int64_t (rate * 0.05) && racks.silent();
     const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
 
-    for (auto& s : spectra) s->beginStep();
+    // Steps may be one sample long: what is shared out in turn follows the clock, not the steps.
+    const bool turn = time / kTick != lastTurn; lastTurn = time / kTick;
+    if (turn) spectralTurn.next();
+    for (auto& s : spectra) s->beginStep (turn);
     for (auto& g : grains) g->beginStep();
     if (int (time & 511) < n) showGrains();
     smoothParams (quiet ? int (rate) : n);

@@ -99,6 +99,22 @@ TEST_CASE ("cpu_spectral")
         worst = std::max (worst, *std::max_element (block, block + 8));
     }
     put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); e.process (l.data(), r.data(), 128, on.data(), 8, {});
+    // With one oscillator after the other, all three together, and with steps of a single sample.
+    for (int way = 0; way < 2; ++way)
+    {
+        for (int o = 1; o < P::numOscs && way == 0; ++o) { p.recordings[size_t (o)].sample = p.recordings[0].sample; put (e, P::osc (o, P::OscOn), 1); put (e, P::osc (o, P::OscType), P::TypeSpectral); put (e, P::osc (o, P::RecMode), ReadMode::Forward); put (e, P::osc (o, P::RecSpeed), 0.3f); }
+        if (way == 1) { for (int o = 1; o < P::numOscs; ++o) put (e, P::osc (o, P::OscOn), 0); p.routes[0] = { Source::Lfo1, Source::None, P::osc (0, P::OscLevel) }; put (e, P::matrixBase, 0.2f); put (e, P::lfo (0, P::LfoSync), 0); put (e, P::lfo (0, P::LfoRate), 50); put (e, P::lfo (0, P::LfoTimesTen), 1); }
+        e.setPatch (p); e.complete();
+        double block[8]; std::fill (block, block + 8, 1e9);
+        for (int t = 0; t < 5; ++t)
+        {
+            e.prepare (48000);
+            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); block[b] = std::min (block[b], threadSeconds() - t0); }
+        }
+        const double most = *std::max_element (block, block + 8);
+        WARN ((way ? "one sample at a time: " : "three oscillators: ") << coreShare (most, 128.0 / 48000)); worst = std::max (worst, most);
+    }
+    p.routes[0] = {}; e.setPatch (p); put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); e.process (l.data(), r.data(), 128, on.data(), 8, {});
     measure ("cpu_spectral_start", coreShare (worst, 128.0 / 48000), "<=", 100, "% of the time of a block");
     measure ("cpu_spectral", coreCost (1, [&] { for (int i = 0; i < 375; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
 }
@@ -322,6 +338,54 @@ TEST_CASE ("Spectra: a stroke at the edge of a loop is as strong at each pass", 
         const double turn = 1 - double (in), first = peak (0);
         for (int pass = 1; pass < 4; ++pass) CHECK (std::fabs (analysis::db (peak (pass * turn) / first)) < 1.5);
     }
+}
+
+TEST_CASE ("Spectra: the strokes of a loop are all heard backwards and to and fro", "[quick]")
+{
+    // A beat every quarter of a second, the first one at the very beginning. The rate and the speed do not fall on the steps.
+    std::mt19937 g (5); std::uniform_real_distribution<double> d (-1, 1);
+    std::vector<double> burst (4410); for (auto& x : burst) x = d (g);
+    const auto beat = made (44100, 1, [&] (double t) { const double u = std::fmod (t, 0.25); return 0.05 * std::sin (2 * kPi * 300 * t) + (u < 0.1 ? 0.6 * burst[size_t (u * 44100)] * std::exp (-u * 150) : 0); });
+    struct Case { float mode, speed; std::vector<double> beats; };
+    for (const auto& c : { Case { ReadMode::Backward, 0.9f, { 0.25, 0.5, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 4, 5 } }, Case { ReadMode::PingPong, 0.9f, { 0.25, 0.5, 1.25, 1.5, 1.75, 2, 2.25, 2.75, 3.25, 4, 4.25, 6 } },
+                           Case { ReadMode::Forward, -0.9f, { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4 } } })
+    {
+        const auto r = play (P::TypeSpectral, beat, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), c.mode); put (e, P::osc (0, P::RecSpeed), c.speed); }, 7);
+        const auto peak = [&] (double at) { return analysis::level (r.l.data() + size_t (at * 48000) - 480, 1920).peak; };
+        const double usual = peak (c.beats[1] / 0.9);
+        CHECK (usual > 0.05);
+        for (double b : c.beats) { CAPTURE (c.mode, c.speed, b, peak (b / 0.9), usual); CHECK (std::fabs (analysis::db (peak (b / 0.9) / usual)) < 3); }
+    }
+}
+
+TEST_CASE ("Grains: the end of the recording is as loud as the rest when the head turns there", "[quick]")
+{
+    std::mt19937 g (3); std::uniform_real_distribution<double> d (-0.4, 0.4);
+    const auto noise = made (48000, 1, [&] (double) { return d (g); });
+    struct Case { float mode, speed; };
+    for (const auto& c : { Case { ReadMode::PingPong, 1 }, Case { ReadMode::Backward, 1 }, Case { ReadMode::OneShot, -0.3f } })
+        for (float length : { 0.05f, 0.2f })
+        {
+            const auto r = play (P::TypeGranular, noise, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), c.mode); put (e, P::osc (0, P::RecSpeed), c.speed); put (e, P::osc (0, P::GrnLength), length); put (e, P::osc (0, P::GrnDensity), 16); }, 3);
+            const double usual = rms (r, 0.4, 0.8);
+            for (double t = 0.02; t < 2.9; t += 0.1) { CAPTURE (c.mode, length, t, usual); CHECK (std::fabs (analysis::db (rms (r, t, t + 0.1) / usual)) < 3); }
+        }
+}
+
+TEST_CASE ("Spectra: however many notes there are, each of them has its sound", "[quick]")
+{
+    // Twelve notes with a unison of sixteen ask for three times the lanes. Then a chord over the release of another.
+    const auto s = sines (500, 1);
+    const auto wide = [] (Engine& e, Patch&) { put (e, P::Polyphony, 16); put (e, P::osc (0, P::OscUnison), 16); put (e, P::osc (0, P::OscDetune), 0.1f); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::env (0, P::EnvRelease), 2); };
+    const auto heard = [] (const Rendered& r, double from, int key) { const auto c = analysis::spectrum (r.l.data() + size_t (from * 48000), 32768); const int at = int (500 * std::exp2 ((key - 60) / 12.0) * 32768 / 48000); double t = 0; for (int i = at - 12; i < at + 12; ++i) t += c[size_t (i)] * c[size_t (i)]; return 10 * std::log10 (t); };
+    std::vector<Note> notes; for (int k = 0; k < 12; ++k) notes.push_back ({ 0.01 * k, 100, 40 + 4 * k });
+    const auto r = play (P::TypeSpectral, s, wide, 2, notes);
+    double least = 1e9, most = -1e9; for (auto& n : notes) { const double x = heard (r, 0.6, n.key); CAPTURE (n.key, x); least = std::min (least, x); most = std::max (most, x); }
+    CHECK (most - least < 12);
+    std::vector<Note> two; for (int k = 0; k < 8; ++k) { two.push_back ({ 0, 0.5, 40 + 4 * k }); two.push_back ({ 0.6, 100, 72 + 2 * k }); }
+    const auto after = play (P::TypeSpectral, s, wide, 2, two);
+    least = 1e9; most = -1e9; for (int k = 0; k < 8; ++k) { const double x = heard (after, 0.8, 72 + 2 * k); least = std::min (least, x); most = std::max (most, x); }
+    CHECK (most - least < 12);
 }
 
 TEST_CASE ("Grains and spectra: a note struck again in mono does not click", "[quick]")
