@@ -1566,6 +1566,8 @@ macro Hold : e1.sustain 50%
 a Rounded Square ; position 85% ; octave -1 ; level 66% ; phase_random 0%
 b Worn Saw ; position 30% ; level 40% ; phase_random 0%
 f1 ladder_lp24 ; cutoff 620 Hz ; resonance 28% ; key_track 30%
+f2 hp12 ; cutoff 40 Hz ; on on
+filter_series on
 arp Synth Pop ; division 1/8 ; gate 70%
 e1 0.5ms 300ms 50% 50ms
 e2 0.5ms 160ms 0% 50ms
@@ -1813,9 +1815,9 @@ porta_time 30ms
 l1 5.8 Hz ; sync off ; rise 500ms
 e1 1ms 2s 80% 80ms
 > lfo1 main_tuning ~0.3%
+fx distortion ; shape Overdrive ; drive 50% ; filter After ; frequency 4.5 kHz
 > mod_wheel fx1.drive 40%
 > velocity f1.cutoff 10%
-fx distortion ; shape Overdrive ; drive 50% ; filter After ; frequency 4.5 kHz
 fx delay ; mix 16% ; division_left 1/8d ; division_right 1/4
 vel 15%
 macro Drive : fx1.drive 40%
@@ -1864,14 +1866,14 @@ l1 1/16 ; mode Retrigger
 shape l1 0 0 0, 0.5 0 0, 0.5 1 0, 1 1 0
 e1 0.5ms 400ms 60% 40ms
 e2 0.5ms 20ms 0% 20ms
-> env2 noise.level 24%
+> env2 noise.level 45%
 > mod_wheel a.semi 50% * lfo1
 > velocity a.position 20%
 fx distortion ; shape Downsample ; drive 14%
 vel 20%
 macro Width : a.position 45%
 macro Bits : fx1.drive 50%
-macro Click : e2.decay 16%
+macro Click : e2.decay 32%
 macro Decay : e1.sustain -60%
 
 = Salt Wind ; Lead ; airy, flute, breathy ; More air when you play softly.
@@ -1902,7 +1904,7 @@ fx delay ; mix 16% ; division_left 1/8d ; division_right 1/4
 fx reverb ; kind Hall ; mix 22% ; decay 3.2s
 vel 25%
 macro Apart : a.detune 35% ; b.detune 35%
-macro Octave : b.level 35%
+macro Octave : b.level 16%
 macro Thin : f1.cutoff 32%
 macro Hall : fx3.mix 40%
 
@@ -1928,6 +1930,8 @@ a Worn Saw ; position 40% ; level 54%
 b Worn Saw ; position 60% ; level 46% ; fine 8
 c Rounded Square ; position 60% ; octave -1 ; level 40% ; fine -6
 f1 transistor ; cutoff 1.4 kHz ; resonance 22% ; key_track 50% ; drive 20%
+f2 hp12 ; cutoff 40 Hz ; on on
+filter_series on
 mono on
 porta_time 35ms
 e1 3ms 1s 85% 100ms
@@ -2041,7 +2045,7 @@ fx reverb ; kind Fog ; mix 36% ; decay 6s
 vel 35%
 macro Open : f1.cutoff 22%
 macro Move : a.position 45%
-macro Air : noise.level 28%
+macro Air : noise.level 60%
 macro Fog : fx1.mix 40%
 
 = Old Admiral ; Pad ; strings, analog, vintage ; The string machine of the officers' mess.
@@ -2059,7 +2063,7 @@ fx reverb ; mix 20% ; decay 2.6s
 vel 25%
 macro Ensemble : fx1.depth 40%
 macro Phase : fx2.mix 40%
-macro Upper : b.level 30%
+macro Upper : b.level 24%
 macro Dark : f2.cutoff -26%
 
 = Grain Store ; Pad ; granular, texture, warm ; A choir cut into grains.
@@ -2160,7 +2164,7 @@ fx distortion ; shape Tube ; drive 22%
 fx reverb ; kind Vintage ; mix 24% ; decay 2.6s
 vel 35%
 macro Tone : f1.cutoff 26%
-macro Hiss : noise.level 28%
+macro Hiss : noise.level 60%
 macro Tape : fx1.drive 40%
 macro Room : fx2.mix 40%
 
@@ -2197,7 +2201,7 @@ vel 20%
 macro Bars : a.position 45%
 macro Second : b.position 50%
 macro Air : noise.level 26%
-macro Nave : fx2.mix 40%
+macro Nave : fx2.mix 32%
 
 = Tidal Lock ; Pad ; rhythmic, gate, moving ; The chord moves, you do not.
 a Three Saws ; position 40% ; level 44% ; unison 3 ; detune 14%
@@ -2232,7 +2236,7 @@ fx reverb ; kind Fog ; mix 30% ; decay 5s
 vel 35%
 macro Grow : a.position 45%
 macro Light : f1.cutoff 28%
-macro Rain : noise.level 30%
+macro Rain : noise.level 75%
 macro Fog : fx1.mix 40%
 
 = Glider ; Pad ; simple, clean, wide ; The one you use when nothing else fits.
@@ -2246,7 +2250,7 @@ fx chorus ; mix 26%
 fx reverb ; kind Hall ; mix 26% ; decay 3.4s
 vel 30%
 macro Bright : a.position 45%
-macro Upper : b.level 35%
+macro Upper : b.level 24%
 macro Slow : e1.attack 18%
 macro Hall : fx2.mix 40%
 
@@ -2264,7 +2268,7 @@ fx shifter ; shift 1% ; range 100 Hz ; mix 30%
 fx reverb ; kind Abyss ; mix 36% ; decay 9s
 vel 30%
 macro Throat : a.formant 22%
-macro Horn : b.level 35%
+macro Horn : b.level 14%
 macro Wrong : fx1.shift 6%
 macro Deep : fx2.mix 40%
 
@@ -2300,7 +2304,7 @@ fx reverb ; kind Hall ; mix 26% ; decay 4s
 vel 30%
 macro Open : f1.cutoff 28%
 macro Wider : a.detune 35%
-macro Under : b.level 30%
+macro Under : b.level 19%
 macro Hall : fx3.mix 40%
 
 = Quiet Engine ; Pad ; drone, mechanical, dark ; The ship at three in the morning.
@@ -2352,7 +2356,7 @@ fx reverb ; kind Hall ; mix 28% ; decay 3.6s
 vel 25%
 macro Rain : noise.level 30%
 macro Ring : f1.resonance 18%
-macro Chord : a.level 35%
+macro Chord : a.level 17%
 macro Hall : fx2.mix 40%
 
 = Split Reed ; Pluck ; dry, short, wooden ; Two pieces of wood and a string.
@@ -2491,9 +2495,9 @@ e1 0.5ms 320ms 0% 80ms
 e2 0.5ms 90ms 0% 60ms
 > env2 a.position -40%
 > velocity a.level 12%
-> mod_wheel fx1.drive 45%
 fx distortion ; shape Downsample ; drive 18%
 fx delay ; mix 20% ; mode Ping-pong ; division_left 1/8 ; division_right 1/8d
+> mod_wheel fx1.drive 45%
 vel 35%
 macro Bits : a.position 35%
 macro Rate : fx1.drive 45%
@@ -2595,9 +2599,9 @@ e1 1ms 2.2s 10% 260ms
 e2 0.5ms 180ms 0% 120ms
 > env2 a.position 14%
 > velocity f1.cutoff 16%
-> mod_wheel fx1.mix 35%
 fx phaser ; mix 30% ; rate 0.3 Hz
 fx chorus ; mix 24%
+> mod_wheel fx1.mix 35%
 vel 50%
 macro Bell : a.position 26%
 macro Phase : fx1.mix 40%
@@ -2653,7 +2657,7 @@ fx convolution ; mix 34%
 room Nave
 vel 15%
 macro Mixture : c.level 35%
-macro Pedal : b.level 35%
+macro Pedal : b.level 22%
 macro Bars : a.position -45%
 macro Nave : fx1.mix 40%
 
@@ -2735,7 +2739,7 @@ room Tank
 fx reverb ; mix 14% ; decay 1.4s
 vel 45%
 macro Metal : a.position 35%
-macro Tank : fx1.mix 45%
+macro Tank : fx1.mix 32%
 macro Length : e1.decay 12%
 macro Room : fx2.mix 40%
 
@@ -2763,13 +2767,13 @@ noise Bow ; level 0%
 f1 lp12 ; cutoff 900 Hz ; resonance 3% ; key_track 60%
 e1 5ms 2.2s 0% 300ms
 e2 1ms 35ms 0% 35ms
-> env2 noise.level 30%
+> env2 noise.level 40%
 > velocity f1.cutoff 20%
 > mod_wheel f1.cutoff 22%
 fx compressor ; ratio 3 ; gain 3 dB
 fx reverb ; kind Plate ; mix 18% ; decay 2s
 vel 45%
-macro Close : noise.level 24%
+macro Close : noise.level 50%
 macro Bright : f1.cutoff 26%
 macro Bell : b.level 30%
 macro Room : fx2.mix 40%
@@ -2813,8 +2817,8 @@ e1 0.5ms 300ms 0% 50ms
 e2 0.5ms 60ms 0% 30ms
 > env2 a.coarse 36%
 > velocity e1.decay 4%
-> mod_wheel fx1.drive 40%
 fx distortion ; shape Hard ; drive 34%
+> mod_wheel fx1.drive 40%
 vel 35%
 macro Length : e1.decay 14%
 macro Punch : e2.decay 9%
@@ -2861,8 +2865,8 @@ e1 0.5ms 190ms 0% 70ms
 e2 0.5ms 35ms 0% 25ms
 > env2 a.coarse 12%
 > velocity noise.level 10%
-> mod_wheel fx1.mix 35%
 fx convolution ; mix 40%
+> mod_wheel fx1.mix 35%
 room Gated
 fx compressor ; ratio 5 ; gain 4 dB
 vel 40%
@@ -2983,9 +2987,9 @@ e1 1ms 220ms 0% 180ms
 e2 0.5ms 90ms 0% 60ms
 > env2 a.coarse 2%
 > velocity a.position 10%
-> mod_wheel fx1.feedback 30%
 fx delay ; mix 34% ; mode Ping-pong ; division_left 1/4 ; division_right 1/4d ; feedback 55%
 fx reverb ; kind Abyss ; mix 26% ; decay 4s
+> mod_wheel fx1.feedback 30%
 vel 45%
 macro Ping : e2.decay 14%
 macro Length : e1.decay 14%
@@ -2996,6 +3000,8 @@ macro Answer : fx1.mix 35%
 a Slow Tide ; position 90% ; level 46% ; unison 3 ; detune 14%
 b Rounded Square ; position 90% ; octave -1 ; level 34% ; phase_random 0%
 f1 ladder_lp24 ; cutoff 700 Hz ; resonance 22% ; key_track 40%
+f2 hp12 ; cutoff 30 Hz ; on on
+filter_series on
 arp Up ; division 1/16 ; range 2 ; range_shape Up-Down ; gate 60%
 e1 0.5ms 300ms 20% 120ms
 e2 0.5ms 180ms 0% 100ms
@@ -3081,7 +3087,7 @@ fx reverb ; kind Vintage ; mix 20% ; decay 1.6s
 vel 35%
 macro Open : f1.cutoff 28%
 macro Long : arp1_gate 40%
-macro Organ : b.level 35%
+macro Organ : b.level 28%
 macro Room : fx2.mix 40%
 
 = Loom ; Sequence ; pulse, minimal, interlocking ; Two threads, one key.
@@ -3145,6 +3151,8 @@ macro Hall : fx2.mix 40%
 a Rounded Square ; position 70% ; level 52% ; phase_random 0%
 b Slow Tide ; position 60% ; level 34% ; unison 3 ; detune 12%
 f1 ladder_lp24 ; cutoff 900 Hz ; resonance 20% ; key_track 30%
+f2 hp12 ; cutoff 30 Hz ; on on
+filter_series on
 clip 8 ; C2 0 0.45 100 ; C2 0.75 0.2 70 ; C2 1.5 0.45 90 ; G3 1 0.4 70 ; C4 1 0.4 70 ; E4 1 0.4 70 ; G3 2.5 0.4 75 ; C4 2.5 0.4 75 ; E4 2.5 0.4 75 ; G1 3 0.45 95 ; A1 3.5 0.45 90 ; A1 4 0.45 100 ; A1 4.75 0.2 70 ; A1 5.5 0.45 90 ; A3 5 0.4 70 ; C4 5 0.4 70 ; E4 5 0.4 70 ; A3 6.5 0.4 75 ; C4 6.5 0.4 75 ; F4 6.5 0.4 75 ; F1 7 0.45 95 ; G1 7.5 0.45 90
 e1 0.5ms 300ms 40% 80ms
 e2 0.5ms 160ms 0% 80ms
@@ -3236,6 +3244,8 @@ macro Space : fx2.mix 40%
 a noise Under Water ; type Granular ; root C3 ; level 80% ; density 16 ; length 260ms ; speed 0.3 ; random_offset 200ms ; random_pan 60%
 b Fog Horn ; position 10% ; octave -2 ; level 30%
 f1 lp12 ; cutoff 1.2 kHz ; resonance 14%
+f2 hp12 ; cutoff 45 Hz ; on on
+filter_series on
 l1 0.06 Hz ; sync off
 e1 1s 2s 100% 3s
 > lfo1 f1.cutoff ~14%
@@ -3243,7 +3253,7 @@ e1 1s 2s 100% 3s
 > velocity f1.cutoff 10%
 fx reverb ; kind Abyss ; mix 34% ; decay 8s
 vel 30%
-macro Whale : b.level 40%
+macro Whale : b.level 22%
 macro Scatter : a.random_pitch 45%
 macro Surface : f1.cutoff 26%
 macro Deep : fx1.mix 40%
@@ -3307,7 +3317,7 @@ macro Deep : fx1.mix 40%
 = Camp Fire ; Texture ; fire, warm, foley ; Somebody brought a guitar.
 noise Embers ; level 80%
 a.on off
-b Double Window ; position 10% ; level 0% ; phase_random 0%
+b Double Window ; position 10% ; level 8% ; phase_random 0%
 l1 1/2 ; mode Free
 l1.type Sample & Hold
 l2 1/2 ; mode Free
@@ -3322,7 +3332,7 @@ fx reverb ; mix 16% ; decay 1.8s
 vel 30%
 macro Guitar : b.level 26%
 macro Embers : noise.coarse 12%
-macro Colour : b.position 40%
+macro Colour : b.position 75%
 macro Space : fx2.mix 40%
 
 = Slow Explosion ; Texture ; impact, cinematic, big ; It starts before it starts.
@@ -3347,7 +3357,7 @@ macro Bloom : fx2.mix 40%
 = Backwards Bell ; Texture ; reversed, transition, bell ; Ends with a beginning.
 a Bell Partials ; position 40% ; level 56%
 b Shimmer Bars ; position 30% ; octave 1 ; level 20%
-e1 900ms 600ms 20% 120ms ; curve_attack -70%
+e1 600ms 600ms 30% 160ms ; curve_attack -40%
 > env1 a.position ~20%
 > mod_wheel e1.attack 14%
 > velocity b.level 14%
@@ -3433,7 +3443,7 @@ fx chorus ; mix 24%
 fx reverb ; kind Hall ; mix 30% ; decay 5s
 vel 25%
 macro Open : f1.cutoff 26%
-macro Planks : b.level 35%
+macro Planks : b.level 20%
 macro Tide : l1.rate 26%
 macro Hall : fx2.mix 40%
 
