@@ -616,10 +616,15 @@ void PathView::mouseDown (const juce::MouseEvent& e)
     for (int m = 0; m < 3; ++m) if (box (7 + m).contains (e.position) && ui.showRack) { ui.showRack (m); return; }
     if (e.position.x > box (5).getRight() && e.position.x < box (6).getX()) flip (P::FilterSeries);
 }
+// Functions of their own: as lambdas called by the lambdas below, they crash the compiler of Microsoft.
+bool PathView::on (int p) const { return ui.p.parameter (p).getValue() > 0.5f; }
+int PathView::choice (int p) const { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); }
+juce::Point<float> PathView::left (int part) const { return { box (part).getX(), box (part).getCentreY() }; }
+juce::Point<float> PathView::right (int part) const { return { box (part).getRight(), box (part).getCentreY() }; }
+
 void PathView::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
-    const auto on = [&] (int p) { return ui.p.parameter (p).getValue() > 0.5f; };
     const bool f[] = { on (P::filter (0, P::FltOn)), on (P::filter (1, P::FltOn)) }, series = on (P::FilterSeries);
     const auto wire = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
     {
@@ -629,8 +634,6 @@ void PathView::paint (juce::Graphics& g)
         p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
         g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
     };
-    const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
-    const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
     // A box: under the wires when it is off, since they do not go through it.
     const auto part = [&] (int i, bool lit)
     {
@@ -642,14 +645,13 @@ void PathView::paint (juce::Graphics& g)
     };
     for (int i = 0; i < 11; ++i) part (i, false);
     const float low = float (getHeight());
-    const auto choice = [&] (int p) { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); };
+    static constexpr int buses[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } };
     bool reached[P::numMixes] { true };
     const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
     {
         if (on (P::strip (strip, P::StripMute))) return;
-        static constexpr int sends[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } }; // a list of pairs crashes the compiler of Microsoft
-        for (const auto& send : sends)
-            if (ui.p.parameter (P::strip (strip, send[0])).getValue() > 0) { reached[send[1]] = true; wire (right (from), left (7 + send[1]), c.withMultipliedAlpha (0.5f)); }
+        for (const auto& bus : buses)
+            if (ui.p.parameter (P::strip (strip, bus[0])).getValue() > 0) { reached[bus[1]] = true; wire (right (from), left (7 + bus[1]), c.withMultipliedAlpha (0.5f)); }
     };
     const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
     {

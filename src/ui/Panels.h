@@ -153,6 +153,9 @@ public:
 private:
     void tick() override;
     juce::Rectangle<float> box (int part) const; // 0 to 4: sources, 5 and 6: filters, 7: amplifier
+    juce::Point<float> left (int part) const, right (int part) const;
+    bool on (int param) const;
+    int choice (int param) const;
     std::vector<float> seen;
 };
 
