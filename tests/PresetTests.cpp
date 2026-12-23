@@ -12,6 +12,7 @@
 #include <random>
 #include <set>
 #include <thread>
+#include "ui/Curves.h"
 using namespace houle;
 
 namespace
@@ -706,3 +707,48 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
 }
 #endif
 
+// Everything that is announced is there, sounds like something, and nothing is there twice.
+TEST_CASE ("factory_content", "[quick]")
+{
+    int faults = 0;
+    const auto fault = [&] (const std::string& what) { ++faults; UNSCOPED_INFO (what); CHECK (false); };
+    std::map<std::string, std::vector<std::vector<float>>> seen; // by kind: a summary of each, to compare
+    std::set<std::string> names;
+    const auto look = [&] (const std::string& kind, const std::string& name, const std::vector<float>& x, float most, bool steady)
+    {
+        if (name.empty() || ! names.insert (kind + "/" + name).second) fault (kind + " " + name + ": name used twice");
+        if (x.empty()) { fault (kind + " " + name + ": empty"); return; }
+        double sum = 0, peak = 0, power = 0;
+        for (float v : x) { if (! std::isfinite (v)) { fault (kind + " " + name + ": not finite"); return; } sum += v; peak = std::max (peak, double (std::fabs (v))); power += double (v) * v; }
+        if (peak > most || peak < 0.1) fault (kind + " " + name + ": peak " + std::to_string (peak));
+        if (steady && std::fabs (sum / double (x.size())) > 0.02) fault (kind + " " + name + ": offset " + std::to_string (sum / double (x.size())));
+        std::vector<float> s; const double scale = 1 / std::sqrt (std::max (power, 1e-12));
+        for (float v : x) s.push_back (float (v * scale));
+        for (auto& o : seen[kind])
+        {
+            if (o.size() != s.size()) continue;
+            double like = 0; for (size_t i = 0; i < s.size(); ++i) like += double (s[i]) * o[i];
+            if (std::fabs (like) > 0.9999) { fault (kind + " " + name + ": the same as another"); break; }
+        }
+        seen[kind].push_back (std::move (s));
+    };
+    const auto count = [&] (const char* what, size_t there, size_t asked) { if (there != asked) fault (std::string (what) + ": " + std::to_string (there)); };
+    count ("wavetables", factory::tables().size(), 80); count ("noises", Sample::noiseNames().size(), 30); count ("rooms", Sample::roomNames().size(), 20);
+    count ("shapes and arpeggios", factoryShapes().size() + factory::patterns().size(), 80); count ("presets", factory::presets().size(), 200);
+    for (auto& t : factory::tables()) if (const auto w = factory::table (t.name)) look ("wavetable", t.name, w->source(), 1.001f, true); else fault (t.name + ": missing");
+    const auto start = [] (const Sample& s, int most) { const int n = std::min (most, s.length()); return std::vector<float> (s.channel (0), s.channel (0) + n); };
+    for (int i = 0; i < int (Sample::noiseNames().size()); ++i) look ("noise", Sample::noiseNames()[size_t (i)], start (*Sample::noise (i), 1 << 20), 1.001f, true);
+    for (int i = 0; i < int (Sample::roomNames().size()); ++i) look ("room", Sample::roomNames()[size_t (i)], start (*Sample::room (i), 1 << 20), 4.0f, false);
+    for (auto& [name, shape] : factoryShapes())
+    {
+        std::vector<float> x; for (int i = 0; i < 512; ++i) x.push_back (shape.at (float (i) / 512));
+        look ("shape", name.toStdString(), x, 1.001f, false);
+    }
+    for (size_t i = 0; i < factory::patterns().size(); ++i)
+    {
+        const auto& a = *factory::patterns()[i];
+        if (a.steps.empty() || ! names.insert ("arpeggio/" + a.name).second) fault ("arpeggio " + a.name);
+        for (size_t k = 0; k < i; ++k) if (factory::patterns()[k]->steps == a.steps) fault ("arpeggio " + a.name + ": the same as another");
+    }
+    measure ("factory_content", faults, "<=", 0, "faults");
+}

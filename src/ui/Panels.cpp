@@ -149,7 +149,7 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
       memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
       tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM. Steps follow the scale of the project: without one, they are semitones")
 {
-    wave.threeD = u.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D");
+    wave.threeD = reliefAsked = u.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D");
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
                                 (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &kind, (juce::Component*) &recording }) addAndMakeVisible (c);
     setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
@@ -198,6 +198,7 @@ void OscPanel::showTuning()
 }
 void OscPanel::tick()
 {
+    if (reliefAsked != ui.prefs.relief) { reliefAsked = wave.threeD = ui.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; showParts(); resized(); }
     if (type != P::TypeWavetable)
     {
@@ -866,7 +867,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
         rate.setVisible (! s); ten.setVisible (! s); swings.setVisible (s);
-        host.setEnabled (free); host.setAlpha (free ? 1.0f : theme::faded);
+        host.setEnabled (free);
         if (const bool env = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() > 0.75f; env != editor.canLoop) { editor.canLoop = env; editor.repaint(); }
     }
     void resized() override
@@ -1357,7 +1358,7 @@ void GlobalPage::showPreferences()
     const auto item = [&] (juce::PopupMenu& to, const juce::String& name, bool on, std::function<void (state::Preferences&)> f) { to.addItem (name, true, on, [this, f] { auto n = ui.prefs; f (n); ui.setPrefs (n, prefs); }); };
     for (int z : { 75, 100, 125, 150, 200 }) item (size, juce::String (z) + " %", (p.width > 0 ? p.width : 1200) == 12 * z, [z] (auto& n) { n.width = 12 * z; });
     m.addSubMenu ("Size of a new window", size);
-    item (m, "Tables in 3D", p.relief, [] (auto& n) { n.relief ^= true; });
+    item (m, "Tables in 3D", p.relief, [] (auto& n) { n.relief ^= true; }); // the open window follows: OscPanel::tick
     item (m, "Tooltips", p.tips, [] (auto& n) { n.tips ^= true; });
     item (m, "Fewer animations", p.calm, [] (auto& n) { n.calm ^= true; });
     m.addSeparator();

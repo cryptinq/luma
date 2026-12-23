@@ -51,6 +51,13 @@ Rien ici ne bloque le développement.
 - Granular : joue un accord avec une densité de 200. Chaque note s'entend-elle autant ?
 - Spectral : joue la même boucle de C2 à C6 et ralentis-la à 25 %. Les attaques restent-elles nettes ? La voix garde-t-elle un timbre naturel avec KEEP ?
 - Spectral : dépose une image PNG et dis-moi si le résultat te plaît.
+**Phase 12.** Page GLOBAL, puis un contrôleur MPE si tu en as un.
+- Charge un fichier `.scl` et joue une gamme : le nom de l'accordage s'affiche et la hauteur change.
+- MPE : bouge un seul doigt d'un accord. Seule sa note bouge, et une note relâchée ne suit plus le doigt suivant.
+- Parcours les 200 presets. Les niveaux et l'absence de clic sont mesurés, pas la beauté.
+- Joue, attends, puis glisse le bouton de droite de l'en-tête dans une piste : c'est ta dernière prise.
+
+**Autres DAW.** Je n'ai ici que Nova et mes propres hôtes de test. Restent à essayer chez toi, si tu les as : Ableton Live, Bitwig Studio, Cubase, FL Studio, REAPER et Studio One. Pour chacun : ouvrir, jouer, automatiser une macro, sauver, rouvrir, exporter, et choisir Houle comme entrée MIDI d'une autre piste.
 
 **Phase 11.** Pages ARP et CLIP, avec un son court.
 - ARP : ON, tiens un accord et essaie toutes les formes (SHAPE), puis « DRAW A PATTERN » avec des liaisons (TIE) et des glissés (SLIDE). Le rythme te paraît-il naturel ?

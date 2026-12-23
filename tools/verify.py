@@ -89,6 +89,7 @@ MEASURES = [
     (11, "sequence_fuzz", "<=", 0, "faults"),
     (12, "tuning_files", "<=", 1, "cents"),
     (12, "mpe", "<=", 1, "cents"),
+    (12, "factory_content", "<=", 0, "faults"),
     (12, "text_contrast", ">=", 4.5, ":1"),
     (12, "accessible_controls", "<=", 0, "without"),
 ]
@@ -267,6 +268,11 @@ def bundle(b):
     return found[0] if found else b / "Houle_artefacts/Release/VST3/Houle.vst3"
 
 
+def papers():
+    code, out = run([sys.executable, ROOT / "tools/licences.py", "--check"])
+    row("licences", "complete" if code == 0 else out.strip()[:60], "THIRD_PARTY.md matches the dependencies", code == 0)
+
+
 def hosts(b):
     v = bundle(b)
     code, out = run(heavy(screen([pluginval_path(), "--strictness-level", "10", "--timeout-ms", "600000", "--validate", v])), timeout=3600)
@@ -355,6 +361,7 @@ def main():
         else:
             tests(b, phase, False)
             tools_work(b)
+            papers()
             hosts(b)
             if o.phase is not None or o.final:
                 nova(b, phase)

@@ -28,9 +28,14 @@ struct Playing
     void play (std::vector<MidiEvent> m, int samples = 24000)
     {
         const size_t at = l.size(); l.resize (at + size_t (samples)); r.resize (l.size());
+        const int before = AudioThreadScope::violations();
+        {
         const AudioThreadScope watched;
         for (int i = 0; i < samples; i += 256) e.process (l.data() + at + i, r.data() + at + i, std::min (256, samples - i), i == 0 ? m.data() : nullptr, i == 0 ? int (m.size()) : 0, {});
+        }
+        CHECK (AudioThreadScope::violations() == before);
     }
+    double heardNow() const { return heard (l, l.size() - 9600, l.size()); }
     double pitch() const { return heard (l, l.size() - 12000, l.size()); }
 };
 
@@ -108,6 +113,7 @@ TEST_CASE ("The tuning shared by a session: followed, or taken at note-on only",
     Playing p; p.e.setRetuner (&fake);
     p.play ({ { 0, 0x90, 70, 100 } }); CHECK (std::fabs (cents (p.pitch(), 440 * std::pow (2.0, 1 / 19.0))) < 1);
     fake.base = 450; fake.moved = true; p.play ({}); CHECK (std::fabs (cents (p.pitch(), 450 * std::pow (2.0, 1 / 19.0))) < 1);
+    p.set (P::A4, 415); p.play ({}); CHECK (std::fabs (cents (p.pitch(), 450 * std::pow (2.0, 1 / 19.0))) < 1); p.set (P::A4, 440); // the session says where its A is
     p.set (P::MtsNoteOn, 1); p.play ({}); fake.base = 430; fake.moved = true; p.play ({}); CHECK (std::fabs (cents (p.pitch(), 450 * std::pow (2.0, 1 / 19.0))) < 1);
     p.play ({ { 0, 0x90, 61, 100 } }); CHECK (p.e.activeVoices() == 1);
     p.set (P::MtsEsp, 0); p.play ({}); CHECK (std::fabs (cents (p.pitch(), 440 * std::pow (2.0, 1 / 12.0))) < 1);
@@ -125,7 +131,10 @@ TEST_CASE ("MIDI Tuning Standard messages retune when no program does", "[quick]
     {
         juce::MidiBuffer midi;
         if (i == 0) { midi.addEvent (juce::MidiMessage::createSysExMessage (m, int (sizeof m)), 0); midi.addEvent (juce::MidiMessage::noteOn (1, 69, 0.8f), 1); }
-        p.processBlock (b, midi); x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+        const int before = AudioThreadScope::violations();
+        { const AudioThreadScope watched; p.processBlock (b, midi); }
+        CHECK (AudioThreadScope::violations() == before);
+        x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
     }
     CHECK (std::fabs (cents (heard (x, x.size() - 12000, x.size()), 440 * std::pow (2.0, 1.5 / 12))) < 1);
 }
@@ -153,15 +162,23 @@ TEST_CASE ("mpe", "[quick]")
     q.patch.routes[0].source = Source::MpeY; q.e.setPatch (q.patch); q.play ({ { 0, 0xB1, 74, 0 }, { 0, 0xB2, 74, 0 } }); CHECK (level() < 1e-3f);
     q.play ({ { 0, 0xB1, 74, 127 } }); CHECK (level() == Catch::Approx (one).margin (0.02));
 
+    // The key is up: the note that dies keeps its bend, the next finger has the channel.
+    Playing k; k.set (P::Mpe, 1); k.set (P::Polyphony, 8); k.set (P::env (0, P::EnvRelease), 4);
+    k.play ({ bend (1, 2.0 / 48), { 0, 0x91, 60, 100 } }); k.play ({ { 0, 0x81, 60, 0 }, bend (1, -1) }, 14400); CHECK (std::fabs (cents (k.heardNow(), 440 * std::pow (2.0, (62 - 69) / 12.0))) < 2);
+    Playing h; h.set (P::Mpe, 1); h.play ({ { 0, 0xB0, 64, 127 }, bend (1, 2.0 / 48), { 0, 0x91, 60, 100 } }); h.play ({ { 0, 0x81, 60, 0 }, bend (1, 1) }); CHECK (std::fabs (cents (h.pitch(), 440 * std::pow (2.0, (62 - 69) / 12.0))) < 1); // held by the pedal
+
     // A controller that says how many channels it uses switches it on by itself; without either, all channels are the same.
     Playing c; c.play ({ { 0, 0xB0, 101, 0 }, { 0, 0xB0, 100, 6 }, { 0, 0xB0, 6, 5 }, bend (3, 0.5), { 0, 0x93, 60, 100 } }); CHECK (std::fabs (cents (c.pitch(), 440 * std::pow (2.0, (84 - 69) / 12.0))) < 1);
+    CHECK (c.e.announcedMpe() == 1); CHECK (c.e.announcedMpe() == -1);
+    c.set (P::Mpe, 1); c.play ({ { 0, 0x83, 60, 0 } }); c.set (P::Mpe, 0); c.play ({ bend (3, 1), { 0, 0x91, 60, 100 } }); CHECK (std::fabs (cents (c.pitch(), 440 * std::pow (2.0, (62 - 69) / 12.0))) < 1); // the switch was moved after: it decides
+    Playing z; z.play ({ { 0, 0xB0, 101, 0 }, { 0, 0xB0, 100, 6 }, { 0, 0xB0, 6, 5 } }); z.e.prepare (48000); z.play ({ bend (3, 0.5), { 0, 0x93, 60, 100 } }); CHECK (std::fabs (cents (z.pitch(), 440 * std::pow (2.0, (84 - 69) / 12.0))) < 1); // kept when the audio starts again
     Playing d; d.play ({ bend (3, 1), { 0, 0x91, 60, 100 } }); CHECK (std::fabs (cents (d.pitch(), 440 * std::pow (2.0, (62 - 69) / 12.0))) < 1);
 }
 
 TEST_CASE ("What was just played comes out as a WAV file", "[quick]")
 {
     Processor p; p.prepareToPlay (48000, 480);
-    const auto play = [&] (int blocks, std::initializer_list<juce::MidiMessage> first = {}) { juce::AudioBuffer<float> b (2, 480); for (int i = 0; i < blocks; ++i) { juce::MidiBuffer m; if (i == 0) for (auto& x : first) m.addEvent (x, 0); p.processBlock (b, m); } };
+    const auto play = [&] (int blocks, std::initializer_list<juce::MidiMessage> first = {}) { juce::AudioBuffer<float> b (2, 480); for (int i = 0; i < blocks; ++i) { juce::MidiBuffer m; if (i == 0) for (auto& x : first) m.addEvent (x, 0); const int before = AudioThreadScope::violations(); { const AudioThreadScope watched; p.processBlock (b, m); } CHECK (AudioThreadScope::violations() == before); } };
     play (50, { juce::MidiMessage::noteOn (1, 60, 0.8f) }); CHECK (p.takes.length() == 0); // no editor yet: nothing is kept
     play (300, { juce::MidiMessage::noteOff (1, 60) });
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
@@ -169,6 +186,7 @@ TEST_CASE ("What was just played comes out as a WAV file", "[quick]")
     CHECK (p.takes.length() == Catch::Approx (0.5).margin (0.1));
     play (100, { juce::MidiMessage::noteOn (1, 64, 0.8f) }); play (200, { juce::MidiMessage::noteOff (1, 64) }); // another take
     CHECK (p.takes.length() == Catch::Approx (1).margin (0.1));
+    play (7000); CHECK (p.takes.length() == Catch::Approx (1).margin (0.1)); // more than a minute of silence: it is still there
     std::vector<float> l, r; REQUIRE (p.takes.get (l, r) == 48000); CHECK (double (l.size()) == Catch::Approx (p.takes.length() * 48000).margin (2));
     const juce::TemporaryFile f (".wav"); REQUIRE (state::writeWav (f.getFile(), l, r, 48000).wasOk());
     juce::String error; const auto back = state::loadSample (f.getFile(), error); REQUIRE (back); CHECK (back->length() == int (l.size()));
@@ -182,7 +200,11 @@ TEST_CASE ("Preferences: the same for every instance, and a damaged file is the 
     state::Preferences p; p.width = 1500; p.relief = false; p.tips = false; p.wheelInverted = true;
     CHECK (state::setPreferences (p)); CHECK (state::preferences() == p);
     Processor one; std::unique_ptr<juce::AudioProcessorEditor> e (one.createEditor()); CHECK (e->getWidth() == 1500);
-    CHECK (! dynamic_cast<Editor&> (*e).content.ui.prefs.relief);
+    auto& editor = dynamic_cast<Editor&> (*e); auto& ui = editor.content.ui;
+    CHECK (! ui.prefs.relief);
+    editor.frame();
+    const auto views = [&] { int n = 0; std::function<void (juce::Component&)> visit = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b && b->getButtonText() == "2D") ++n; for (auto* k : c.getChildren()) visit (*k); }; visit (editor.content); return n; };
+    CHECK (views() == 0); { auto n = ui.prefs; n.relief = true; ui.setPrefs (n, editor.content); } editor.frame(); CHECK (views() == P::numOscs); // the open window follows
     state::preferencesFile().replaceWithText ("{ broken"); CHECK (state::preferences() == state::Preferences()); }
     folder.deleteRecursively();
 }

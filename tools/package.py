@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = dict(re.findall(r'set\(HOULE_(\w+)\s+"([^"]*)"\)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8")))
 NAME, COMPANY, BUNDLE, VERSION = (PRODUCT[k] for k in ("NAME", "COMPANY", "BUNDLE_ID", "VERSION"))
 PAPERS = {"License.txt": "LICENSE", "License of the content.txt": "tools/factory/LICENSE.txt", "Third-party licenses.md": "THIRD_PARTY.md",
-          "Guide.md": "docs/GUIDE.md", "Changes.md": "CHANGELOG.md"}  # name in the package: file here
+          "Lisez-moi.md": "README.fr.md", "Guide.md": "docs/GUIDE.md", "Changes.md": "CHANGELOG.md"}  # name in the package: file here
+
+GLIBC, GLIBCXX = (2, 35), (3, 4, 30)  # those of Ubuntu 22.04, announced in README.md
 
 
 def run(*cmd, **k):
@@ -31,6 +33,13 @@ def same(a, b):
             sys.exit(f"{b / n} differs from the build")
 
 
+def needs(f):
+    """The most recent glibc and libstdc++ a file asks for."""
+    text = subprocess.run(["objdump", "-T", str(f)], check=True, capture_output=True, text=True).stdout
+    newest = lambda kind: max((tuple(map(int, v.split("."))) for v in re.findall(kind + r"_(\d+(?:\.\d+)+)", text)), default=(0,))
+    return newest("GLIBC"), newest("GLIBCXX")
+
+
 def linux(built, out, work):
     name = f"{NAME}-{VERSION}-Linux-{platform.machine()}"
     top = work / name
@@ -44,6 +53,10 @@ def linux(built, out, work):
     (top / "install.sh").chmod(0o755)
     for f in (top / f"{NAME}", *top.glob(f"{NAME}.vst3/Contents/*/*.so")):
         run("strip", "--strip-unneeded", f)
+        c, cpp = needs(f)
+        print(f"{f.name}: glibc {'.'.join(map(str, c))}, libstdc++ {'.'.join(map(str, cpp))}")
+        if c > GLIBC or cpp > GLIBCXX:
+            sys.exit(f"{f.name} asks for more than what README.md announces")
     archive = out / f"{name}.tar.gz"
     with tarfile.open(archive, "w:gz") as t:
         t.add(top, name)

@@ -59,9 +59,21 @@ static void aroundPlayer (Patch& p, int d, const std::function<void (int, float)
     }
 }
 
+// A session where octaves have nineteen steps, whose A goes up a second and a half later.
+struct SessionTuning final : Retuner
+{
+    bool connected() noexcept override { return true; }
+    bool changed() noexcept override { return ++asked == 40; }
+    bool mapped (int, int) noexcept override { return true; }
+    double frequency (int key, int) noexcept override { return (asked >= 40 ? 470 : 440) * std::pow (2.0, (key - 69) / 19.0); }
+    double period() noexcept override { return 12; }
+    int asked = 0;
+};
+
 // Plays a few notes in a setting where the parameter d matters. change: what is done to it.
 static std::vector<float> playAround (int d, int variant, const std::function<void (Engine&, Patch&)>& change)
 {
+    SessionTuning session;
     Engine e;
     Patch p;
     const auto put = [&] (int i, float real) { e.setParam (i, e.info (i).toNorm (real)); };
@@ -153,6 +165,8 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         || (d >= P::envBase && d < P::lfoBase && (d - P::envBase) % P::EnvParams == P::EnvLegatoInvert)) put (P::Mono, d == P::Mono || P::isLfo (d) ? 0.0f : 1.0f);
     if (d == P::Legato) { put (P::env (0, P::EnvDecay), 0.1f); put (P::env (0, P::EnvSustain), 0.2f); }
     if (d == P::StealPriority || d == P::Polyphony) put (P::Polyphony, 2);
+    if (d == P::MtsEsp || d == P::MtsNoteOn) e.setRetuner (&session);
+    if (d == P::MpeBend) put (P::Mpe, 1);
     change (e, p);
     e.setPatch (p);
 
@@ -167,10 +181,11 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
     if (d == P::StealPriority) notes = { { 0, 0.7, 60, 40 }, { 0.1, 0.7, 48, 120 }, { 0.2, 0.7, 55, 90 }, { 0.4, 0.7, 72, 60 } };
     if (d == P::SameNote) notes = { { 0, 0.2, 48 }, { 0.21, 0.5, 48 } };
     const bool wheel = d >= P::oscBase && d < P::subBase && (d - P::oscBase) % P::OscParams == P::RecBend;
-    if (d == P::BendUp || d == P::BendDown || wheel)
+    if (d == P::BendUp || d == P::BendDown || wheel || d == P::Mpe || d == P::MpeBend)
     {
+        const bool ofMpe = d == P::Mpe || d == P::MpeBend;
         std::vector<float> l (38400), r (38400);
-        const MidiEvent ev[] = { { 0, 0x90, 48, 100 }, { 4800, 0xE0, 0, uint8_t (d == P::BendDown ? 0 : 127) } };
+        const MidiEvent ev[] = { { 0, uint8_t (ofMpe ? 0x91 : 0x90), 48, 100 }, { 4800, uint8_t (ofMpe ? 0xE1 : 0xE0), 0, uint8_t (d == P::BendDown ? 0 : 127) } };
         e.complete();
         e.prepare (48000);
         for (int i = 0; i < 38400; i += 256) { MidiEvent now[2]; int n = 0; for (auto x : ev) if (x.offset >= i && x.offset < i + 256) { x.offset -= i; now[n++] = x; } e.process (l.data() + i, r.data() + i, 256, now, n, {}); }

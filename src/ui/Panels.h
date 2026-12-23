@@ -56,6 +56,7 @@ public:
     int module() const override { return osc; }
 private:
     void tick() override;
+    bool reliefAsked = true;             // the preference, as it was last seen
     void showTuning();
     void showParts();                    // those of the type of oscillator
     int type = 0;

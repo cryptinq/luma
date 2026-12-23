@@ -31,6 +31,31 @@ TEST_CASE ("text_contrast", "[quick]")
     }
     look (background, action); look (background, wave);
     for (int s = 1; s < Source::Count; ++s) look (background, sourceColour (s));
+    // And as it is drawn, for what cannot be used at the moment.
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+    auto& editor = dynamic_cast<Editor&> (*e);
+    int faint = 0;
+    for (const char* page : { "osc", "mix", "fx", "arp", "clip", "global" })
+    {
+        REQUIRE (editor.content.showPage (page)); editor.frame();
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+        {
+            if (! c.isVisible() || c.getWidth() < 8 || c.getHeight() < 8) return;
+            const bool written = dynamic_cast<Floater*> (&c) || (dynamic_cast<juce::Button*> (&c) && dynamic_cast<juce::Button*> (&c)->getButtonText().isNotEmpty());
+            if (written && ! c.isEnabled())
+            {
+                ++faint;
+                const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 4.0f);
+                double best = 1;
+                for (int y = 0; y < image.getHeight(); ++y) for (int x = 0; x < image.getWidth(); ++x) if (const auto q = image.getPixelAt (x, y); q.getAlpha() > 0) best = std::max (best, contrast (q.withMultipliedAlpha (c.getAlpha()), panel));
+                CAPTURE (page, c.getTitle()); CHECK (best >= 4.5); least = std::min (least, best);
+            }
+            for (auto* k : c.getChildren()) visit (*k);
+        };
+        visit (editor.content);
+    }
+    CHECK (faint > 5);
     measure ("text_contrast", least, ">=", 4.5, ":1");
 }
 

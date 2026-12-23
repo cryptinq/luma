@@ -1,5 +1,7 @@
 # Houle
 
+[Français](README.fr.md)
+
 A free, open-source hybrid synthesizer: a VST3 plug-in and a standalone application for Windows, macOS and Linux. Every function is unlocked. No account, no telemetry, no network access.
 
 ![The oscillator page](docs/images/osc.png)
@@ -31,7 +33,7 @@ Files are checked with the sums of `SHA256SUMS-*.txt`. Nothing is signed for now
 
 **macOS 11 or later (Apple Silicon and Intel).** Open `Houle-…-macOS.pkg`. macOS blocks it the first time, since it is not notarised: open *System Settings → Privacy & Security* and choose *Open Anyway*. The plug-in goes to `/Library/Audio/Plug-Ins/VST3`. If your music software still refuses it, run `sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Houle.vst3`.
 
-**Linux (x86-64, glibc 2.31 or later).** Extract the archive and run `./install.sh`: the plug-in goes to `~/.vst3`, the application to `~/.local/bin`. `./install.sh --remove` takes them away. Your presets are never touched.
+**Linux (x86-64, glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36).** Extract the archive and run `./install.sh`: the plug-in goes to `~/.vst3`, the application to `~/.local/bin`. `./install.sh --remove` takes them away. Your presets are never touched.
 
 Then ask your music software to look for new plug-ins.
 

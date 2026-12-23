@@ -209,8 +209,12 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 - **Accordage, La et MPE appartiennent au projet**, pas au preset : changer de son ne désaccorde pas un morceau.
 - **Formats d'accordage** : Scala (`.scl` et `.kbm`), SysEx MTS et MTS-ESP. Le format `.tun` n'est pas lu : il n'est pas demandé et sa définition est floue.
-- **MPE coupé par défaut**, car il change le sens des canaux MIDI. Un message de configuration MPE le met en marche tout seul.
-- **Mode « Steps »** : une octave divisée en pas égaux. Il réutilise les potentiomètres d'octave et de demi-ton, avec d'autres noms.
+- **MPE coupé par défaut**, car il change le sens des canaux MIDI. Un message de configuration MPE le met en marche tout seul, et l'interrupteur le montre. Ensuite, le dernier des deux qui parle décide.
+- **Mode « Steps »** : des pas de la gamme du projet. Sans gamme chargée, ce sont des demi-tons. Il réutilise les potentiomètres d'octave et de demi-ton, avec d'autres noms.
 - **Glisser vers le DAW** : la dernière minute jouée est gardée à partir du moment où une fenêtre a été ouverte, pour ne rien coûter à un projet qui ne s'en sert pas.
 - **Contenu calculé à la demande** : tables, bruits et salles ne sont fabriqués qu'à leur première utilisation, hors du thread audio.
 - **Texte des contrôles inactifs** : assez clair pour rester à 4,5:1. C'est le disque qui s'estompe, pas le nom.
+- **Une note MPE relâchée** garde son accord et ses axes : son canal appartient au doigt suivant.
+- **La en Hz** : sans effet quand une session MTS-ESP donne les hauteurs, puisqu'elle fixe déjà la fréquence de chaque note.
+- **Dernière prise** : une seconde de silence arrête l'enregistrement. Ce qui a été joué reste disponible aussi longtemps qu'on veut.
+- **JPEG** : la bibliothèque de l'Independent JPEG Group vient avec JUCE. Son texte et sa phrase obligatoire sont dans `THIRD_PARTY.md`, comparé à l'inventaire de JUCE à chaque vérification.

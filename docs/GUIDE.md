@@ -54,7 +54,12 @@ Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to 
 
 ## GLOBAL
 
-- **MPE**: each note has its own bend, pressure and vertical axis (*MPE X*, *Y* and *Z* in the matrix). BEND must match your controller: 48 semitones for most of them.
+- **MPE**: each note has its own bend, pressure and vertical axis (*MPE X*, *Y* and *Z* in the matrix). BEND must match your controller: 48 semitones for most of them. Most controllers say by themselves how many channels they use, and the switch follows. Your music software must pass the channels through:
+  - *Bitwig Studio*: the plug-in is recognised, or tick *Use MPE* in the device.
+  - *Ableton Live 11 or later*: right-click the title of the device, *Enable MPE Mode*.
+  - *Cubase, Nuendo*: Note Expression is sent as MIDI channels; set the input of the track to *MPE input*, or *Any* channel.
+  - *REAPER*: nothing to set, the track must receive *All channels*.
+  - Others: the track must receive all sixteen channels, on one instrument.
 - **Tuning**: loads a Scala scale and its keyboard mapping. It belongs to the project: changing the preset does not change it. If a program shares its tuning with MTS-ESP, Houle follows it.
 - **Preferences**: size of the window, tooltips, wheel, animations, folder of your sounds. The same for every instance.
 - **Oversampling**: 2x is right for almost everything. A higher quality can be chosen for exports only.
