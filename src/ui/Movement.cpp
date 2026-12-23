@@ -325,8 +325,10 @@ void DrawnFilterEditor::mouseUp (const juce::MouseEvent&) { gesture.reset(); onP
 void DrawnFilterEditor::mouseDoubleClick (const juce::MouseEvent& e) { if (const int i = elementAt (e.position); i >= 0) edit ([&] (auto& s) { s[size_t (i)].kind = (s[size_t (i)].kind + 1) % DrawnElement::Count; }); }
 void DrawnFilterEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
+    const float turn = ui.wheel (w);
     const int i = elementAt (e.position) >= 0 ? elementAt (e.position) : chosen;
-    if (i >= 0) edit ([&] (auto& s) { s[size_t (i)].q *= w.deltaY > 0 ? 1.12f : 1 / 1.12f; });
+    if (turn == 0) juce::Component::mouseWheelMove (e, w);
+    else if (i >= 0) edit ([&] (auto& s) { s[size_t (i)].q *= turn > 0 ? 1.12f : 1 / 1.12f; });
 }
 bool DrawnFilterEditor::keyPressed (const juce::KeyPress& k)
 {

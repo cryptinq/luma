@@ -51,7 +51,7 @@ void Floater::paintField (juce::Graphics& g)
 {
     const auto d = disc();
     const float v = param.getValue(), strength = isEnabled() && (! ui.dragging || param.info().modulatable) ? 1.0f : 0.35f;
-    g.setColour (theme::dim.withMultipliedAlpha (strength)); g.setFont (theme::label (10.5f));
+    g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::label (10.5f));
     g.drawText (caption, getLocalBounds().removeFromTop (12), juce::Justification::centred, false);
     juce::Path shape; shape.addRoundedRectangle (d, 3);
     g.setColour (theme::well); g.fillPath (shape);
@@ -73,7 +73,7 @@ void Floater::paintField (juce::Graphics& g)
     const bool here = ui.dragging && ui.hovered == param.index, offered = ui.dragging && param.info().modulatable;
     g.setColour (offered ? sourceColour (ui.dragging) : hasKeyboardFocus (false) || ui.p.learning() == param.index ? theme::action : isMouseOver (true) ? theme::dim : theme::line);
     g.strokePath (shape, juce::PathStrokeType (here ? 2.5f : 1.0f));
-    g.setColour (theme::text.withMultipliedAlpha (strength)); g.setFont (theme::value (10));
+    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::value (10));
     auto text = line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0);
     if (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) > d.getWidth() - 2) text = text.upToFirstOccurrenceOf (" ", false, false); // the unit goes first
     g.drawText (text, d.toNearestInt(), juce::Justification::centred, false);

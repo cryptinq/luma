@@ -52,6 +52,7 @@ struct Processor::Housekeeper final : juce::Timer
     void timerCallback() override
     {
         if (++count % 15 == 0) { const juce::ScopedLock l (owner.lock); owner.engine.collect(); }
+        if (const int on = owner.engine.announcedMpe(); on >= 0) owner.parameter (P::Mpe).setValueNotifyingHost (float (on)); // seen, kept, and it can be changed
         if (const int cc = owner.learned.exchange (-1); cc >= 0)
             if (const int param = owner.learningParam.exchange (-1); param >= 0) owner.assign (cc, param);
         for (size_t c = 0; c < 128; ++c)

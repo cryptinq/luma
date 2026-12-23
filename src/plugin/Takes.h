@@ -28,19 +28,23 @@ public:
     {
         auto* x = ring.load (std::memory_order_acquire);
         if (! x) return;
-        const auto at = x->written.load (std::memory_order_relaxed);
+        auto now = x->written.load (std::memory_order_relaxed), last = x->last.load (std::memory_order_relaxed);
+        bool waits = x->first.load (std::memory_order_relaxed) == none || now - last > uint64_t (x->rate); // one second of silence is kept, then nothing is written over what was played
         for (int i = 0; i < n; ++i)
         {
-            const auto k = size_t ((at + uint64_t (i)) % x->length) * 2;
+            const bool heard = std::fabs (l[i]) + std::fabs (r[i]) > 1e-5f;
+            if (waits && ! heard) continue;
+            const auto k = size_t (now % x->length) * 2;
             x->data[k].store (l[i], std::memory_order_relaxed); x->data[k + 1].store (r[i], std::memory_order_relaxed);
-            if (std::fabs (l[i]) + std::fabs (r[i]) > 1e-5f)
+            if (heard)
             {
-                const auto now = at + uint64_t (i);
-                if (now - x->last.load (std::memory_order_relaxed) > uint64_t (x->rate) || x->first.load (std::memory_order_relaxed) == none) x->first.store (now, std::memory_order_relaxed); // after a second of silence, another take
-                x->last.store (now, std::memory_order_relaxed);
+                if (waits) x->first.store (now, std::memory_order_relaxed); // another take
+                x->last.store (last = now, std::memory_order_relaxed);
             }
+            ++now;
+            waits = now - last > uint64_t (x->rate);
         }
-        x->written.store (at + uint64_t (n), std::memory_order_release);
+        x->written.store (now, std::memory_order_release);
     }
     // Any thread but the audio thread.
     double length() const noexcept

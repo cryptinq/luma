@@ -736,7 +736,7 @@ struct ClipPage::Slot final : juce::Component, Live
         if (c == clip && on == play.on && chosen == select.selected && heard == preview) return;
         clip = c; play.on = on; select.selected = chosen; preview = heard;
         select.setButtonText (juce::String (index + 1) + (c->name.empty() ? juce::String() : " " + nameOf (c->name)));
-        select.setAlpha (c->blank() && ! chosen ? 0.6f : 1.0f);
+        select.setAlpha (c->blank() && ! chosen ? theme::faded : 1.0f);
         repaint();
     }
     void paint (juce::Graphics& g) override { if (preview) { g.setColour (theme::action); g.fillEllipse (float (getWidth()) - 6, 2, 4, 4); } }

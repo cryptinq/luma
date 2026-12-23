@@ -147,7 +147,7 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
       swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { if (type == P::TypeWavetable) stepTable (-1); else recording.step (-1); }, "The one before, in the folder"), next (">", [this] { if (type == P::TypeWavetable) stepTable (1); else recording.step (1); }, "The next one, in the folder"),
       edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), recording (u, o), kind (u, P::osc (o, P::OscType), "", "what the oscillator plays"), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
       memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
-      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM")
+      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM. Steps follow the scale of the project: without one, they are semitones")
 {
     wave.threeD = u.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D");
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
@@ -866,7 +866,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
         rate.setVisible (! s); ten.setVisible (! s); swings.setVisible (s);
-        host.setEnabled (free); host.setAlpha (free ? 1.0f : 0.4f);
+        host.setEnabled (free); host.setAlpha (free ? 1.0f : theme::faded);
         if (const bool env = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() > 0.75f; env != editor.canLoop) { editor.canLoop = env; editor.repaint(); }
     }
     void resized() override

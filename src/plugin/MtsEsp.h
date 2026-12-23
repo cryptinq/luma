@@ -1,5 +1,7 @@
 #pragma once
 #include "core/Tuning.h"
+#include <array>
+#include <atomic>
 #include <string>
 struct MTSClient;
 
@@ -21,5 +23,9 @@ public:
     std::string name() const;                      // of the scale
 private:
     MTSClient* client;
+    // What a message said, copied by the audio thread for the others.
+    std::atomic<bool> told { false };
+    std::atomic<uint32_t> turn { 0 };              // odd while it is written
+    std::array<std::atomic<char>, 64> said {};
 };
 }
