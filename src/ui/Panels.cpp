@@ -631,6 +631,16 @@ void PathView::paint (juce::Graphics& g)
     };
     const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
     const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
+    // A box: under the wires when it is off, since they do not go through it.
+    const auto part = [&] (int i, bool lit)
+    {
+        static const char* const names[] = { "Osc A", "Osc B", "Osc C", "Sub", "Noise", "Filter 1", "Filter 2", "Main", "Bus 1", "Bus 2", "Direct" };
+        const auto c = i < 7 ? moduleColour (i) : theme::text;
+        g.setColour (lit ? theme::tint (c) : theme::well); g.fillRoundedRectangle (box (i), std::min (theme::corner, box (i).getHeight() / 2 - 1));
+        g.setColour (lit ? c : theme::dim); g.setFont (theme::label (i < 7 ? 10.5f : 9.5f, lit));
+        g.drawText (names[i], box (i), Justification::centred, false);
+    };
+    for (int i = 0; i < 11; ++i) part (i, false);
     const float low = float (getHeight());
     const auto choice = [&] (int p) { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); };
     bool reached[P::numMixes] { true };
@@ -672,16 +682,7 @@ void PathView::paint (juce::Graphics& g)
         }
     for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (right (7 + m), { float (getWidth()) - 30, low / 2 }, theme::dim);
 
-    const char* names[] = { "Osc A", "Osc B", "Osc C", "Sub", "Noise", "Filter 1", "Filter 2", "Main", "Bus 1", "Bus 2", "Direct" };
-    for (int i = 0; i < 11; ++i)
-    {
-        const bool lit = i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7];
-        const auto c = i < 7 ? moduleColour (i) : theme::text;
-        g.setColour (lit ? theme::tint (c) : theme::well); g.fillRoundedRectangle (box (i), std::min (theme::corner, box (i).getHeight() / 2 - 1));
-        g.setColour (lit ? c : theme::dim);
-        g.setFont (theme::label (i < 7 ? 10.5f : 9.5f, lit));
-        g.drawText (names[i], box (i), Justification::centred, false);
-    }
+    for (int i = 0; i < 11; ++i) if (i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7]) part (i, true);
     g.setColour (theme::dim);
     g.setFont (theme::label (10.5f));
     g.drawText ("Out", getWidth() - 27, 0, 27, getHeight(), Justification::centredLeft, false);

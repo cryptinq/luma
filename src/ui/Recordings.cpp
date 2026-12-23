@@ -629,7 +629,7 @@ void RecordingPart::arrange()
 void RecordingPart::resized()
 {
     auto r = getLocalBounds();
-    auto low = r.removeFromBottom (compact ? 0 : 34).withTrimmedTop (compact ? 0 : 4);
+    auto low = r.removeFromBottom (compact ? 0 : 40).withTrimmedTop (compact ? 0 : 4);
     if (! compact && (type == TypeGranular || type == TypeSpectral)) // three rows of settings for one place: their names above
     {
         auto names = r.removeFromBottom (16); r.removeFromBottom (3);
@@ -639,7 +639,7 @@ void RecordingPart::resized()
     locate.setBounds (r.removeFromBottom (26).withSizeKeepingCentre (150, 20));
     if (type == TypeMultisample)
     {
-        ownEnv.setBounds (low.removeFromLeft (72).reduced (0, 5)); low.removeFromLeft (6);
+        ownEnv.setBounds (low.removeFromLeft (72).withTrimmedTop (14)); low.removeFromLeft (6);
         for (auto* e : envelope) e->setBounds (low.removeFromLeft (low.getWidth() / (envelope.size() - envelope.indexOf (e))).withTrimmedRight (3));
         return;
     }
@@ -648,15 +648,15 @@ void RecordingPart::resized()
         const auto row = [] (juce::OwnedArray<Floater>& all, juce::Rectangle<int> r2) { for (auto* x : all) x->setBounds (r2.removeFromLeft (r2.getWidth() / (all.size() - all.indexOf (x)))); };
         row (chance, low);
         auto rest = low;
-        follows.setBounds (rest.removeFromRight (44).reduced (0, 5)); rest.removeFromRight (4);
+        follows.setBounds (rest.removeFromRight (44).withTrimmedTop (14)); rest.removeFromRight (4);
         window.setBounds (rest.removeFromRight (86)); rest.removeFromRight (4);
         row (cloud, rest);
-        rest = low; keeps.setBounds (rest.removeFromRight (48).reduced (0, 5)); rest.removeFromRight (4);
+        rest = low; keeps.setBounds (rest.removeFromRight (48).withTrimmedTop (14)); rest.removeFromRight (4);
         row (bands, rest);
     }
     mode.setBounds (low.removeFromLeft (86)); low.removeFromLeft (4);
     how.setBounds (low.removeFromRight (86)); low.removeFromRight (4);
-    const auto switches = low.removeFromRight (52).reduced (0, 5);
+    const auto switches = low.removeFromRight (52).withTrimmedTop (14);
     leave.setBounds (switches); toEnd.setBounds (switches); low.removeFromRight (4);
     for (auto* s : sliced) s->setBounds (low.withWidth (70));
     for (auto* m : marks) m->setBounds (low.removeFromLeft (low.getWidth() / (marks.size() - marks.indexOf (m))).withTrimmedRight (2));

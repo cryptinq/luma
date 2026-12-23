@@ -82,7 +82,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
 
     const auto prepare = [this] (juce::TextEditor& t, const char* title, const char* empty)
     {
-        t.setTitle (title); t.setTextToShowWhenEmpty (empty, theme::dim); t.setFont (theme::label (13)); t.setSelectAllWhenFocused (true);
+        t.setTitle (title); t.setTextToShowWhenEmpty (empty, theme::dim); t.setFont (theme::label (13)); t.setSelectAllWhenFocused (true); if (&t != &notes) t.setJustification (Justification::centredLeft);
         t.onEscapeKey = [this] { grabKeyboardFocus(); };
         addChildComponent (t);
     };

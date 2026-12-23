@@ -285,7 +285,7 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
     addAndMakeVisible (grids.add (new Push ("Grid Y 8", [grid] { grid (false); }, "Levels from bottom to top")));
     formula.setTitle ("Formula");
     formula.setTextToShowWhenEmpty ("Formula, for example  sin(pi*x) * (1 - y)  -  or the size of an image to import, in samples or as a note", theme::dim);
-    formula.setFont (theme::label (13)); formula.setInputRestrictions (Formula::longest);
+    formula.setFont (theme::label (13)); formula.setJustification (Justification::centredLeft); formula.setInputRestrictions (Formula::longest);
     formula.onReturnKey = [this] { applyFormula (formula.getText()); };
     formula.onEscapeKey = [this] { grabKeyboardFocus(); };
     formula.onTextChange = [this]

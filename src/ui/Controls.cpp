@@ -468,7 +468,7 @@ void ModTab::paint (juce::Graphics& g)
     g.setColour (selected ? theme::tint (c) : over ? theme::line : theme::control);
     g.fillRoundedRectangle (r, theme::corner);
     // Its dot is the handle. Once it drives something, it says how many times, and a bar follows its level.
-    auto t = getLocalBounds().withTrimmedLeft (17).withTrimmedRight (3);
+    auto t = getLocalBounds().withTrimmedLeft (17).withTrimmedRight (1);
     if (count > 0)
     {
         const auto badge = juce::Rectangle<float> (count > 9 ? 17.0f : 13.0f, 13).withPosition (r.getX() + 4, r.getCentreY() - 6.5f);
@@ -478,7 +478,7 @@ void ModTab::paint (juce::Graphics& g)
         g.setColour (c); g.fillRoundedRectangle (r.getX() + 6, r.getBottom() - 2.5f, w * juce::jlimit (0.0f, 1.0f, level), 1.5f, 0.75f);
         g.setColour (theme::background); g.setFont (theme::label (9.5f, true));
         g.drawText (juce::String (count), badge, juce::Justification::centred, false);
-        t.setLeft (int (badge.getRight()) + 4);
+        t.setLeft (int (badge.getRight()) + 3);
     }
     else { g.setColour (c); g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre ({ r.getX() + 9.5f, r.getCentreY() })); }
     if (hasKeyboardFocus (false)) theme::focus (g, r);

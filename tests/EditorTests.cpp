@@ -527,7 +527,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
     const auto state = [&] { return filter->states[2]; };
     const size_t had = state().size();
     const auto others = filter->states;
-    press ("+ ADD"); REQUIRE (state().size() == had + 1);
+    press ("+ Add"); REQUIRE (state().size() == had + 1);
     // The graph is 8, 34, 414 x 228: from 20 Hz to 20 kHz, 30 dB each way or as it says.
     int found = -1;
     for (float y = 40; y < 260 && found < 0; y += 6) for (float x = 12; x < 420 && found < 0; x += 6)
@@ -551,7 +551,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
     v.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
     CHECK (state().size() == had);
     for (int c : { 0, 1, 3 }) CHECK (filter->states[size_t (c)] == others[size_t (c)]); // the others were not touched
-    for (int i = 0; i < 40; ++i) press ("+ ADD");
+    for (int i = 0; i < 40; ++i) press ("+ Add");
     CHECK (state().size() == size_t (DrawnFilter::most));
     // The pad moves the two parameters.
     mouse (v, { 560 - 130 + 61, 34 + 61 }, { 560 - 130 + 122 * 0.25f, 34 + 122 * 0.25f });

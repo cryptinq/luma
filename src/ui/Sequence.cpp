@@ -391,6 +391,8 @@ void PianoRoll::paint (juce::Graphics& g)
             if (k % 12 == 0) { g.setColour (theme::background); g.drawText (keyName (k), 2, int (y), keysWidth - 8, int (rowHeight), Justification::centredRight); }
         }
     }
+    g.setColour (theme::dim); g.setFont (theme::label (9)); // the lane says its name beside it, under the keys
+    g.drawFittedText (laneName (lane), low.withLeft (0).withWidth (keysWidth - 4).reduced (0, 4), Justification::topLeft, 3);
     const juce::Graphics::ScopedSaveState s (g);
     g.reduceClipRegion (getLocalBounds().withTrimmedLeft (keysWidth));
     // The lines of the grid that can be told from each other.
@@ -403,7 +405,7 @@ void PianoRoll::paint (juce::Graphics& g)
         const float x = xOf (float (b));
         const bool bar = std::fabs (std::remainder (b, 4.0)) < 1e-6, beat = std::fabs (std::remainder (b, 1.0)) < 1e-6;
         g.setColour (theme::line.withAlpha (bar ? 1.0f : beat ? 0.6f : 0.28f)); g.fillRect (x, float (rulerHeight), 1.0f, float (getHeight() - rulerHeight));
-        if (bar) { g.setColour (theme::dim); g.drawText (juce::String (int (std::lround (b / 4)) + 1), int (x) + 4, 0, 40, rulerHeight, Justification::centredLeft); }
+        if (bar) { g.setColour (theme::dim); g.drawText (juce::String (int (std::lround (b / 4)) + 1), int (x) + (std::fabs (b - double (c.start)) < 1e-6 ? 11 : 4), 0, 40, rulerHeight, Justification::centredLeft); }
     }
     // Outside of the loop, then its marks.
     g.setColour (theme::background.withAlpha (0.5f));
@@ -427,7 +429,8 @@ void PianoRoll::paint (juce::Graphics& g)
         for (auto& n : recorded) draw (n, false, theme::hot);
         if (doing == Choosing) { g.setColour (theme::action.withAlpha (0.15f)); g.fillRect (box); g.setColour (theme::action); g.drawRect (box, 1); }
     }
-    // The lane.
+    // The lane, apart from the notes.
+    g.setColour (theme::panel); g.fillRect (low.withHeight (2).translated (0, -1));
     const auto l = low.toFloat().reduced (0, 3);
     if (lane == VelocityLane)
         for (size_t i = 0; i < c.notes.size(); ++i)
