@@ -695,7 +695,10 @@ TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "
     {
         if (started) for (int k = 0; k < 40; ++k) p.processBlock (b, m);
         for (int k = 0; k < 4; ++k) p.load (s[size_t (k % 2)]);
-        const auto before = pagesHeld.load(); CHECK (before > 0);
+        const auto before = pagesHeld.load();
+       #ifdef HOULE_PAGES
+        CHECK (before > 0); // the sanitizers replace this allocator: nothing is counted there
+       #endif
         for (int k = 0; k < 200; ++k) p.load (s[size_t (k % 2)]);
         for (int k = 0; k < 200; ++k) p.undo();
         CHECK (pagesHeld.load() <= before);
