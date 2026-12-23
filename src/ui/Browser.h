@@ -24,6 +24,7 @@ public:
     const state::Entry& entry (int row) const { return all[size_t (shown[size_t (row)])]; }
     int currentRow() const;              // of the present sound, -1 when it is not in the list
     bool busy() const { return working > 0; }
+    bool previewing() const { return wanted; }
     const juce::String& message() const { return said; }
 
     void random();                       // from those of the list

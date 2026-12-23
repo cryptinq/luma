@@ -37,10 +37,10 @@ StepEditor::StepEditor (Ui& u, int s) : Live (u), slot (s), pattern (u.patch().s
 }
 juce::Rectangle<int> StepEditor::area (int r) const
 {
-    const int h = getHeight(), lanes = 6 * 24 + 18, top = h - lanes;
-    if (r == Note) return { stepLabels, 0, getWidth() - stepLabels, top - 6 };
-    if (r == Tie) return { stepLabels, h - 18, getWidth() - stepLabels, 16 };
-    return { stepLabels, top + (r - Octave) * 24, getWidth() - stepLabels, 21 };
+    const int h = getHeight(), lanes = 6 * laneRow + tieRow, top = h - lanes;
+    if (r == Note) return { stepLabels, 0, getWidth() - stepLabels, top - 4 };
+    if (r == Tie) return { stepLabels, h - tieRow, getWidth() - stepLabels, tieRow - 2 };
+    return { stepLabels, top + (r - Octave) * laneRow, getWidth() - stepLabels, laneRow - 2 };
 }
 static constexpr int noteRows = 9; // the chord, then its notes from the eighth to the first
 void StepEditor::paint (juce::Graphics& g)
@@ -147,7 +147,7 @@ void StepEditor::mouseDrag (const juce::MouseEvent& e)
 void StepEditor::mouseUp (const juce::MouseEvent&) { gesture.reset(); row = -1; }
 bool StepEditor::keyPressed (const juce::KeyPress& k)
 {
-    const auto code = k.getKeyCode();
+    const int typed = k.getKeyCode(), code = typed >= 'a' && typed <= 'z' ? typed - 32 : typed; // letters come as they are typed on Linux
     if (k.getModifiers().isCommandDown() || k.getModifiers().isAltDown()) return false;
     if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey) { chosen = (chosen + (code == juce::KeyPress::leftKey ? size() - 1 : 1)) % size(); repaint(); return true; }
     const bool shift = k.getModifiers().isShiftDown();
@@ -619,7 +619,7 @@ void PianoRoll::quantise()
 }
 bool PianoRoll::keyPressed (const juce::KeyPress& k)
 {
-    const auto code = k.getKeyCode();
+    const int typed = k.getKeyCode(), code = typed >= 'a' && typed <= 'z' ? typed - 32 : typed; // letters come as they are typed on Linux
     if (k.getModifiers().isCommandDown())
     {
         switch (code)
@@ -807,9 +807,9 @@ struct ClipPage::Settings final : juce::Component, Live
     void resized() override
     {
         auto r = getLocalBounds().reduced (8, 4);
-        auto h = r.removeFromTop (40);
+        auto h = r.removeFromTop (54);
         const auto put = [&] (juce::Component& c, int w, int height) { c.setBounds (h.removeFromLeft (w).withSizeKeepingCentre (w, height)); h.removeFromLeft (6); };
-        put (menu, 22, 22); put (mode, 128, 36); put (rate, 70, 36); put (launch, 86, 36); put (shift, 56, 40); put (fresh, 112, 24); put (follow, 78, 24); put (velocity, 76, 24); put (gate, 50, 24); put (slice, 86, 36);
+        put (menu, 22, 22); put (mode, 128, 36); put (rate, 70, 36); put (launch, 86, 36); put (shift, 56, 54); put (fresh, 112, 24); put (follow, 78, 24); put (velocity, 76, 24); put (gate, 50, 24); put (slice, 86, 36);
         grid.setBounds (h.removeFromRight (90).withSizeKeepingCentre (90, 24));
         r.removeFromTop (4);
         roll.setBounds (r);

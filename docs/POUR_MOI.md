@@ -52,4 +52,10 @@ Rien ici ne bloque le développement.
 - Spectral : joue la même boucle de C2 à C6 et ralentis-la à 25 %. Les attaques restent-elles nettes ? La voix garde-t-elle un timbre naturel avec KEEP ?
 - Spectral : dépose une image PNG et dis-moi si le résultat te plaît.
 
+**Phase 11.** Pages ARP et CLIP, avec un son court.
+- ARP : ON, tiens un accord et essaie toutes les formes (SHAPE), puis « DRAW A PATTERN » avec des liaisons (TIE) et des glissés (SLIDE). Le rythme te paraît-il naturel ?
+- SWING à 40 % en bas de l'écran : le balancement te plaît-il, avec un LFO calé en plus ?
+- CLIP : dépose un fichier MIDI de batterie ou de basse, règle PLAYED BY sur une octave et lance les clips au clavier. Le départ calé te convient-il ?
+- CLIP : enregistre une phrase (REC, OVERDUB puis EXTEND). Les notes tombent-elles où tu les as jouées ?
+
 **Installateurs.** Chaque passage de la CI sur `main` en produit pour les trois systèmes (onglet *Actions*, *Artifacts*). Ils ne sont pas signés : macOS demande d'autoriser le `.pkg` dans *Réglages → Confidentialité et sécurité*, et Windows affiche SmartScreen. Rien n'est publié.

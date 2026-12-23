@@ -102,6 +102,7 @@ private:
     double anchor = 0, anchorAt = 0, clipRate = 1;       // the clip was at anchorAt (since its launch) at `anchor`, as written
     double partStart = 0, partFrom = 0, partLength = 0;  // the stretch of the clip being read, since its launch
     int64_t part = 0; int noteIndex = 0, readAs = 0;     // readAs: recording, or not
+    int wasRestart = 0;
     bool pickUp = false;                                 // the keys held begin again with the new sound
     struct Launch { int slot = -1, shift = 0, key = -1; float velocity = 1; double at = 0; } next;
     std::atomic<int> asked { 0 };

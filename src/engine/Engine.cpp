@@ -257,7 +257,7 @@ void Engine::reset() noexcept
 {
     swapsDone = swapsAsked.load(); // before anything is taken
     swapping = false; swapGain = 1; numWaiting = 0;
-    numDriven = 0; isDriven = {};
+    numDriven = 0; isDriven = {}; for (auto& d : drivenShown) d.store (false, std::memory_order_relaxed);
     for (auto& v : voices)
     {
         for (auto& e : v.at().env) e.kill();
@@ -392,11 +392,11 @@ void Engine::drive() noexcept
         const auto p = size_t (now[size_t (i)].target);
         const auto& f = info (int (p));
         if (! f.automatable || isDriven[p]) continue;
-        isDriven[p] = true; driven[size_t (numDriven++)] = int (p);
+        isDriven[p] = true; driven[size_t (numDriven++)] = int (p); drivenShown[p].store (true, std::memory_order_relaxed);
         if (const float x = f.snap (now[size_t (i)].value); x != goal[p]) { goal[p] = x; aim (p, still); }
     }
     for (int i = 0; i < numOld; ++i) // let go: back to what the user had set
-        if (const auto p = size_t (old[size_t (i)]); ! isDriven[p]) { goal[p] = target[p].load (std::memory_order_relaxed); aim (p, still); }
+        if (const auto p = size_t (old[size_t (i)]); ! isDriven[p]) { drivenShown[p].store (false, std::memory_order_relaxed); goal[p] = target[p].load (std::memory_order_relaxed); aim (p, still); }
 }
 
 void Engine::setBase (size_t i, float value) noexcept
@@ -1620,7 +1620,7 @@ void Engine::swapSound (int at) noexcept
     keepKeys = true; reset(); keepKeys = false;
     shared[0].wheel = wheel; shared[0].pressure = pressure; shared[0].bend = bent;
     bend = b; pedal = down;
-    for (int i = 0; i < n; ++i) { midi (waiting[size_t (i)]); drain (at); } // now: the time they came at is over
+    for (int i = 0; i < n; ++i) { auto e = waiting[size_t (i)]; e.offset = at; midi (e); drain (at); } // now: the time they came at is over
 }
 
 void Engine::show() noexcept
@@ -1630,6 +1630,7 @@ void Engine::show() noexcept
     if (! sounding) { for (auto& x : shownPlaces) x.store (-1, std::memory_order_relaxed); for (auto& x : grainsShown) x.store (0, std::memory_order_relaxed); }
     for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
     for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
+    for (int i = 0; i < numDriven; ++i) { const auto d = size_t (driven[size_t (i)]); if (! plan->toVoice[d] && ! plan->toGlobal[d]) shownValues[d].store (real[d], std::memory_order_relaxed); }
     for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);
     for (int i = 0; i < numLfos; ++i)
         if (plan->lfosUsed >> i & 1)

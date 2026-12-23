@@ -143,7 +143,7 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
 TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
 {
     Processor p; std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
-    auto& editor = dynamic_cast<Editor&> (*e); editor.content.showPage ("osc"); editor.frame();
+    auto& editor = dynamic_cast<Editor&> (*e); editor.content.showPage ("osc"); editor.content.showModulator (Source::Lfo1); editor.frame();
     int found = 0;
     const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "SWING") ++found; for (auto* x : c.getChildren()) look (*x); };
     look (*e); CHECK (found >= 1);
@@ -159,7 +159,7 @@ TEST_CASE ("Arpeggiator page: steps drawn with the mouse and the keys", "[quick]
     const auto steps = [&] () -> const std::vector<ArpStep>& { return p.patch().score.patterns[0]->steps; };
     const int n = s->size();
     const auto x = [&] (int i) { return 58 + (float (i) + 0.5f) * float (s->getWidth() - 58) / float (s->size()); };
-    const float row = float (s->getHeight() - 6 * 24 - 18 - 6) / 9;
+    const float row = float (s->getHeight() - 6 * StepEditor::laneRow - StepEditor::tieRow - 4) / 9;
     drag (*s, { x (2), row * 5.5f }, { x (2), row * 5.5f }); CHECK (steps()[2].note == 4);
     drag (*s, { x (2), row * 5.5f }, { x (2), row * 5.5f }); CHECK (steps()[2].note == ArpStep::Rest);
     p.undo(); editor.frame(); CHECK (steps()[2].note == 4);

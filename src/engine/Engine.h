@@ -48,6 +48,7 @@ public:
     float getParam (int index) const noexcept { return target[size_t (index)].load (std::memory_order_relaxed); }
     // What the interface shows: values as modulated for the last voice, and the sources.
     float shownValue (int index) const noexcept { const float v = shownValues[size_t (index)].load (std::memory_order_relaxed); return P::isFx (index) ? info (index).toReal (v) : v; } // the real value
+    bool shownDriven (int index) const noexcept { return drivenShown[size_t (index)].load (std::memory_order_relaxed); } // a clip holds it
     float shownSource (int source) const noexcept { return shownSources[size_t (source)].load (std::memory_order_relaxed); }
     float shownLfoOut (int l, int y) const noexcept { return shownOuts[size_t (l)][size_t (y)].load (std::memory_order_relaxed); } // x, then y
     float shownLfoPosition (int l) const noexcept { return shownLfo[size_t (l)].load (std::memory_order_relaxed); }
@@ -219,6 +220,7 @@ private:
     std::atomic<int> shownVoices { 0 };
     std::atomic<float> shownBpm { 120 };
     std::array<std::atomic<float>, P::Count> shownValues {};
+    std::array<std::atomic<bool>, P::Count> drivenShown {};
     std::array<std::atomic<float>, Source::Count> shownSources {};
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
     std::array<std::array<std::atomic<float>, 2>, kNumLfos> shownOuts {};

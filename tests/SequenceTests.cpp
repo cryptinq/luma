@@ -134,7 +134,7 @@ TEST_CASE ("Arpeggiator: every shape", "[quick]")
     CHECK (first (shape (P::ShapeUp, two, [] (Stage& s) { s.arp (P::ArpOffset, 1); }), 3) == Keys { 67, 60, 67 });
     CHECK (shape (P::ShapeUp, two, [] (Stage& s) { s.arp (P::ArpRange, 2); s.arp (P::ArpRepeats, 2); }) == Keys { 60, 67, 72, 79, 60, 67, 72, 79 });
     CHECK (first (shape (P::ShapeUp, four, [] (Stage& s) { s.arp (P::ArpEvery, 1); s.arp (P::ArpDivision, 8); }), 5) == Keys { 60, 64, 60, 64, 60 }); // each quarter
-    const auto some = shape (P::ShapeUp, { 60 }, [] (Stage& s) { s.arp (P::ArpDivision, 12); s.arp (P::ArpChance, 0.5f); }).size();
+    const auto some = shape (P::ShapeUp, { 60 }, [] (Stage& s) { s.arp (P::ArpDivision, 13); s.arp (P::ArpChance, 0.5f); }).size();
     CHECK (some > 190); CHECK (some < 310); // of 499
 }
 
@@ -326,24 +326,47 @@ TEST_CASE ("Clips: what they move", "[quick]")
     std::map<int64_t, std::pair<float, float>> seen;
     s.before = [&] (int64_t at)
     {
-        seen[at] = { s.e.shownValue (P::macro (1)), s.e.shownSource (Source::ClipExpression2) };
+        seen[at] = { s.e.shownDriven (P::macro (1)) ? s.e.shownValue (P::macro (1)) : -1, s.e.shownSource (Source::ClipExpression2) };
         if (at == 4096) s.e.player().launchClip (2);
         if (at == 4096 + 256 * 700) s.e.player().launchClip (-1);
     };
     s.play (5, 0);
     const auto near = [&] (double beat) { return seen.lower_bound (4096 + int64_t (beat * 24000))->second; };
-    CHECK (std::fabs (seen[2048].first - 0.6f) < 1e-4f);
+    CHECK (seen[2048].first == -1);
     CHECK (std::fabs (near (1).first - 0.5f) < 0.02f); CHECK (std::fabs (near (1.9).first - 0.95f) < 0.02f);
     CHECK (std::fabs (near (3.2).first - 0.25f) < 0.01f); CHECK (std::fabs (near (3.9).first - 0.75f) < 0.01f); CHECK (std::fabs (near (5).first - 0.5f) < 0.02f);
     CHECK (std::fabs (near (1).second - 0.5f) < 0.01f); CHECK (std::fabs (near (3).second - 0.9f) < 0.01f);
-    CHECK (std::fabs (near (7.6).first - 0.6f) < 1e-3f); CHECK (near (7.6).second < 0.01f); // let go
+    CHECK (near (7.6).first == -1); CHECK (near (7.6).second < 0.01f); // let go
+}
+
+TEST_CASE ("Clips: what they moved comes back", "[quick]")
+{
+    Clip c; c.length = c.loopEnd = 4; c.lanes.push_back ({ P::osc (0, P::OscLevel), { { 0, 0.1f, true } } }); c.tidy();
+    for (bool swap : { false, true })
+    {
+        CAPTURE (swap);
+        Stage s; s.put (P::ArpOn, 0); s.p.score.clips[0] = std::make_shared<const Clip> (c); s.put (P::clip (0, P::ClipLaunch), 0); s.key (0, 2.9, 60);
+        bool during = false;
+        s.before = [&] (int64_t at)
+        {
+            if (at == 24064) s.e.player().launchClip (0);
+            if (at == 60160) during = s.e.shownDriven (P::osc (0, P::OscLevel));
+            if (at == 71936) { if (swap) { s.e.hold (true); s.e.setPatch (s.p); s.e.hold (false); } else s.e.player().launchClip (-1); }
+        };
+        s.play (2.8, 0);
+        const auto level = [&] (double from) { double t = 0; for (int i = 0; i < 9600; ++i) t += std::pow (double (s.l[size_t (from * 48000) + size_t (i)]), 2); return std::sqrt (t / 9600); };
+        CHECK (during); CHECK (level (1.2) < 0.5 * level (0.2)); CHECK (level (1.2) > 0);
+        CHECK (! s.e.shownDriven (P::osc (0, P::OscLevel))); if (! swap) CHECK (std::fabs (level (2.4) / level (0.2) - 1) < 0.02);
+    }
 }
 
 TEST_CASE ("Clips: recording", "[quick]")
 {
+    for (bool withSong : { false, true })
     for (int mode : { int (Player::Overdub), int (Player::Extend) })
     {
-        Stage s; s.put (P::ArpOn, 0); s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 40 } }, 1); s.put (P::clip (0, P::ClipLaunch), 0); s.put (P::ClipFollow + P::clip (0, 0), 1);
+        CAPTURE (withSong, mode);
+        Stage s; if (withSong) { s.put (P::clip (0, P::ClipFromStart), 0); s.t.ppq = 400; } s.put (P::ArpOn, 0); s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 40 } }, 1); s.put (P::clip (0, P::ClipLaunch), 0); s.put (P::ClipFollow + P::clip (0, 0), 1);
         std::vector<Player::Taken> taken;
         s.before = [&] (int64_t at) { if (at == 0) { s.e.player().record (mode); s.e.player().launchClip (0); } Player::Taken t[8]; for (int i = 0, n = s.e.player().take (t, 8); i < n; ++i) taken.push_back (t[i]); };
         s.key (0.125, 0.25, 60, 90); s.key (0.75, 0.875, 62);
@@ -506,13 +529,14 @@ TEST_CASE ("Sequencer: a loop that ends between two samples loses nothing", "[qu
                 Stage s; s.rate = rate; s.t.bpm = bpm; s.t.looping = true; s.t.loopEnd = 4;
                 if (clip) { s.put (P::ArpOn, 0); s.p.score.clips[0] = clipOf ({ { 0, 0.5f, 0.8f, 60 }, { 1, 0.5f, 0.8f, 62 }, { 3.75f, 0.25f, 0.8f, 64 } }); s.put (P::clip (0, P::ClipLaunch), 0); s.put (P::clip (0, P::ClipFromStart), 0); s.before = [&] (int64_t at) { if (at == 0) s.e.player().launchClip (0); }; }
                 else s.chord (0, 11.9, { 60, 64, 67, 72 });
-                const auto h = s.play (12); CHECK (hanging (h) == 0);
+                const double seconds = clip ? 11.7 : 12; // no note is held at the end
+                const auto h = s.play (seconds); CHECK (hanging (h) == 0);
                 std::vector<int64_t> want; std::vector<int> keys;
                 for (int turn = 0; turn < 20; ++turn)
                     for (int i = 0; i < (clip ? 3 : 16); ++i)
                     {
                         const double beat = turn * 4 + (clip ? std::array { 0.0, 1.0, 3.75 }[size_t (i)] : i * 0.25), at = beat * 60 / bpm * rate;
-                        if (at < (clip ? 12 : 11.9) * rate - 2) { want.push_back (int64_t (std::ceil (at - 1e-3))); keys.push_back (clip ? std::array { 60, 62, 64 }[size_t (i)] : std::array { 60, 64, 67, 72 }[size_t (i % 4)]); }
+                        if (at < (clip ? seconds : 11.9) * rate - 2) { want.push_back (int64_t (std::ceil (at - 1e-3))); keys.push_back (clip ? std::array { 60, 62, 64 }[size_t (i)] : std::array { 60, 64, 67, 72 }[size_t (i % 4)]); }
                     }
                 CHECK (keysOf (h) == keys);
                 const auto at = timesOf (h); REQUIRE (at.size() == want.size());
@@ -525,7 +549,7 @@ TEST_CASE ("Sequencer: no burst and no silence after a jump or another sound", "
 {
     const auto even = [] (Stage& s, double seconds, int64_t from)
     {
-        const auto h = s.play (seconds); CHECK (hanging (h) == 0);
+        const auto h = s.play (seconds); auto over = h; if (over.back().on) over.pop_back(); CHECK (hanging (over) == 0); // the key is still down at the end
         const auto at = timesOf (h); int64_t last = from, close = 1 << 30, far = 0;
         for (auto x : at) if (x > from) { if (last > from) close = std::min (close, x - last); far = std::max (far, x - last); last = x; }
         CHECK (close >= 5900); CHECK (far < 12200); CHECK (int64_t (seconds * 48000) - last < 12200);
@@ -608,5 +632,47 @@ TEST_CASE ("Clips: bars of the song, gate, overlaps, launches that wait", "[quic
         Stage s; s.put (P::ArpKeyLow, 60); s.in.push_back ({ 0, 0xB0, 64, 127 }); s.key (0.1, 0.2, 48); s.in.push_back ({ 48000, 0xB0, 64, 0 }); int held = 0;
         s.before = [&] (int64_t at) { if (at > 24000 && at < 40000) held = std::max (held, s.e.activeVoices()); };
         s.put (P::env (0, P::EnvRelease), 0.01f); s.play (2); CHECK (held == 1); CHECK (s.e.activeVoices() == 0);
+    }
+}
+
+TEST_CASE ("Sequencer: a slot, a rate or a sound that comes with the chord", "[quick]")
+{
+    // Another slot at the very moment of the chord, whatever the way each of them restarts.
+    for (int before = 0; before < 3; ++before)
+        for (int after = 0; after < 3; ++after)
+            for (bool same : { false, true }) // the setting of the slot itself moves instead
+            {
+                CAPTURE (before, after, same);
+                Stage s; s.put (P::ArpOctave, 1); s.put (P::arp (0, P::ArpRestart), float (before)); s.put (P::arp (2, P::ArpRestart), float (after)); s.put (P::arp (2, P::ArpDivision), 9);
+                if (same) s.before = [&] (int64_t at) { if (at == 24064) s.put (P::arp (0, P::ArpRestart), float (after)); };
+                else s.key (0.5, 0.51, 2);
+                s.chord (0.5, 2.9, { 60, 64, 67 });
+                const auto at = timesOf (s.play (3, 0)); REQUIRE (at.size() > 10); CHECK (at[0] <= 24000 + 6000); CHECK (at.back() > 48000 * 2.9 - 6100);
+            }
+    // Long steps begin at once too.
+    for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (double bpm : { 60.0, 120.0, 140.0 })
+            for (int division = 0; division < 14; ++division)
+            {
+                CAPTURE (rate, bpm, division);
+                Stage s; s.rate = rate; s.t.bpm = bpm; s.t.playing = false; s.arp (P::ArpDivision, float (division)); s.key (0, 0.05, 60);
+                const auto at = timesOf (s.play (0.06)); REQUIRE (at.size() >= 1); CHECK (at[0] == 0);
+            }
+    {
+        Stage s; s.put (P::ArpSlot, 3); s.chord (0, 1, { 60 }); s.play (0.5); CHECK (s.e.player().shownArp() == 3);
+    }
+    {
+        // A sound whose slot is another one: nothing is heard of the slot of before.
+        Stage s; s.put (P::ArpLaunch, 7); s.put (P::arp (0, P::ArpShift), 12); s.put (P::arp (4, P::ArpShape), P::ShapeChord); s.chord (0, 3.9, { 60, 64, 67 }); bool done = false; int64_t swapped = 0;
+        s.before = [&] (int64_t at) { if (at > 48000 && ! done) { done = true; swapped = at; s.e.hold (true); s.put (P::ArpSlot, 4); s.e.setPatch (s.p); s.e.hold (false); } };
+        const auto h = s.play (4); std::map<int64_t, int> together; for (auto& x : h) if (x.on && x.at > swapped + 3000) ++together[x.at];
+        CHECK (together.size() > 10); for (auto& [t, n] : together) { CAPTURE (t); CHECK (n == 3); }
+    }
+    {
+        // All notes off while the sound changes, then the same key again.
+        Stage s; s.put (P::ArpOn, 0); s.key (0, 0.45, 40); bool done = false; const int block = 256, from = 24064;
+        s.in.push_back ({ from + 90, 0x90, 60, 100 }); s.in.push_back ({ from + 200, 0xB0, 123, 0 }); s.in.push_back ({ from + 4 * block + 10, 0x90, 60, 100 }); s.in.push_back ({ from + 9000, 0x80, 60, 64 });
+        s.before = [&] (int64_t at) { if (at >= from && ! done) { done = true; s.e.hold (true); s.e.setPatch (s.p); s.e.hold (false); } };
+        const auto h = s.play (1, 0); CHECK (hanging (h) == 0); int64_t last = 0; for (auto& x : h) { CHECK (x.at >= last); last = x.at; }
     }
 }

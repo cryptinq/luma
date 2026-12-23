@@ -8,6 +8,7 @@ namespace houle
 class StepEditor final : public juce::Component, public juce::SettableTooltipClient, private Live
 {
 public:
+    static constexpr int laneRow = 17, tieRow = 15; // the notes get the rest
     StepEditor (Ui&, int slot);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;

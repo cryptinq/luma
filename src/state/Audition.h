@@ -93,7 +93,7 @@ inline std::vector<std::string> faults (const Sound& s, std::string& detail)
     const auto say = [&] (std::string& to, const char* format, auto... x) { std::snprintf (text, sizeof (text), format, x...); to += text; };
     const auto add = [&] (const char* format, auto... x) { std::snprintf (text, sizeof (text), format, x...); bad.push_back (text); };
     const auto h = play (s, {}, 30);
-    if (! h.finite) { add ("not finite"); return bad; }
+    if (! h.finite) { add ("%s", "not finite"); return bad; }
     if (const double p = dB (h.peak); p < -12 || p > -3) add ("peak %.1f", p);
     if (dB (h.quietest) < -45) add ("a note is silent %.1f", dB (h.quietest));
     if (dB (h.offset) > -54) add ("offset %.1f", dB (h.offset));

@@ -1,4 +1,5 @@
 #include "engine/Player.h"
+#include <utility>
 
 namespace houle
 {
@@ -56,7 +57,6 @@ void Player::reset() noexcept
     numHeld = 0; paths = {}; pedalDown = false; wasLatched = false;
     clipOn = false; next.slot = -1;
     place (0); playing = false; orders = 0; barOff = 0; pickUp = false;
-    slotNext = -1; slot = slotParam = v != nullptr ? clamp (whole (ArpSlot), 0, numArps - 1) : 0;
     asked.store (0);
     shownSlot.store (-1); shownArpStep.store (-1);
 }
@@ -70,6 +70,8 @@ void Player::restart() noexcept
     for (auto& x : paths) if (x.went == Voices) x.went = Nowhere;
     sendOffs();
     started = false; lastKey = -1; expressions = {}; pickUp = true;
+    slotNext = -1; slot = slotParam = v != nullptr ? clamp (whole (ArpSlot), 0, numArps - 1) : 0; // that of the new sound, at once
+    shownArpSlot.store (slot, std::memory_order_relaxed);
     if (clipOn) stopClip();
 }
 
@@ -176,6 +178,11 @@ void Player::settle() noexcept
         wasSwung = arpSwung();
         regrid();
     }
+    if (const int r = whole (arp (slot, ArpRestart)); r != wasRestart)
+    {
+        wasRestart = r;
+        if (! started && numHeld > 0 && ! songMode()) restartArp(); // its first step was still waiting for one of the song
+    }
     if (clipOn)
         if (const double r = rates[clamp (whole (P::clip (clipSlot, ClipRate)), 0, int (std::size (rates)) - 1)]; r != clipRate)
         {
@@ -185,7 +192,16 @@ void Player::settle() noexcept
             if (clipWithSong) { endAll (ByClip); locate (clipDone()); }
             else { anchor = w; anchorAt = e; }
         }
-    if (clipOn && recording.load (std::memory_order_relaxed) != readAs) locate (clipDone()); // it has another end
+    if (const int mode = recording.load (std::memory_order_relaxed); clipOn && mode != readAs) // it has another end
+    {
+        if (mode == Extend) // from where it is in the clip, however long it has been looping, and wherever the song is
+        {
+            const double here = partFrom + clipNow() - partStart;
+            endAll (ByClip); clipWithSong = false; anchor = written(); anchorAt = std::max (0.0, here - double (clip().start));
+        }
+        else if (readAs == Extend && p (P::clip (clipSlot, ClipFromStart)) < 0.5f) { endAll (ByClip); clipWithSong = true; anchor = anchorAt = 0; }
+        locate (clipDone());
+    }
 }
 
 int Player::until (int most) noexcept
@@ -214,7 +230,8 @@ void Player::play() noexcept
         slot = slotNext; slotNext = -1;
         shownArpSlot.store (slot, std::memory_order_relaxed);
         if (arpSwung() != wasSwung || songMode()) { wasSwung = arpSwung(); regrid(); }
-        if (p (ArpLaunchRestart) > 0.5f) restartArp();
+        wasRestart = whole (arp (slot, ArpRestart));
+        if (p (ArpLaunchRestart) > 0.5f || (! started && numHeld > 0 && ! songMode())) restartArp();
     }
     if (next.slot >= 0 && due (next.at)) { const auto l = next; next.slot = -1; startClip (l); }
     for (int turns = 0; clipOn && turns < 64; ++turns)
@@ -489,7 +506,7 @@ double Player::nextStep (int64_t& k) const noexcept
     {
         if (started && ! arpSwung()) { k = index; return lastStep + d; } // in hertz: the rate may move, the steps follow each other
         if (! started && origin < lastStep + 8 * close()) { k = int64_t (std::floor (origin / d + 1e-9)); return origin; } // late for this one
-        k = int64_t (std::floor ((lastStep + close()) / d + 1e-9)) + 1;
+        k = int64_t (std::floor ((lastStep + close()) / d + std::min (1e-9, 0.25 * close() / d))) + 1; // less than a sample, however long the step
         return double (k) * d;
     }
     k = index;
@@ -600,7 +617,7 @@ void Player::startClip (const Launch& l) noexcept
     clipSlot = l.slot; clipShift = l.shift; clipVelocity = l.velocity; clipKey = l.key;
     clipOn = true;
     clipRate = rates[clamp (whole (P::clip (clipSlot, ClipRate)), 0, int (std::size (rates)) - 1)];
-    clipWithSong = p (P::clip (clipSlot, ClipFromStart)) < 0.5f;
+    clipWithSong = p (P::clip (clipSlot, ClipFromStart)) < 0.5f && recording.load (std::memory_order_relaxed) != Extend;
     anchor = clipWithSong ? 0 : l.at; anchorAt = 0;
     locate ((clipWithSong ? l.at : 0) * clipRate - 2 * close() * clipRate);
     shownSlot.store (clipSlot, std::memory_order_relaxed);

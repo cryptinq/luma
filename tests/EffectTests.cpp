@@ -35,7 +35,7 @@ static void aroundPlayer (Patch& p, int d, const std::function<void (int, float)
         put (ArpOn, 1);
         const int a = ofArp ? (d - arpBase) / ArpParams : 0, which = ofArp ? (d - arpBase) % ArpParams : -1;
         put (ArpSlot, float (a));
-        for (int s = 0; s < numArps; ++s) { put (arp (s, ArpDivision), 11); put (arp (s, ArpRange), 4); if (! ofArp && s > 0) put (arp (s, ArpDivision), 10); }
+        for (int s = 0; s < numArps; ++s) { put (arp (s, ArpDivision), 11); put (arp (s, ArpRange), which == ArpEvery ? 3 : 4); if (! ofArp && s > 0) put (arp (s, ArpDivision), 10); }
         if (which == ArpRate) put (arp (a, ArpSync), 0);
         if (which == ArpRepeats) put (arp (a, ArpRange), 1);
         if (which == ArpVelTarget) put (arp (a, ArpVelTime), 0.3f);
@@ -147,7 +147,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
     }
     put (P::matrix (0), 0.2f);
     const bool sequenced = d >= P::arpBase && d < P::zoneBase;
-    if (sequenced) aroundPlayer (p, d, put);
+    if (sequenced) { aroundPlayer (p, d, put); p.routes[1] = { Source::Velocity, Source::None, P::osc (0, P::OscLevel) }; put (P::matrix (1), 0.5f); } // so that the velocity is heard
     if (P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoSwing) put (P::SwingAmount, 1);
     if (d == P::Mono || d == P::Legato || d == P::PortaScaled || d == P::PortaAlways || (P::isLfo (d) && (d - P::lfoBase) % P::LfoParams == P::LfoMono)
         || (d >= P::envBase && d < P::lfoBase && (d - P::envBase) % P::EnvParams == P::EnvLegatoInvert)) put (P::Mono, d == P::Mono || P::isLfo (d) ? 0.0f : 1.0f);

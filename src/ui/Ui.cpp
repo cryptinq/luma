@@ -76,7 +76,7 @@ bool Ui::isModulated (int param)
 float Ui::now (int param)
 {
     auto& q = p.parameter (param);
-    return isModulated (param) && p.engine.activeVoices() > 0 ? q.info().toNorm (p.engine.shownValue (param)) : q.getValue();
+    return p.engine.shownDriven (param) || (isModulated (param) && p.engine.activeVoices() > 0) ? q.info().toNorm (p.engine.shownValue (param)) : q.getValue();
 }
 
 bool Ui::visible (const juce::Component& c) const
