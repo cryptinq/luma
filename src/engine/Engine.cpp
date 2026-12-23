@@ -31,7 +31,7 @@ struct Engine::Motion
     double glide = 1; // 0 -> 1
     double age = 0;   // since the note began, seconds
     float fade = 1;   // stolen: goes down to 0 within a few milliseconds
-    Glide pressure;
+    Glide pressure, slideX, slideY; // of the note alone
     Glide filterOn[numFilters], series, toFilters[numSources]; // switches, turned within a few milliseconds
     Glide vary[VaryTime]; // pan, tuning and cutoff of the variation by voice
 
@@ -49,7 +49,7 @@ struct Engine::Motion
     {
         std::copy (m.env, m.env + numEnvs, env);
         for (int l = 0; l < numLfos; ++l) if (lfos >> l & 1) lfo[l] = m.lfo[l];
-        glide = m.glide; age = m.age; fade = m.fade; pressure = m.pressure; series = m.series;
+        glide = m.glide; age = m.age; fade = m.fade; pressure = m.pressure; slideX = m.slideX; slideY = m.slideY; series = m.series;
         std::copy (m.filterOn, m.filterOn + numFilters, filterOn);
         std::copy (m.toFilters, m.toFilters + numSources, toFilters);
         std::copy (m.vary, m.vary + VaryTime, vary);
@@ -112,6 +112,9 @@ struct Engine::Voice
     float velocity = 0, each = 0;
     uint32_t turn = 0;                         // of the recordings that take turns
     float bent = 0;                            // semitones, by the wheel
+    bool member = false;                       // of an MPE zone: its channel is its own
+    bool parted = false;                       // its key is up: the channel belongs to the next finger
+    float ownBend = 0;                         // the wheel of that channel, -1 to 1
     float slide = 0;                           // seconds, when this note has its own glide
     bool inZone[numOscs] { true, true, true }; // the key and the velocity it was played with
     bool active = false, held = false, sustained = false, stale = true;
@@ -170,6 +173,7 @@ const ParamInfo& Engine::info (int i) const noexcept
 void Engine::setPatch (const Patch& p)
 {
     racks.setPatch (p.fx);
+    if (tuningSlot.latest() != p.tuning) tuningSlot.publish (p.tuning);
     if (const auto now = scoreSlot.latest(); ! now || ! (*now == p.score)) scoreSlot.publish (std::make_shared<const Score> (p.score));
     for (size_t i = 0; i < remapSlots.size(); ++i)
     {
@@ -236,7 +240,7 @@ void Engine::collect()
             try { analysis->thread = std::thread ([a = analysis.get()] { try { a->made = Spectrum::of (a->from, &a->stop); } catch (...) {} a->done = true; }); }
             catch (...) { analysis.reset(); break; }
         }
-    planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect();
+    planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect(); tuningSlot.collect();
     for (auto& s : tableSlots) s.collect();
     for (auto& s : recordingSlots) s.collect();
     for (auto& s : remapSlots) s.collect();
@@ -295,6 +299,8 @@ void Engine::reset() noexcept
     played.fill (0); time = order = notes = 0; stepLeft = 0; lastTurn = ~uint64_t (0); spectralTurn.reset(); numMoved = 0; quiet = false;
     idle = 1ll << 40; // silent for long: the first values given by the host are taken as they are
     pedal = alternate = false; bend = 0;
+    if (! keepKeys) { for (int c = 0; c < 16; ++c) clearChannel (c); registered.fill (0x3FFF); }
+    tuning = tuningSlot.adopt();
     volume = real[MasterVolume]; volumeStep = 0;
 }
 
@@ -539,7 +545,7 @@ void Engine::prime (Voice& v) noexcept
     v.still = 0;
     if (! plan) return;
     setFixedSources (v);
-    v.src[Source::PolyPressure] = v.at().pressure.value;
+    v.src[Source::PolyPressure] = v.src[Source::MpeZ] = v.at().pressure.value; v.src[Source::MpeX] = v.at().slideX.value; v.src[Source::MpeY] = v.at().slideY.value;
     for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.at().env[e].value();
     for (int l = 0; l < numLfos; ++l)
         if (plan->lfosUsed >> l & 1)
@@ -553,18 +559,54 @@ void Engine::prime (Voice& v) noexcept
 
 void Engine::noteOn (const Player::Note& n) noexcept
 {
+    if (! plays (n.key, n.channel)) return; // no note there in this tuning
     const bool tied = stackSize > 0;
     if (stackSize == int (stack.size())) { std::copy (stack.begin() + 1, stack.end(), stack.begin()); --stackSize; }
     stack[size_t (stackSize++)] = { n.channel, n.key };
     play (n, tied);
 }
 
+float Engine::notePitch (int key, int channel) const noexcept
+{
+    if (tuning) return tuning->at (key);
+    if (! retuned) return float (key);
+    const double f = retuner->frequency (clamp (key, 0, 127), lowerZone + upperZone > 0 ? -1 : channel);
+    return f > 0 && f < 1e5 ? float (69 + 12 * std::log2 (f / 440)) : float (key);
+}
+bool Engine::plays (int key, int channel) const noexcept
+{
+    if (tuning) return tuning->mapped[size_t (key & 127)];
+    return ! retuned || retuner->mapped (key & 127, lowerZone + upperZone > 0 ? -1 : channel);
+}
+float Engine::stepsPitch (const Voice& v, float periods, float steps) const noexcept
+{
+    const float period = tuning ? tuning->period : retuned ? float (clamp (retuner->period(), 0.01, 120.0)) : 12;
+    const int whole = int (std::floor (steps)); // between two steps when something moves it
+    const float low = notePitch (v.key + whole, v.channel), high = steps > float (whole) ? notePitch (v.key + whole + 1, v.channel) : low;
+    return periods * period + lerp (low, high, steps - float (whole)) - notePitch (v.key, v.channel);
+}
+void Engine::tune() noexcept
+{
+    // The parameter speaks for controllers that say nothing.
+    if (const bool on = base[Mpe] > 0.5f; on != mpeAsked) { mpeAsked = on; if (on != (lowerZone + upperZone > 0)) zonesGiven = false; } // moved after the controller spoke: it decides again
+    if (! zonesGiven && ! swapping)
+        if (const int zone = base[Mpe] > 0.5f ? 15 : 0; zone != lowerZone || upperZone > 0) { lowerZone = zone; upperZone = 0; for (int c = 0; c < 16; ++c) clearChannel (c); }
+    bool moved = false;
+    if (! swapping && tuningSlot.changed() && ! asked()) { tuning = tuningSlot.adopt(); moved = true; }
+    const bool given = ! tuning && retuner && base[MtsEsp] > 0.5f && retuner->connected();
+    moved |= given != retuned; retuned = given;
+    if (given && retuner->changed()) moved |= base[MtsNoteOn] < 0.5f;
+    if (base[P::A4] != a4) { a4 = base[P::A4]; a4Shift = 12 * std::log2 (a4 / 440); if (std::fabs (a4 - 440) < 1e-3f) a4Shift = 0; moved = true; }
+    if (! moved) return;
+    for (auto& v : voices)
+        if (v.active) { v.pitchTo = notePitch (v.key, v.channel); if (v.at().glide >= 1) v.pitchFrom = v.pitchTo; v.still = 0; }
+}
 void Engine::play (const Player::Note& note, bool tied) noexcept
 {
     const int channel = note.channel, key = note.key;
     const float velocity = note.velocity;
     const bool mono = base[Mono] > 0.5f, connected = tied && base[Legato] > 0.5f;
-    const float to = notePitch (key), from = last ? last->pitchTo : to;
+    const float to = notePitch (key, channel), from = last ? last->pitchTo : to;
     Voice* v = nullptr;
     if (mono) for (auto& o : voices) if (o.active && ! o.dying && (! v || o.born > v->born)) v = &o;
 
@@ -648,7 +690,10 @@ void Engine::play (const Player::Note& note, bool tied) noexcept
     v->still = 0;
     v->active = v->held = true; v->sustained = false;
     v->born = ++order;
-    v->at().pressure.jump (0);
+    v->member = member (channel); v->parted = false; v->ownBend = v->member ? channelBend[size_t (channel)] : 0;
+    v->at().pressure.jump (v->member ? channelZ[size_t (channel)] : 0); // what the finger did before the note counts
+    v->at().slideX.jump (v->member ? 0.5f + 0.5f * channelBend[size_t (channel)] : 0.5f);
+    v->at().slideY.jump (v->member ? channelY[size_t (channel)] : 0);
     v->each = random.uni();
     alternate = ! alternate;
     v->src[Source::Random1] = random.uni();
@@ -707,7 +752,7 @@ void Engine::play (const Player::Note& note, bool tied) noexcept
     if (const auto* s = noiseSlot.get(); s && v->noiseOn && (! keep || ! connected || ! v->noise.sounding())) v->noise.start (*s, from01, keep);
     const bool glide = p[PortaTime] > 0.0005f && notes > 0 && (base[PortaAlways] > 0.5f || tied);
     v->slide = note.slide;
-    if (note.slide > 0) { if (! keep) v->pitchFrom = notePitch (note.from); v->at().glide = 0; }
+    if (note.slide > 0) { if (! keep) v->pitchFrom = notePitch (note.from, channel); v->at().glide = 0; }
     else if (glide) { if (! keep) v->pitchFrom = from; v->at().glide = 0; }
     else { v->pitchFrom = to; v->at().glide = 1; }
     last = v;
@@ -715,8 +760,16 @@ void Engine::play (const Player::Note& note, bool tied) noexcept
     idle = 0;
 }
 
+// Its key is up: what its channel says from now on is for another note.
+void Engine::part (Voice& v) noexcept
+{
+    if (! v.member || v.parted) return;
+    v.ownBend = channelBend[size_t (v.channel)]; v.parted = true;
+}
+
 void Engine::releaseVoice (Voice& v, float velocity) noexcept
 {
+    part (v);
     v.held = v.sustained = false;
     v.released = ++order;
     v.src[Source::ReleaseVelocity] = velocity;
@@ -736,6 +789,7 @@ void Engine::noteOff (int channel, int key, float vel, bool arp) noexcept
         if (v.active && v.held && v.key == key && v.channel == channel)
         {
             if (&v == newest) { const auto back = stack[size_t (stackSize - 1)]; play ({ true, back.channel, back.key, v.velocity }, true); return; } // back to the previous key
+            part (v);
             v.held = false;
             if (pedal && ! arp) v.sustained = true;
             else releaseVoice (v, vel);
@@ -759,11 +813,15 @@ void Engine::midi (const MidiEvent& e) noexcept
             [[fallthrough]];
         case 0x80: keys.release (channel, e.d1 & 127, float ((e.status & 0xF0) == 0x80 ? e.d2 & 127 : 64) / 127); break;
         case 0xA0: for (auto& v : voices) if (v.active && v.key == keys.heardAs (channel, e.d1 & 127) && v.channel == channel) v.at().pressure.goal = float (e.d2 & 127) / 127; break;
-        case 0xD0: shared[0].pressure.goal = float (e.d1 & 127) / 127; break;
+        case 0xD0:
+            if (member (channel)) { channelZ[size_t (channel)] = float (e.d1 & 127) / 127; for (auto& v : voices) if (v.active && v.member && ! v.parted && v.channel == channel) v.at().pressure.goal = channelZ[size_t (channel)]; break; }
+            shared[0].pressure.goal = float (e.d1 & 127) / 127; break;
         case 0xE0:
         {
             const int b = ((e.d2 & 127) << 7 | (e.d1 & 127)) - 8192;
-            bend = b < 0 ? float (b) / 8192 : float (b) / 8191;
+            const float x = b < 0 ? float (b) / 8192 : float (b) / 8191;
+            if (member (channel)) { channelBend[size_t (channel)] = x; for (auto& v : voices) if (v.active && v.member && ! v.parted && v.channel == channel) v.at().slideX.goal = 0.5f + 0.5f * x; break; }
+            bend = x;
             shared[0].bend.goal = 0.5f + 0.5f * bend;
             break;
         }
@@ -771,6 +829,22 @@ void Engine::midi (const MidiEvent& e) noexcept
             switch (e.d1)
             {
                 case 1: shared[0].wheel.goal = float (e.d2 & 127) / 127; break;
+                case 74: // the vertical axis
+                    if (! member (channel)) break;
+                    channelY[size_t (channel)] = float (e.d2 & 127) / 127;
+                    for (auto& v : voices) if (v.active && v.member && ! v.parted && v.channel == channel) v.at().slideY.goal = channelY[size_t (channel)];
+                    break;
+                case 98: case 99: registered[size_t (channel)] = 0x3FFF; break;
+                case 101: registered[size_t (channel)] = uint16_t ((registered[size_t (channel)] & 0x7F) | (e.d2 & 127) << 7); break;
+                case 100: registered[size_t (channel)] = uint16_t ((registered[size_t (channel)] & 0x3F80) | (e.d2 & 127)); break;
+                case 6: // how many channels an MPE controller uses
+                    if (registered[size_t (channel)] != 6 || (channel != 0 && channel != 15)) break;
+                    zonesGiven = true;
+                    (channel == 0 ? lowerZone : upperZone) = std::min (15, int (e.d2 & 127));
+                    if (int& other = channel == 0 ? upperZone : lowerZone; lowerZone + upperZone > 14) other = std::max (0, 14 - (channel == 0 ? lowerZone : upperZone));
+                    for (int c = 0; c < 16; ++c) clearChannel (c);
+                    announced.store (lowerZone + upperZone > 0 ? 1 : 0, std::memory_order_relaxed);
+                    break;
                 case 64:
                     keys.pedal (e.d2 >= 64); // what the arpeggiator plays is not held, its keys are
                     pedal = e.d2 >= 64;
@@ -778,6 +852,12 @@ void Engine::midi (const MidiEvent& e) noexcept
                     break;
                 case 120: keys.silence(); drain (e.offset); for (auto& v : voices) { v.dying = v.active; v.held = v.sustained = false; } stackSize = 0; break;
                 case 121: // reset all controllers
+                    if (member (channel))
+                    {
+                        clearChannel (channel);
+                        for (auto& v : voices) if (v.active && v.member && ! v.parted && v.channel == channel) { v.at().pressure.goal = 0; v.at().slideX.goal = v.at().slideY.goal = 0.5f; }
+                        break;
+                    }
                     shared[0].wheel.goal = shared[0].pressure.goal = 0; shared[0].bend.goal = 0.5f; bend = 0;
                     pedal = false; keys.pedal (false);
                     for (auto& v : voices) if (v.active) { v.at().pressure.goal = 0; if (v.sustained) releaseVoice (v, 0.5f); }
@@ -823,7 +903,7 @@ void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
         if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
     const float k = follow (n);
     m.age += n / rate;
-    m.pressure.move (k);
+    m.pressure.move (k); m.slideX.move (k); m.slideY.move (k);
     if (v.still > 2) return;
     for (int i = 0; i < VaryTime; ++i) { m.vary[i].goal = p[vary (v.varyStep, i)]; m.vary[i].move (k); }
     for (int f = 0; f < numFilters; ++f) { m.filterOn[f].goal = p[filter (f, FltOn)]; m.filterOn[f].move (k); }
@@ -877,14 +957,15 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     bool closing = false;
     for (int o = 0; o < numOscs; ++o) { sounding |= uint32_t (v.sounds (o)) << o; closing |= v.closing (o); }
     sounding |= uint32_t (v.sub.sounding()) << SourceSub | uint32_t (v.noise.sounding()) << SourceNoise;
-    const bool calm = tablesStill && ! closing && ! (plan->touched & ModPlan::Other) && sounding == v.sounding && bend == v.bend && ! v.fresh && ! v.dying && (v.still > 2 || v.at().settled());
+    const float own = ! v.member ? 0 : v.parted ? v.ownBend : channelBend[size_t (v.channel)];
+    const bool calm = tablesStill && ! closing && ! (plan->touched & ModPlan::Other) && sounding == v.sounding && bend == v.bend && own == v.ownBend && ! v.fresh && ! v.dying && (v.still > 2 || v.at().settled());
     v.still = calm ? std::min (v.still + 1, 4) : 0;
-    v.sounding = sounding; v.bend = bend;
+    v.sounding = sounding; v.bend = bend; v.ownBend = own;
 
     v.end().follow (v.at(), plan->lfosUsed);
     moveOn (v, v.end(), n, n);
     setFixedSources (v, v.still > 2);
-    v.src[Source::PolyPressure] = v.end().pressure.value;
+    v.src[Source::PolyPressure] = v.src[Source::MpeZ] = v.end().pressure.value; v.src[Source::MpeX] = v.end().slideX.value; v.src[Source::MpeY] = v.end().slideY.value;
     for (int e = 0; e < numEnvs; ++e) v.src[size_t (Source::Env1 + e)] = v.end().env[e].value();
     for (int l = 0; l < numLfos; ++l)
         if (plan->lfosUsed >> l & 1)
@@ -896,9 +977,9 @@ void Engine::stepVoice (Voice& v, int n) noexcept
 
     const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
     const float glided = v.end().glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end().glide), p[PortaCurve]));
-    if (v.still <= 2) v.pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
+    if (v.still <= 2) v.pitch = glided + bend * bendRange + own * p[MpeBend] + p[MainTuning] + (retuned ? 0 : a4Shift) + v.end().vary[VaryTune].value * 0.01f;
     v.glided = glided;
-    v.bent = bend * bendRange;
+    v.bent = bend * bendRange + own * p[MpeBend];
     const float pitch = v.pitch;
 
     for (int o = 0; o < numOscs; ++o)
@@ -913,8 +994,8 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
         OscTargets to;
         to.on = on;
-        const int tuning = int (q[OscTuning]);
-        const float interval = tuning == 0 ? q[OscOctave] * 12 + q[OscSemi] : 12 * std::log2 (tuning == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
+        const int kind = int (q[OscTuning]);
+        const float interval = kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
         const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + interval + q[OscFine] * 0.01f + q[OscCoarse];
         if (note != v.note[o]) { v.note[o] = note; v.frequency[o] = 440 * semitones (note - 69); }
         to.frequency = v.frequency[o];
@@ -1062,8 +1143,8 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
     if (! r.sounding()) return;
     const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
     if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
-    const int tuning = int (q[OscTuning]);
-    const float interval = (tuning == 0 ? q[OscOctave] * 12 + q[OscSemi] : 12 * std::log2 (tuning == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
+    const int kind = int (q[OscTuning]);
+    const float interval = (kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
     const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] != TypeMultisample && int (q[RecSlicing]) == SliceKeys;
     const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]), pan = q[OscPan] + v.end().vary[VaryPan].value;
     const double age = v.end().age;
@@ -1552,6 +1633,7 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     numOut = 0;
     if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
     if (! swapping && scoreSlot.changed() && ! asked()) keys.use (real.data(), scoreSlot.adopt());
+    tune();
     keys.begin (transport, ! swapping);
     // What the player has just decided goes to the voices as they are at this very sample.
     const auto hear = [&] (int at) { if (keys.numNotes() == 0 && keys.numSent() == 0) return; if (stepLeft > 0 && keys.numNotes() > 0) cutStep(); drain (at); };

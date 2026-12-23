@@ -34,6 +34,14 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
         put (P::osc (1, P::RecMode), ReadMode::Forward); put (P::osc (1, P::RecLoopStart), 0.2f); put (P::osc (1, P::RecLoopEnd), 0.6f); put (P::osc (1, P::RecFade), 0.3f);
         return true;
     }
+    if (name == "mpe") // a sine per note: its pressure is its level, its vertical axis its place from left to right
+    {
+        put (P::Mpe, 1); put (P::env (0, P::EnvAttack), 0); put (P::env (0, P::EnvRelease), 0.001f);
+        put (P::osc (0, P::OscLevel), 0); put (P::osc (0, P::OscPan), -1);
+        p.addRoute (Source::MpeZ, P::osc (0, P::OscLevel), 1);
+        p.addRoute (Source::MpeY, P::osc (0, P::OscPan), 1);
+        return true;
+    }
     if (name == "macro") // macro 1 is the only thing that opens the level
     {
         put (P::osc (0, P::OscLevel), 0);

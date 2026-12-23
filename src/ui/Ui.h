@@ -2,6 +2,7 @@
 #include <mutex>
 #include <thread>
 #include "plugin/Processor.h"
+#include "state/Preferences.h"
 #include "ui/Theme.h"
 
 namespace houle
@@ -43,7 +44,7 @@ private:
 class Ui
 {
 public:
-    Ui (Processor& pr, juce::Component& r) : p (pr), root (r) {}
+    Ui (Processor& pr, juce::Component& r) : p (pr), root (r), prefs (state::preferences()) { reducedMotion = prefs.calm; }
     ~Ui();                               // waits for the work under way, which is asked to stop
 
     Processor& p;
@@ -72,6 +73,9 @@ public:
     std::function<void (const juce::String&)> showPage;
     std::function<void (int osc, const juce::Array<juce::File>&)> importTyped; // asks for the size of an image first
     bool reducedMotion = false;
+    state::Preferences prefs;            // the same for every instance: read again when another one changes them
+    void setPrefs (const state::Preferences&, juce::Component& at);
+    float wheel (const juce::MouseWheelDetails& w) const { return ! prefs.wheel ? 0 : prefs.wheelInverted ? -w.deltaY : w.deltaY; } // over a control
 
     // --- Dragging a modulator
     int dragging = 0;                    // the source, 0 when nothing is dragged

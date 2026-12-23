@@ -1,6 +1,7 @@
 #include "ui/Sequence.h"
 #include "state/ClipFile.h"
 #include "state/ModuleFile.h"
+#include "state/Factory.h"
 
 namespace houle
 {
@@ -16,6 +17,20 @@ static void bankMenu (Ui& ui, bool clips, juce::Component& at)
     juce::PopupMenu m;
     m.addSectionHeader (clips ? "The twelve clips" : "The twelve arpeggios");
     m.addItem ("Empty them", [&ui, clips] { state::clearBank (ui.p, clips); });
+    if (! clips)
+    {
+        juce::PopupMenu patterns;
+        for (auto& x : factory::patterns())
+            patterns.addItem (nameOf (x->name), [&ui, x]
+            {
+                const int slot = juce::roundToInt (ui.p.parameter (ArpSlot).getValue() * (numArps - 1));
+                ui.p.beginEdit();
+                ui.p.edit ([&] (Patch& p) { p.score.patterns[size_t (slot)] = x; });
+                ui.p.setParam (arp (slot, ArpShape), 1);
+                ui.p.endEdit();
+            });
+        m.addSubMenu ("A pattern for this slot", patterns);
+    }
     m.addSeparator();
     addPresets (ui, m, state::bankFolder (clips), at, [&ui, clips, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {
@@ -197,7 +212,7 @@ struct ArpPage::Settings final : juce::Component, Live
     {
         const bool s = ui.p.parameter (arp (slot, ArpSync)).getValue() > 0.5f, d = ui.p.parameter (arp (slot, ArpShape)).getValue() > 0.999f;
         rate.setVisible (! s); division.setVisible (s); triplet.setEnabled (s); dotted.setEnabled (s);
-        draw.setVisible (! d); steps.setAlpha (d ? 1.0f : 0.45f);
+        draw.setVisible (! d); steps.setAlpha (d ? 1.0f : theme::faded);
         if (const int n = steps.size(); n != count) { count = n; repaint(); }
     }
     void paint (juce::Graphics& g) override
@@ -306,6 +321,12 @@ void PianoRoll::fit()
     for (auto& n : now->notes) { low = std::min (low, n.key); high = std::max (high, n.key); }
     const int rows = std::max (1, int (float (notesArea().getHeight()) / rowHeight));
     top = low > high ? 60 + rows / 2 : (low + high + rows) / 2;
+    if (high - low >= rows) // they do not all fit: where most of them are
+    {
+        int most = -1;
+        for (int t = low + rows - 1; t <= high; ++t)
+            if (const int n = int (std::count_if (now->notes.begin(), now->notes.end(), [&] (auto& x) { return x.key <= t && x.key > t - rows; })); n > most) { most = n; top = t; }
+    }
     clampView();
     repaint();
 }
@@ -721,7 +742,7 @@ struct ClipPage::Slot final : juce::Component, Live
         if (c == clip && on == play.on && chosen == select.selected && heard == preview) return;
         clip = c; play.on = on; select.selected = chosen; preview = heard;
         select.setButtonText (juce::String (index + 1) + (c->name.empty() ? juce::String() : " " + nameOf (c->name)));
-        select.setAlpha (c->blank() && ! chosen ? 0.6f : 1.0f);
+        select.setAlpha (c->blank() && ! chosen ? theme::faded : 1.0f);
         repaint();
     }
     void paint (juce::Graphics& g) override { if (preview) { g.setColour (theme::action); g.fillEllipse (float (getWidth()) - 6, 2, 4, 4); } }

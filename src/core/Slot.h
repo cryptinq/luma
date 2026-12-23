@@ -32,6 +32,13 @@ public:
         for (auto& o : owned) if (o.get() == a) return o;
         return {};
     }
+    // What the audio thread has announced. Null when that is no longer owned: it was too late, and it will not use it.
+    std::shared_ptr<const T> used() const
+    {
+        const T* b = inUse.load (std::memory_order_seq_cst);
+        for (auto& o : owned) if (o.get() == b) return o;
+        return {};
+    }
     size_t alive() const { return owned.size(); }
 
     // Audio thread.
@@ -52,6 +59,7 @@ public:
     const T* get() const noexcept { return inUse.load (std::memory_order_relaxed); }
 
 private:
+    template <class> friend struct SlotProbe; // tests
     std::atomic<const T*> pending { nullptr }, inUse { nullptr };
     std::vector<std::shared_ptr<const T>> owned;
 };

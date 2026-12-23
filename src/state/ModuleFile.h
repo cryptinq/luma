@@ -9,7 +9,7 @@ namespace houle::state
 {
 juce::File moduleFolder (int module, int effectType = -1); // by kind: an oscillator of A fits B
 juce::File rackFolder();
-juce::Array<juce::File> filesOf (const juce::File& folder);
+juce::Array<juce::File> filesOf (const juce::File& folder, const juce::String& kind = "*." HOULE_PRESET_EXTENSION);
 
 juce::Result saveModule (const juce::File&, const Sound&, int module);
 juce::Result loadModule (const juce::File&, module::Copy&, juce::StringArray& missing); // to be pasted

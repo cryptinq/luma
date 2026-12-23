@@ -16,7 +16,7 @@ static const SourceInfo table[] = {
     { "macro5", "Macro 5", false, false }, { "macro6", "Macro 6", false, false }, { "macro7", "Macro 7", false, false }, { "macro8", "Macro 8", false, false },
     { "velocity", "Velocity", false, true }, { "release_velocity", "Release Velocity", false, true }, { "note", "Note", false, true },
     { "mod_wheel", "Mod Wheel", false, false }, { "pitch_bend", "Pitch Bend", false, false }, { "aftertouch", "Aftertouch", false, false },
-    { "poly_aftertouch", "Poly Aftertouch", false, true }, { "mpe_x", "MPE X", false, true, false }, { "mpe_y", "MPE Y", false, true, false }, { "mpe_z", "MPE Z", false, true, false },
+    { "poly_aftertouch", "Poly Aftertouch", false, true }, { "mpe_x", "MPE X", false, true }, { "mpe_y", "MPE Y", false, true }, { "mpe_z", "MPE Z", false, true },
     { "random1", "Note Random 1", false, true }, { "random2", "Note Random 2", false, true }, { "random_each", "Note Random (each)", false, true },
     { "alternate1", "Note Alternate 1", false, true }, { "alternate2", "Note Alternate 2", false, true },
     { "voice_index", "Voice Index", false, true }, { "active_voices", "Active Voices", false, false }, { "constant", "Constant", false, false },

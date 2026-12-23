@@ -249,7 +249,7 @@ TEST_CASE ("Noise: colours, loop, one shot, key tracking", "[quick]")
     // Level in each octave: the slope of the colours.
     const auto slope = [&] (int colour)
     {
-        const auto y = play (computedNoises()[size_t (colour)], [] (Engine&) {});
+        const auto y = play (Sample::noise (colour), [] (Engine&) {});
         const auto m = analysis::spectrum (y.l.data() + 9600, 65536);
         const auto band = [&] (double lo, double hi) { double s = 0; int n = 0; for (size_t i = 1; i < m.size(); ++i) if (const double f = double (i) * 24000 / double (m.size()); f > lo && f < hi) { s += m[i] * m[i]; ++n; } return 10 * std::log10 (s / n); };
         return (band (6400, 12800) - band (200, 400)) / 5;
@@ -257,7 +257,7 @@ TEST_CASE ("Noise: colours, loop, one shot, key tracking", "[quick]")
     CHECK (slope (0) == Catch::Approx (0).margin (0.4));
     CHECK (slope (1) == Catch::Approx (-3).margin (0.4));
     CHECK (slope (2) == Catch::Approx (-6).margin (0.4));
-    const auto geiger = play (computedNoises()[3], [] (Engine&) {});
+    const auto geiger = play (Sample::noise (3), [] (Engine&) {});
     const auto g = analysis::level (geiger.l.data(), geiger.l.size());
     CHECK (g.peak > g.rms * 8); // clicks, with silence between them
 
@@ -334,7 +334,7 @@ TEST_CASE ("Warps, loops and noise on the audio thread")
         e.prepare (48000);
         Patch other;
         for (auto& c : other.remaps) c.points = { { 0, 0, 0 }, { 0.5f, 0.7f, 0 }, { 1, 1, 0 } };
-        other.noise = computedNoises()[1];
+        other.noise = Sample::noise (1);
         for (int b = 0; b < 40; ++b)
         {
             if (b == 25) e.setPatch (other); // the noise and the curves are replaced while they are heard

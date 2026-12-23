@@ -51,7 +51,7 @@ void Floater::paintField (juce::Graphics& g)
 {
     const auto d = disc();
     const float v = param.getValue(), strength = isEnabled() && (! ui.dragging || param.info().modulatable) ? 1.0f : 0.35f;
-    g.setColour (theme::dim.withMultipliedAlpha (strength)); g.setFont (theme::label (10.5f));
+    g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::label (10.5f));
     g.drawText (caption, getLocalBounds().removeFromTop (12), juce::Justification::centred, false);
     juce::Path shape; shape.addRoundedRectangle (d, 3);
     g.setColour (theme::well); g.fillPath (shape);
@@ -73,7 +73,7 @@ void Floater::paintField (juce::Graphics& g)
     const bool here = ui.dragging && ui.hovered == param.index, offered = ui.dragging && param.info().modulatable;
     g.setColour (offered ? sourceColour (ui.dragging) : hasKeyboardFocus (false) || ui.p.learning() == param.index ? theme::action : isMouseOver (true) ? theme::dim : theme::line);
     g.strokePath (shape, juce::PathStrokeType (here ? 2.5f : 1.0f));
-    g.setColour (theme::text.withMultipliedAlpha (strength)); g.setFont (theme::value (10));
+    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::value (10));
     auto text = line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0);
     if (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) > d.getWidth() - 2) text = text.upToFirstOccurrenceOf (" ", false, false); // the unit goes first
     g.drawText (text, d.toNearestInt(), juce::Justification::centred, false);
@@ -134,11 +134,11 @@ void Floater::paint (juce::Graphics& g)
     }
     if (ui.p.learning() == param.index) { g.setColour (theme::action); g.drawEllipse (d.expanded (3), 2); }
 
-    g.setColour (theme::dim.withMultipliedAlpha (strength));
+    g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded)));
     g.setFont (theme::label (10.5f));
     if (! compact() || ! showValue) g.drawText (caption, captionRow, juce::Justification::centred, false);
     if (! showValue) return;
-    g.setColour (theme::text.withMultipliedAlpha (strength));
+    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded)));
     g.setFont (theme::value (10));
     g.drawText (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
                 valueRow.expanded (6, 0), juce::Justification::centred, false);
@@ -207,7 +207,7 @@ void Floater::mouseUp (const juce::MouseEvent&)
 void Floater::mouseDoubleClick (const juce::MouseEvent& e) { if (isEnabled() && ! e.mods.isPopupMenu() && ! e.mods.isCommandDown()) editText(); }
 void Floater::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (isEnabled() && w.deltaY != 0) ui.p.setParam (param.index, param.getValue() + (w.deltaY > 0 ? 1 : -1) * step (e.mods.isShiftDown()));
+    if (const float d = ui.wheel (w); isEnabled() && d != 0) ui.p.setParam (param.index, param.getValue() + (d > 0 ? 1 : -1) * step (e.mods.isShiftDown()));
 }
 bool Floater::keyPressed (const juce::KeyPress& k)
 {
@@ -290,7 +290,7 @@ void Choice::mouseDown (const juce::MouseEvent& e)
 }
 void Choice::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
 {
-    if (w.deltaY != 0) ui.p.setParam (param.index, param.getValue() + (w.deltaY > 0 ? -1.0f : 1.0f) / float (param.getNumSteps() - 1));
+    if (const float d = ui.wheel (w); d != 0) ui.p.setParam (param.index, param.getValue() + (d > 0 ? -1.0f : 1.0f) / float (param.getNumSteps() - 1));
 }
 bool Choice::keyPressed (const juce::KeyPress& k)
 {
@@ -366,7 +366,7 @@ void Push::paintButton (juce::Graphics& g, bool over, bool down)
         g.setColour ((hasKeyboardFocus (false) ? theme::action : over ? theme::dim : theme::line).withMultipliedAlpha (a));
         g.drawRoundedRectangle (r, 3, 1);
     }
-    g.setColour ((selected || down ? theme::background : theme::text).withMultipliedAlpha (a));
+    g.setColour (isEnabled() ? selected || down ? theme::background : theme::text : theme::dim.withMultipliedAlpha (theme::faded));
     g.setFont (theme::label (juce::jmin (12.0f, r.getHeight() - 5), selected));
     g.drawText (getButtonText(), getLocalBounds().reduced (3, 0), juce::Justification::centred, true);
 }

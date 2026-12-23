@@ -45,6 +45,7 @@ add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/*.h src/engine/*.cpp src/engine/*.h src/params/*.cpp src/params/*.h)
 add_library(houle_core STATIC ${CORE_SOURCES})
 target_include_directories(houle_core PUBLIC src)
+target_include_directories(houle_core SYSTEM PRIVATE external/tuning-library/include)
 target_link_libraries(houle_core PRIVATE houle_warnings)
 if(NOT MSVC)
     # No -ffast-math: NaN and infinity checks must keep working.
@@ -80,7 +81,8 @@ juce_add_plugin(Houle
     NEEDS_CURL FALSE)
 file(GLOB PLUGIN_SOURCES CONFIGURE_DEPENDS src/state/*.cpp src/state/*.h src/plugin/*.cpp src/plugin/*.h src/ui/*.cpp src/ui/*.h)
 target_sources(Houle PRIVATE ${PLUGIN_SOURCES})
-file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf tools/factory/wavetables.txt tools/factory/presets.txt tools/factory/levels.txt)
+add_subdirectory(external/MTS-ESP/client EXCLUDE_FROM_ALL)
+file(GLOB ASSETS CONFIGURE_DEPENDS assets/fonts/*.ttf tools/factory/wavetables.txt tools/factory/presets.txt tools/factory/levels.txt tools/factory/patterns.txt)
 juce_add_binary_data(HouleAssets HEADER_NAME HouleAssets.h NAMESPACE Assets SOURCES ${ASSETS})
 target_compile_definitions(Houle PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
@@ -94,7 +96,7 @@ target_link_libraries(Houle
         juce::juce_audio_processors juce::juce_audio_utils juce::juce_core
         juce::juce_data_structures juce::juce_events juce::juce_graphics juce::juce_gui_basics
         juce::juce_gui_extra houle_warnings
-    PUBLIC houle_core juce::juce_recommended_config_flags)
+    PUBLIC houle_core MtsEspClient juce::juce_recommended_config_flags)
 if(HOULE_LTO)
     target_link_libraries(Houle PUBLIC juce::juce_recommended_lto_flags)
 endif()

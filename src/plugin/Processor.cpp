@@ -1,4 +1,5 @@
 #include "plugin/Processor.h"
+#include "state/Factory.h"
 #include "state/State.h"
 #include "ui/Editor.h"
 
@@ -52,6 +53,7 @@ struct Processor::Housekeeper final : juce::Timer
     void timerCallback() override
     {
         if (++count % 15 == 0) { const juce::ScopedLock l (owner.lock); owner.engine.collect(); }
+        if (const int on = owner.engine.announcedMpe(); on >= 0) owner.parameter (P::Mpe).setValueNotifyingHost (float (on)); // seen, kept, and it can be changed
         if (const int cc = owner.learned.exchange (-1); cc >= 0)
             if (const int param = owner.learningParam.exchange (-1); param >= 0) owner.assign (cc, param);
         for (size_t c = 0; c < 128; ++c)
@@ -80,6 +82,7 @@ Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Main", j
     }
     for (auto& c : controllers) c = -1;
     events.resize (8192); phrases();
+    engine.setRetuner (&mts);
     keyboard.addListener (this);
     housekeeper = std::make_unique<Housekeeper> (*this);
 }
@@ -99,7 +102,7 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); outgoing.clear(); outgoing.ensureSize (32768); outgoingOurs = true; }
+void Processor::prepareToPlay (double rate, int) { engine.setOffline (isNonRealtime()); engine.prepare (rate); if (takes.started()) takes.start (rate); outgoing.clear(); outgoing.ensureSize (32768); outgoingOurs = true; }
 void Processor::setNonRealtime (bool b) noexcept { AudioProcessor::setNonRealtime (b); engine.setOffline (b); }
 double Processor::getTailLengthSeconds() const
 {
@@ -145,6 +148,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             }
             events[size_t (count++)] = { m.samplePosition, m.data[0], m.data[1], m.numBytes > 2 ? m.data[2] : uint8_t (0) };
         }
+        else if (m.numBytes > 4 && m.data[0] == 0xF0) mts.message (m.data, m.numBytes);
     midi.clear();
 
     Transport t;
@@ -163,6 +167,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     if (buffer.getNumChannels() < 2 || n == 0) return;
     count = preview.add (events.data(), count, int (events.size()), n, getSampleRate(), t.bpm);
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, events.data(), count, t);
+    takes.add (buffer.getReadPointer (0), buffer.getReadPointer (1), n);
     if (engine.numMidiOut() > 0)
     {
         // The buffer of the host might have to grow: the first time, it gets a large one, which it keeps.
@@ -172,7 +177,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
 }
 
-juce::AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+juce::AudioProcessorEditor* Processor::createEditor() { takes.start (getSampleRate() > 0 ? getSampleRate() : 48000); return new Editor (*this); }
 
 void Processor::getStateInformation (juce::MemoryBlock& out) 
 {
@@ -229,7 +234,9 @@ void Processor::loadPreset (Sound s)
 {
     const auto now = sound();
     module::keepLocked (now, locked(), s);
-    for (int i : { int (P::Quality), int (P::OfflineQuality) }) s.values[size_t (i)] = now.values[size_t (i)];
+    // What suits the computer, the song or the player, and not the sound.
+    s.patch.tuning = now.patch.tuning;
+    for (int i : { int (P::Quality), int (P::OfflineQuality), int (P::A4), int (P::MtsEsp), int (P::MtsNoteOn), int (P::Mpe), int (P::MpeBend) }) s.values[size_t (i)] = now.values[size_t (i)];
     load (s);
 }
 
@@ -324,6 +331,12 @@ static void lighten (Patch& p)
     static const Path usual;
     for (auto& x : p.paths) if (x == usual) decltype (x.points)().swap (x.points);
 }
+static void computed (Patch& p, std::shared_ptr<const Sample> (*f) (const std::shared_ptr<const Sample>&))
+{
+    p.noise = f (p.noise);
+    for (auto& r : p.recordings) r.sample = f (r.sample);
+    for (auto& s : p.fx.slots) s.impulse = f (s.impulse);
+}
 static void complete (Patch& p)
 {
     p.routes.resize (size_t (P::numRoutes)); p.fx.slots.resize (size_t (kFxSlots));
@@ -339,8 +352,9 @@ void Processor::pack (Step& s, const Step* previous)
         {
             if (side == &s.from && s.follows && previous && previous->to) { s.from = previous->to; continue; } // the same patch, packed already
             auto p = std::make_shared<Patch> (**side);
-            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes()) t = t->packed();
+            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes() && ! t->onlyNamed()) t = factory::keeps (t) ? Wavetable::named (t->name()) : t->packed();
             lighten (*p);
+            computed (*p, Sample::light);
             *side = std::move (p);
         }
 }
@@ -356,10 +370,12 @@ void Processor::go (const Step& s, bool back)
         const auto before = current.tables;
         current = back ? *s.from : *s.to;
         complete (current);
+        computed (current, Sample::whole);
         for (size_t i = 0; i < current.tables.size(); ++i) 
         {
             auto& t = current.tables[i];
-            if (t && before[i] && before[i]->sameAs (*t)) t = before[i];
+            if (t && t->onlyNamed()) t = factory::table (t->name());
+            else if (t && before[i] && before[i]->sameAs (*t)) t = before[i];
             else if (t && ! t->playable()) t = Wavetable::unpacked (t, before[i].get());
         }
         engine.setPatch (current);

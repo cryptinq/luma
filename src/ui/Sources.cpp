@@ -219,7 +219,12 @@ void NoisePanel::tick()
 void NoisePanel::showNoises()
 {
     juce::PopupMenu m;
-    for (auto& n : computedNoises()) m.addItem (n->name(), true, n == shown, [this, n] { ++loading; ui.p.edit ([&] (Patch& p) { p.noise = n; }); });
+    const auto& names = Sample::noiseNames();
+    for (int i = 0; i < int (names.size()); ++i)
+    {
+        if (i > 0 && i % 10 == 0) m.addColumnBreak();
+        m.addItem (names[size_t (i)], true, shown && shown->name() == names[size_t (i)], [this, i] { ++loading; ui.p.edit ([&] (Patch& p) { p.noise = Sample::noise (i); }); });
+    }
     auto files = noiseFolder().findChildFiles (juce::File::findFiles, true, audioFiles);
     files.sort();
     if (! files.isEmpty()) m.addSeparator();

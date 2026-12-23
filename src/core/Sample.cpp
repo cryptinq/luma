@@ -6,6 +6,12 @@
 
 namespace houle
 {
+std::shared_ptr<const Sample> Sample::computed (std::shared_ptr<const Sample> s, std::function<std::shared_ptr<const Sample>()> again)
+{
+    auto b = std::make_shared<Sample>(); b->title = s->title; b->again = std::move (again);
+    auto w = std::make_shared<Sample> (*s); w->brief = std::move (b);
+    return w;
+}
 std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std::vector<float> left, std::vector<float> right, bool circular)
 {
     auto s = std::make_shared<Sample>();
@@ -31,7 +37,7 @@ std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std
     const auto pad = [&] (std::vector<float>& x)
     {
         const int n = int (x.size());
-        std::vector<float> y (size_t (n + 2 * margin), 0.0f);
+        PagedVector<float> y (size_t (n + 2 * margin), 0.0f);
         std::copy (x.begin(), x.end(), y.begin() + margin);
         if (circular) for (int i = 0; i < margin; ++i) { y[size_t (margin - 1 - i)] = x[size_t ((n - 1 - i % n))]; y[size_t (margin + n + i)] = x[size_t (i % n)]; }
         return y;
@@ -59,59 +65,6 @@ std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std
         }
     }
     return s;
-}
-
-const std::vector<std::shared_ptr<const Sample>>& computedNoises()
-{
-    static const auto all = []
-    {
-        constexpr int size = 1 << 17; // 2.7 s, long enough not to be heard as a loop
-        constexpr double rate = 48000;
-        const Fft f { size_t (size) };
-        std::vector<std::shared_ptr<const Sample>> v;
-        // Shaped in frequency: exact slopes, and the end meets the beginning.
-        const auto shaped = [&] (const char* name, uint64_t seed, const std::function<double (double)>& gain)
-        {
-            std::vector<float> side[2];
-            for (int c = 0; c < 2; ++c)
-            {
-                Random r; r.seed (seed + uint64_t (c));
-                std::vector<Fft::C> x (static_cast<size_t> (size));
-                for (auto& y : x) y = double (r.bi());
-                f.forward (x.data());
-                x[0] = 0; x[size / 2] = 0;
-                for (int k = 1; k < size / 2; ++k) { const double g = gain (k * rate / size); x[size_t (k)] *= g; x[size_t (size - k)] = std::conj (x[size_t (k)]); }
-                f.inverse (x.data());
-                double power = 0, peak = 0;
-                for (auto& y : x) { power += y.real() * y.real(); peak = std::max (peak, std::fabs (y.real())); }
-                const double g = std::min (0.33 / std::sqrt (power / size), 1.0 / peak);
-                for (auto& y : x) side[c].push_back (float (y.real() * g));
-            }
-            v.push_back (Sample::create (name, rate, std::move (side[0]), std::move (side[1]), true));
-        };
-        shaped ("White", 11, [] (double) { return 1.0; });
-        shaped ("Pink", 21, [] (double hz) { return 1 / std::sqrt (std::max (hz, 15.0)); });
-        shaped ("Brown", 31, [] (double hz) { return 1 / std::max (hz, 20.0); });
-        {
-            // Particles in a counter: short dry clicks, at random times, each at its own place.
-            Random r; r.seed (41);
-            std::vector<float> side[2] { std::vector<float> (static_cast<size_t> (size)), std::vector<float> (static_cast<size_t> (size)) };
-            for (double t = 0; t < size;)
-            {
-                const float level = 0.35f + 0.65f * r.uni(), place = r.uni(), hz = 1800 + 2600 * r.uni(), sign = r.uni() < 0.5f ? -1.0f : 1.0f;
-                for (int i = 0; i < 300; ++i)
-                {
-                    const float y = sign * level * std::exp (-float (i) / 38) * std::cos (6.2831853f * hz * float (i) / float (rate)) * std::min (1.0f, 0.4f + 0.3f * float (i));
-                    const size_t at = size_t (int (t) + i) % size_t (size);
-                    side[0][at] += y * (1 - place); side[1][at] += y * place;
-                }
-                t += -std::log (1 - double (r.uni())) * rate / 24; // 24 each second on average
-            }
-            v.push_back (Sample::create ("Geiger", rate, std::move (side[0]), std::move (side[1]), true));
-        }
-        return v;
-    }();
-    return all;
 }
 
 // 16 points of a windowed sine cardinal, for 256 places between two samples.
@@ -224,7 +177,7 @@ void Sample::readLevel (int lev, double at, double step, double dstep, const flo
     readShort (channel (0, lev), channel (1, lev), double (length (lev)), 1.0 / double (1 << lev), at, step, dstep, ahead, scale, l, r, n);
 }
 
-void prepareSamples() { sinc(); shortSinc(); computedNoises(); }
+void prepareSamples() { sinc(); shortSinc(); Sample::noise (0); }
 
 void SamplePlayer::start (const Sample& s, float where, bool rising) noexcept
 {

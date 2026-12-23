@@ -252,7 +252,7 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
     setWantsKeyboardFocus (true);
     canvas = std::make_unique<Canvas> (*this); amplitudes = std::make_unique<Bars> (*this, false); phases = std::make_unique<Bars> (*this, true); strip = std::make_unique<Strip> (*this);
     for (juce::Component* x : { (juce::Component*) canvas.get(), (juce::Component*) amplitudes.get(), (juce::Component*) phases.get(), (juce::Component*) &stripView, (juce::Component*) &formula }) addAndMakeVisible (x);
-    stripView.setViewedComponent (strip.get(), false); stripView.setScrollBarsShown (false, true);
+    stripView.setTitle ("Row of images"); stripView.setViewedComponent (strip.get(), false); stripView.setScrollBarsShown (false, true);
     static const char* const names[numTools] = { "FLAT", "RAMP UP", "RAMP DN", "FREE", "SINE", "HALF SINE", "CURVE UP", "CURVE DN", "NOISE", "SMOOTH", "JOIN" };
     static const char* const helps[numTools] = { "A level, cell by cell", "Rising ramps, one in each cell", "Falling ramps, one in each cell", "Draws what the mouse does. Shift: a straight line", "A sine in each cell", "Half a sine in each cell", "Rising curves", "Falling curves", "Noise, as loud as the mouse is far from the middle", "Rounds what is there", "Joins the two ends of what is dragged over" };
     for (int i = 0; i < numTools; ++i) addAndMakeVisible (tools.add (new Push (names[i], [this, i] { tool = Tool (i); for (int k = 0; k < tools.size(); ++k) { tools[k]->selected = k == i; tools[k]->repaint(); } }, helps[i])));

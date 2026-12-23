@@ -27,7 +27,7 @@ public:
     void step (const float* params, int n, const FxClock&) noexcept; // params: positions of the slots' parameters, modulated
     // Before the changes of parameters are read: the arrangement is picked up first, then it is known whether its
     // settings were all written. Otherwise it waits for the next look.
-    void look() noexcept { if (plans.changed()) if (const auto* p = plans.adopt()) { next = *p; waiting = true; } ready = held.load (std::memory_order_acquire) <= 0; }
+    void look() noexcept { if (plans.changed()) if (const auto* p = plans.adopt()) { next = *p; waiting = true; seen.store (p->serial, std::memory_order_seq_cst); } ready = held.load (std::memory_order_acquire) <= 0; }
     void wait() noexcept { ready = false; }      // whatever has been published stays where it is
     bool heard (int slot) const noexcept;        // false: nobody can hear its settings jump
     void sleep() noexcept;                       // everything has died away: the next sound starts afresh
@@ -56,6 +56,7 @@ private:
 
     std::array<std::shared_ptr<Effect>, kFxSlots> made;
     std::array<std::shared_ptr<const FxCurves>, kFxSlots> curves;
+    std::array<uint32_t, kFxSlots> madeAt {}, curvesAt {}; // the first plan they are in
     std::array<std::atomic<int>, kFxSlots> types;
     std::array<std::atomic<uint32_t>, kFxSlots> ids {}; // moves whenever a slot gets or loses its module
     bool owns (const Node& m) const noexcept { return ids[size_t (m.slot)].load (std::memory_order_acquire) == m.id; } // the values of the slot are still for it
@@ -65,8 +66,9 @@ private:
     double rate = 48000;
     Slot<Plan> plans;
     uint32_t serial = 0;
-    struct Old { uint32_t until; std::shared_ptr<const void> what; };
+    struct Old { uint32_t from, until; std::shared_ptr<const void> what; }; // the plans it was in: from this one, before that one
     std::vector<Old> old;                        // still heard while the plan `until` is being taken
+    std::atomic<uint32_t> seen { 0 };            // the last plan the audio thread picked up
     std::atomic<uint32_t> settled { 0 };         // the audio thread uses nothing older than this plan
 
     Plan plan, next;                             // next: picked up, not begun

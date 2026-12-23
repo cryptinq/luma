@@ -186,6 +186,11 @@ void tell (Ui& ui, const juce::String& message, juce::Component& at)
     m.addSectionHeader (message);
     ui.showMenu (m, at);
 }
+void Ui::setPrefs (const state::Preferences& n, juce::Component& at)
+{
+    prefs = n; reducedMotion = n.calm;
+    if (! state::setPreferences (n)) tell (*this, "The preferences could not be saved to " + state::preferencesFile().getFullPathName(), at);
+}
 void addPresets (Ui& ui, juce::PopupMenu& m, const juce::File& folder, juce::Component& at, std::function<void (juce::File)> load, std::function<juce::Result (juce::File)> save)
 {
     juce::PopupMenu list;

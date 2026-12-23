@@ -56,6 +56,7 @@ public:
     int module() const override { return osc; }
 private:
     void tick() override;
+    bool reliefAsked = true;             // the preference, as it was last seen
     void showTuning();
     void showParts();                    // those of the type of oscillator
     int type = 0;
@@ -82,6 +83,7 @@ private:
     juce::OwnedArray<Floater> knobs;
     Choice law, stack, memory, tuning;
     juce::String tableName;
+    bool fetching = false; // a table is on its way
 };
 
 struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread, y; }; // where they are in the registry
@@ -272,6 +274,13 @@ private:
     juce::OwnedArray<Push> zooms, steps; // steps: how many the variation by voice has
     juce::OwnedArray<Floater> variation;
     juce::OwnedArray<RangeBar> zones;    // keys then velocities, for each oscillator and the arpeggiator
-    juce::ToggleButton calm { "Reduce animations" };
+    void showPreferences();
+    void showTunings();
+    Push prefs, file;
+    Floater a4;
+    Switch mts, noteOn, mpe;
+    Floater mpeBend;
+    juce::Rectangle<int> tuningBox;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 }

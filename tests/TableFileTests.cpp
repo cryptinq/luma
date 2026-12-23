@@ -521,6 +521,9 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
     auto* name = part<juce::Button> (*panel, "Wavetable"); REQUIRE (name != nullptr);
     const auto go = [&] (int by) { panel->stepTable (by); wait (o, [&] { return name->getButtonText() != "Loading..."; }); o.editor.frame(); return o.now(); };
+    // "Loading..." stays until the table is there, whatever is drawn meanwhile.
+    panel->stepTable (1); o.editor.frame(); if (o.now() == basic) CHECK (name->getButtonText() == "Loading...");
+    REQUIRE (wait (o, [&] { return o.now() != basic; })); go (-1); CHECK (o.now() == basic);
     std::vector<Frames> ours; // those that come with Houle are first
     for (auto& t : factory::tables()) ours.push_back (factory::table (t.name)->source());
     for (auto& t : ours) CHECK (go (1) == t);

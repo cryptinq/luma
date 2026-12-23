@@ -1,4 +1,6 @@
 #include "ui/Panels.h"
+#include "state/ModuleFile.h"
+#include "state/State.h"
 #include "ui/Movement.h"
 #include "state/Factory.h"
 
@@ -145,8 +147,9 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
       swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { if (type == P::TypeWavetable) stepTable (-1); else recording.step (-1); }, "The one before, in the folder"), next (">", [this] { if (type == P::TypeWavetable) stepTable (1); else recording.step (1); }, "The next one, in the folder"),
       edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), recording (u, o), kind (u, P::osc (o, P::OscType), "", "what the oscillator plays"), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
       memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
-      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM")
+      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM. Steps follow the scale of the project: without one, they are semitones")
 {
+    wave.threeD = reliefAsked = u.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D");
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
                                 (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &kind, (juce::Component*) &recording }) addAndMakeVisible (c);
     setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
@@ -189,12 +192,14 @@ void OscPanel::showTuning()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning));
     tuningMode = int (q.info().toReal (q.getValue()) + 0.5f);
-    const int which[] = { 0, 0, 1, 2, 2 }, knob[] = { 0, 1, 15, 16, 17 };
-    for (int i = 0; i < 5; ++i) knobs[knob[i]]->setVisible (expanded && tuningMode == which[i]);
+    const int which[] = { 0, 0, 1, 2, 2 }, knob[] = { 0, 1, 15, 16, 17 }, group = tuningMode == 3 ? 0 : tuningMode;
+    for (int i = 0; i < 5; ++i) knobs[knob[i]]->setVisible (expanded && group == which[i]);
+    knobs[0]->setCaption (tuningMode == 3 ? "PERIOD" : "OCT"); knobs[1]->setCaption (tuningMode == 3 ? "STEP" : "SEMI"); // along the scale of the tuning
 }
 void OscPanel::tick()
 {
-    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; showParts(); resized(); }
+    if (reliefAsked != ui.prefs.relief) { reliefAsked = wave.threeD = ui.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }
+    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; fetching = false; tableName = {}; showParts(); resized(); }
     if (type != P::TypeWavetable)
     {
         if (const auto t = recording.title(); t != tableName) { tableName = t; table.setButtonText (t); }
@@ -202,7 +207,7 @@ void OscPanel::tick()
         return;
     }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
-    if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
+    if (const auto& t = ui.patch().tables[size_t (osc)]; t && ! fetching && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
 
@@ -248,6 +253,7 @@ void OscPanel::showTables()
 void OscPanel::useBasicShapes()
 {
     ++loading;
+    fetching = false; tableName = {};
     asked = juce::File(); askedOurs = -1; askedIn = Wavetable::basicShapes();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
 }
@@ -276,7 +282,7 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
 }
 void OscPanel::fetch (std::function<state::LoadedTable()> work)
 {
-    table.setButtonText ("Loading...");
+    table.setButtonText ("Loading..."); fetching = true; // until then the name stays away
     askedIn = ui.p.patch().tables[size_t (osc)];
     ui.inBackground ([work = std::move (work), id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
@@ -284,13 +290,13 @@ void OscPanel::fetch (std::function<state::LoadedTable()> work)
         return [r, id, self]
         {
             if (self == nullptr || id != self->loading) return;
-            self->tableName = {}; // shows the name again, whatever happened
+            self->fetching = false; self->tableName = {}; // shows the name again, whatever happened
             if (r.table) { self->askedIn = r.table; self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
             self->tick();
             juce::PopupMenu m; m.addSectionHeader (r.error);
             self->ui.showMenu (m, self->table);
         };
-    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) self->tableName = {}; });
+    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) { self->fetching = false; self->tableName = {}; } });
 }
 bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("sfz") ? true : ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
 void OscPanel::filesDropped (const juce::StringArray& names, int, int)
@@ -329,7 +335,6 @@ void OscPanel::resized()
     if (expanded)
     {
         kind.setBounds (top.removeFromLeft (82)); top.removeFromLeft (4);
-        if (cycles) { view.setBounds (top.removeFromRight (30)); top.removeFromRight (4); smooth.setBounds (top.removeFromRight (58)); top.removeFromRight (4); }
         track.setBounds (top.removeFromRight (36)); top.removeFromRight (4);
         if (cycles) { edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4); }
         next.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
@@ -350,6 +355,7 @@ void OscPanel::resized()
     const int row = 60, w = r.getWidth() / 8;
     auto low = r.removeFromBottom (row + 22), second = r.removeFromBottom (row), top1 = r.removeFromBottom (row);
     wave.setBounds (r.withTrimmedBottom (4)); recording.setBounds (wave.getBounds());
+    if (cycles) { auto corner = wave.getBounds().reduced (4).withHeight (20); view.setBounds (corner.removeFromRight (30)); corner.removeFromRight (4); smooth.setBounds (corner.removeFromRight (58)); view.toFront (false); smooth.toFront (false); }
     const auto line = [&] (juce::Rectangle<int>& l, std::initializer_list<int> which) { for (int i : which) knobs[i]->setBounds (l.removeFromLeft (w)); };
     const auto pair = [] (juce::Rectangle<int> l, juce::Component& a, juce::Component& b) { a.setBounds (l.removeFromTop (30).reduced (2, 0)); b.setBounds (l.removeFromTop (30).reduced (2, 0)); };
     for (int i : { 15, 16 }) knobs[i]->setBounds (top1.withWidth (w));
@@ -862,7 +868,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
         }
         division.setVisible (s); triplet.setVisible (s); dotted.setVisible (s);
         rate.setVisible (! s); ten.setVisible (! s); swings.setVisible (s);
-        host.setEnabled (free); host.setAlpha (free ? 1.0f : 0.4f);
+        host.setEnabled (free);
         if (const bool env = ui.p.parameter (P::lfo (index, P::LfoMode)).getValue() > 0.75f; env != editor.canLoop) { editor.canLoop = env; editor.repaint(); }
     }
     void resized() override
@@ -1044,6 +1050,7 @@ VoicePanel::VoicePanel (Ui& u)
     keys.setKeyWidth (17);
     keys.setLowestVisibleKey (24);
     keys.setScrollButtonsVisible (true);
+    for (auto* c : keys.getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c)) b->setTitle (keys.getIndexOfChildComponent (b) == 0 ? "Lower keys" : "Higher keys");
     keys.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd9e2d0));
     keys.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::well);
     keys.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::action);
@@ -1234,7 +1241,7 @@ struct MatrixPage::Row final : juce::Component, Live
 MatrixPage::MatrixPage (Ui& u) : ui (u)
 {
     for (int i = 0; i < P::numRoutes; ++i) list.addAndMakeVisible (rows.add (new Row (u, i)));
-    view.setViewedComponent (&list, false);
+    view.setTitle ("Lines of the matrix"); view.setViewedComponent (&list, false);
     view.setScrollBarsShown (true, false);
     addAndMakeVisible (view);
     using Order = Processor::RouteOrder;
@@ -1278,9 +1285,13 @@ GlobalPage::GlobalPage (Ui& u)
     : Live (u), quality (u, P::Quality, "OVERSAMPLING", "more is cleaner and costs more"), offline (u, P::OfflineQuality, "WHEN EXPORTING", "oversampling used when the host renders faster than real time"),
       steal (u, P::StealPriority, "VOICE STEALING", "which note stops when there are too many"), same (u, P::SameNote, "ONE VOICE PER NOTE", "playing a note again replaces it"),
       velocity (u, [&u] { return u.patch().velocity; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.velocity = s; }); }),
-      note (u, [&u] { return u.patch().note; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.note = s; }); })
+      note (u, [&u] { return u.patch().note; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.note = s; }); }),
+      prefs ("PREFERENCES...", [this] { showPreferences(); }, "The same for every instance: window, displays, tooltips, wheel of the mouse, folder of your sounds"),
+      file ("EQUAL", [this] { showTunings(); }, "Tuning of the project: a Scala file (.scl), with its keyboard mapping (.kbm)"),
+      a4 (u, P::A4, "A4", "frequency of the reference"), mts (u, P::MtsEsp, "MTS-ESP", "follows the tuning that a program shares with the whole session, unless a file is loaded here"), noteOn (u, P::MtsNoteOn, "NOTE-ON ONLY", "the notes that already sound keep the tuning they began with"),
+      mpe (u, P::Mpe, "MPE", "each note has its own channel, with its own bend, pressure and vertical axis"), mpeBend (u, P::MpeBend, "BEND", "range of the bend of each note; the one of your controller")
 {
-    for (juce::Component* c : { (juce::Component*) &quality, (juce::Component*) &offline, (juce::Component*) &steal, (juce::Component*) &same, (juce::Component*) &velocity, (juce::Component*) &note, (juce::Component*) &calm }) addAndMakeVisible (c);
+    for (juce::Component* c : { (juce::Component*) &quality, (juce::Component*) &offline, (juce::Component*) &steal, (juce::Component*) &same, (juce::Component*) &velocity, (juce::Component*) &note }) addAndMakeVisible (c);
     velocity.colour = sourceColour (Source::Velocity); velocity.setTitle ("Velocity curve");
     note.colour = sourceColour (Source::NoteNumber); note.setTitle ("Note curve");
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, p, c, h))); };
@@ -1304,14 +1315,73 @@ GlobalPage::GlobalPage (Ui& u)
         addAndMakeVisible (zones.add (new RangeBar (u, a ? int (P::ArpKeyLow) : P::zone (z, P::ZoneKeyLow), a ? int (P::ArpKeyHigh) : P::zone (z, P::ZoneKeyHigh), "Keys of " + of)));
         addAndMakeVisible (zones.add (new RangeBar (u, a ? int (P::ArpVelLow) : P::zone (z, P::ZoneVelLow), a ? int (P::ArpVelHigh) : P::zone (z, P::ZoneVelHigh), "Velocities of " + of)));
     }
-    calm.setToggleState (u.reducedMotion, juce::dontSendNotification);
-    calm.setColour (juce::ToggleButton::textColourId, theme::text);
-    calm.setTooltip ("Displays are refreshed four times per second instead of sixty");
-    calm.onClick = [this] { ui.reducedMotion = calm.getToggleState(); };
+    for (juce::Component* c : { (juce::Component*) &prefs, (juce::Component*) &file, (juce::Component*) &a4, (juce::Component*) &mts, (juce::Component*) &noteOn, (juce::Component*) &mpe, (juce::Component*) &mpeBend }) addAndMakeVisible (c);
 }
 GlobalPage::~GlobalPage() = default;
+void GlobalPage::showTunings()
+{
+    juce::PopupMenu m;
+    const auto now = ui.patch().tuning;
+    m.addItem ("Equal temperament", true, now == nullptr, [this] { ui.p.edit ([] (Patch& p) { p.tuning = nullptr; }); });
+    m.addSeparator();
+    const auto put = [this] (std::string name, std::string scl, std::string kbm)
+    {
+        std::string why;
+        const auto t = Tuning::make (name, scl, kbm, why);
+        if (! t) { tell (ui, "This tuning cannot be read: " + juce::String::fromUTF8 (why.c_str()), file); return; }
+        ui.p.edit ([&] (Patch& p) { p.tuning = t; });
+    };
+    const auto pick = [this, put, now] (bool keys, juce::File f)
+    {
+        if (f.getSize() > juce::int64 (Tuning::longest)) { tell (ui, "\"" + f.getFileName() + "\" is too large to be a tuning", file); return; }
+        const auto text = f.loadFileAsString().toStdString(), name = f.getFileNameWithoutExtension().toStdString();
+        if (keys) put (now && ! now->scale.empty() ? now->name : name, now ? now->scale : std::string(), text);
+        else put (name, text, now ? now->keys : std::string());
+    };
+    const auto folder = state::userFolder().getChildFile ("Tunings");
+    for (bool keys : { false, true })
+    {
+        juce::PopupMenu mine;
+        for (const auto& f : state::filesOf (folder, keys ? "*.kbm" : "*.scl")) mine.addItem (f.getFileNameWithoutExtension(), [pick, f, keys] { pick (keys, f); });
+        if (mine.getNumItems() > 0) m.addSubMenu (keys ? "Your keyboard mappings" : "Your scales", mine);
+        m.addItem (keys ? "Load a keyboard mapping (.kbm)..." : "Load a scale (.scl)...", [this, pick, keys, folder]
+        {
+            chooser = std::make_unique<juce::FileChooser> (keys ? "Load a keyboard mapping" : "Load a scale", folder, keys ? "*.kbm" : "*.scl");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [pick, keys] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) pick (keys, c.getResult()); });
+        });
+    }
+    m.addItem ("Keep the scale, usual keys", now && ! now->keys.empty() && ! now->scale.empty(), false, [put, now] { put (now->name, now->scale, {}); });
+    ui.showMenu (m, file);
+}
+void GlobalPage::showPreferences()
+{
+    juce::PopupMenu m, size;
+    const auto p = ui.prefs;
+    const auto item = [&] (juce::PopupMenu& to, const juce::String& name, bool on, std::function<void (state::Preferences&)> f) { to.addItem (name, true, on, [this, f] { auto n = ui.prefs; f (n); ui.setPrefs (n, prefs); }); };
+    for (int z : { 75, 100, 125, 150, 200 }) item (size, juce::String (z) + " %", (p.width > 0 ? p.width : 1200) == 12 * z, [z] (auto& n) { n.width = 12 * z; });
+    m.addSubMenu ("Size of a new window", size);
+    item (m, "Tables in 3D", p.relief, [] (auto& n) { n.relief ^= true; }); // the open window follows: OscPanel::tick
+    item (m, "Tooltips", p.tips, [] (auto& n) { n.tips ^= true; });
+    item (m, "Fewer animations", p.calm, [] (auto& n) { n.calm ^= true; });
+    m.addSeparator();
+    item (m, "The wheel turns the controls", p.wheel, [] (auto& n) { n.wheel ^= true; });
+    item (m, "The wheel turns them the other way", p.wheelInverted, [] (auto& n) { n.wheelInverted ^= true; });
+    m.addSeparator();
+    m.addSectionHeader ("Your sounds: " + state::userFolder().getFullPathName());
+    m.addItem ("Use another folder...", [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Folder of your presets, tables and recordings", state::userFolder());
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& c) { if (c.getResult().isDirectory()) { auto n = ui.prefs; n.content = c.getResult().getFullPathName(); ui.setPrefs (n, prefs); } });
+    });
+    item (m, "Use the usual folder", p.content.isEmpty(), [] (auto& n) { n.content = {}; });
+    ui.showMenu (m, prefs);
+}
 void GlobalPage::tick()
 {
+    // The file of the project, otherwise what the session shares.
+    const auto& t = ui.patch().tuning;
+    const auto said = t ? juce::String::fromUTF8 (t->name.c_str()) : ui.p.parameter (P::MtsEsp).getValue() > 0.5f && ui.p.mts.connected() ? "MTS-ESP: " + juce::String::fromUTF8 (ui.p.mts.name().c_str()) : juce::String ("EQUAL TEMPERAMENT");
+    if (said != file.getButtonText()) file.setButtonText (said);
     const auto& q = ui.p.parameter (P::VarySteps);
     const int n = juce::roundToInt (q.info().toReal (q.getValue()));
     if (n == shownSteps) return;
@@ -1326,7 +1396,8 @@ void GlobalPage::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds();
     drawPanel (g, r.removeFromLeft (380), "VOICES"); r.removeFromLeft (8);
-    drawPanel (g, r.removeFromLeft (390), "VELOCITY AND NOTE CURVES"); r.removeFromLeft (8);
+    drawPanel (g, r.removeFromLeft (390).withTrimmedBottom (tuningBox.getHeight() + 8), "VELOCITY AND NOTE CURVES"); r.removeFromLeft (8);
+    drawPanel (g, tuningBox, "TUNING AND MPE OF THE PROJECT");
     drawPanel (g, r.removeFromTop (96), "WINDOW"); r.removeFromTop (8);
     drawPanel (g, r, "VARIATION BY VOICE");
     g.setColour (theme::dim);
@@ -1355,7 +1426,9 @@ void GlobalPage::resized()
         auto line = a.removeFromTop (19).withTrimmedLeft (34).withTrimmedBottom (2);
         zones[z * 2]->setBounds (line.removeFromLeft (200)); zones[z * 2 + 1]->setBounds (line.withTrimmedLeft (6));
     }
-    auto b = r.removeFromLeft (390).withTrimmedTop (44).reduced (10, 6); r.removeFromLeft (8);
+    auto column = r.removeFromLeft (390); r.removeFromLeft (8);
+    tuningBox = column.removeFromBottom (92); column.removeFromBottom (8);
+    auto b = column.withTrimmedTop (44).reduced (10, 6);
     const int h = (b.getHeight() - 24) / 2;
     velocity.setBounds (b.removeFromTop (h)); b.removeFromTop (24); note.setBounds (b);
     auto w = r.withTrimmedTop (104 + 26).reduced (10, 4);
@@ -1372,6 +1445,12 @@ void GlobalPage::resized()
     auto z = c.removeFromTop (26);
     for (auto* p : zooms) { p->setBounds (z.removeFromLeft (62)); z.removeFromLeft (6); }
     c.removeFromTop (8);
-    calm.setBounds (c.removeFromTop (24));
+    prefs.setBounds (c.removeFromTop (26).withWidth (150));
+    auto t = tuningBox.withTrimmedTop (24).reduced (10, 4);
+    a4.setBounds (t.removeFromLeft (54)); t.removeFromLeft (6);
+    auto m = t.removeFromRight (128); t.removeFromRight (10);
+    mpeBend.setBounds (m.removeFromRight (60)); mpe.setBounds (m.removeFromLeft (58).withSizeKeepingCentre (58, 24));
+    file.setBounds (t.removeFromTop (24)); t.removeFromTop (6);
+    auto line = t.removeFromTop (24); mts.setBounds (line.removeFromLeft (70)); noteOn.setBounds (line.withTrimmedLeft (4));
 }
 }

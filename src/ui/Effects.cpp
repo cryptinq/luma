@@ -147,8 +147,10 @@ struct EqView final : View
     void mouseUp (const juce::MouseEvent&) override { gesture.reset(); held = -1; repaint(); }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
+        const float turn = ui.wheel (w);
+        if (turn == 0) { juce::Component::mouseWheelMove (e, w); return; }
         const int q = param (near (e.position) * EqHighKind) + EqLowQ;
-        ui.p.setParam (q, juce::jlimit (0.0f, 1.0f, ui.p.parameter (q).getValue() + (w.deltaY > 0 ? 0.03f : -0.03f)));
+        ui.p.setParam (q, juce::jlimit (0.0f, 1.0f, ui.p.parameter (q).getValue() + (turn > 0 ? 0.03f : -0.03f)));
     }
     Fft fft { size };
     std::vector<Fft::C> work = std::vector<Fft::C> (size_t (size)); // not with braces: that would be a single value
@@ -621,8 +623,8 @@ FxPage::FxPage (Ui& u) : Live (u), add ("+ ADD", [this] { addMenu (shownRack, ad
     racks[0]->selected = true;
     rack.setTitle ("Rack menu"); addAndMakeVisible (rack);
     addAndMakeVisible (add); addAndMakeVisible (listView); addAndMakeVisible (view);
-    listView.setViewedComponent (list.get(), false); listView.setScrollBarsShown (true, false); listView.setScrollBarThickness (8);
-    view.setViewedComponent (&stack, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (10);
+    listView.setTitle ("List of the effects"); listView.setViewedComponent (list.get(), false); listView.setScrollBarsShown (true, false); listView.setScrollBarThickness (8);
+    view.setTitle ("Settings of the effects"); view.setViewedComponent (&stack, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (10);
 }
 FxPage::~FxPage() { panels.clear(); list->rows.clear(); }
 void FxPage::showRack (int r)

@@ -12,4 +12,5 @@ std::shared_ptr<const Sample> loadSample (const juce::File&, juce::String& error
 // In a sound: the rate, then 24-bit FLAC. What is loaded is already rounded to 24 bits, so nothing is lost.
 std::shared_ptr<const Sample> decodeSample (const void*, size_t size, const juce::String& name);
 bool encodeSample (const Sample&, juce::MemoryBlock&);
+juce::Result writeWav (const juce::File&, const std::vector<float>& left, const std::vector<float>& right, double rate); // 32-bit float
 }

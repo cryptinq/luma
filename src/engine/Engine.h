@@ -9,6 +9,7 @@
 #include "core/Recording.h"
 #include "core/Sample.h"
 #include "core/Slot.h"
+#include "core/Tuning.h"
 #include "engine/Events.h"
 #include "engine/Patch.h"
 #include "engine/Player.h"
@@ -38,6 +39,8 @@ public:
     // A whole other sound: what is published between the two waits, the present sound goes out in a few
     // milliseconds, then everything is taken at once. Notes played meanwhile start after it. Nested.
     void hold (bool on) noexcept { if (on) swapsHeld.fetch_add (1); else { swapsAsked.fetch_add (1); swapsHeld.fetch_sub (1); } }
+    // Before the first block; null: none. It must outlive the engine.
+    void setRetuner (Retuner* r) noexcept { retuner = r; }
     void collect();                        // releases what the audio thread no longer uses
     // --- With the audio stopped
     void prepare (double sampleRate);
@@ -59,6 +62,7 @@ public:
     float shownStrip (int s) noexcept { return stripPeaks[size_t (s)].exchange (0, std::memory_order_relaxed); }
     float shownPlace (int osc) const noexcept { return shownPlaces[size_t (osc)].load (std::memory_order_relaxed); } // in the recording it reads, -1: none
     // Where the grains of the last note read: how many of `places` were filled. Follows the sound from a little behind.
+    int announcedMpe() noexcept { return announced.exchange (-1, std::memory_order_relaxed); } // what a controller has just said: 1 with zones, 0 without, -1 nothing new
     int shownGrains (int osc, float* places, int most) const noexcept;
     int shownZone (int osc) const noexcept { return shownZones[size_t (osc)].load (std::memory_order_relaxed); }       // the last one played, -1: none
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
@@ -107,6 +111,7 @@ private:
     void startReader (Voice&, int osc, bool keep) noexcept; // the recordings of a note
     void stepReader (Voice&, int osc, float pitch, int samples) noexcept;
     void showGrains() noexcept;
+    void part (Voice&) noexcept;
     void smoothParams (int samples) noexcept;
     void adoptCurves (int slot) noexcept;
     void setBase (size_t param, float value) noexcept;
@@ -130,7 +135,24 @@ private:
     Envelope::Settings envSettings (int index, const float* values, float times = 1) const noexcept;
     void advanceLfo (Lfo&, int index, const float* values, int samples, int ahead) noexcept; // ahead: from the transport's position
     void show() noexcept;
-    float notePitch (int key) const noexcept { return float (key); }
+    // Tuning: the file of the song, then what the host shares between instruments, then equal temperament.
+    float notePitch (int key, int channel) const noexcept;       // A4 left aside
+    float stepsPitch (const Voice&, float periods, float steps) const noexcept; // from the note, along its scale
+    bool plays (int key, int channel) const noexcept;
+    void tune() noexcept;                          // once per block
+    Retuner* retuner = nullptr;
+    Slot<Tuning> tuningSlot;
+    const Tuning* tuning = nullptr;
+    bool retuned = false;                         // the retuner decides
+    float a4 = 440, a4Shift = 0;                   // the second one in semitones
+    // MPE: a note has its channel, whose controllers are its own. Two zones at most, from each end.
+    int lowerZone = 0, upperZone = 0;              // channels of the notes in each, set by a message or by the parameter
+    bool zonesGiven = false, mpeAsked = false;
+    std::atomic<int> announced { -1 };
+    bool member (int channel) const noexcept { return (channel > 0 && channel <= lowerZone) || (channel < 15 && channel >= 15 - upperZone); }
+    std::array<float, 16> channelBend {}, channelY {}, channelZ {};
+    std::array<uint16_t, 16> registered {};        // the registered parameter being set, 0x3FFF: none
+    void clearChannel (int channel) noexcept { channelBend[size_t (channel)] = channelZ[size_t (channel)] = 0; channelY[size_t (channel)] = 0.5f; }
 
     std::array<std::atomic<float>, P::Count> target;
     static constexpr size_t words = (P::Count + 63) / 64;

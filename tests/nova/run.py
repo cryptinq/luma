@@ -71,7 +71,7 @@ class Nova:
         self.folder = RUN / "vst3"
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
-        for sound in ("init", "macro", "gate", "filters", "everything", "effects") + (("arp", "arp-out", "clip", "short") if args.phase >= 11 else ()):
+        for sound in ("init", "macro", "gate", "filters", "everything", "effects") + (("arp", "arp-out", "clip", "short") if args.phase >= 11 else ()) + (("mpe",) if args.phase >= 12 else ()):
             code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
             if code:
                 sys.exit(f"houle-render --sound {sound}: {err}")
@@ -222,6 +222,8 @@ class Nova:
             silence = np.flatnonzero(since[at:at + 24000] == 48)
             if len(silence):
                 end = at + silence[0] - 48
+                if off_beat[end - fade:end + 4].mean() < .5:
+                    continue  # hidden by the attack of a note: not measured, not counted
                 here, before = (d[end - fade:end + 4] * off_beat[end - fade:end + 4]).max(), d[end - 86400:end - fade].max()
                 direct += 1
             else:
@@ -267,6 +269,45 @@ class Nova:
             return False, f"Nova: {why}; the other host: {e}", limit
         self.other = "passed" if gap <= 96 else "failed"
         return False, f"Nova: {why}; JUCE host: {gap / 48:.2f} ms at most", limit
+
+
+    def N12(self):
+        limit = "<= 2 cents, <= -40 dB between notes"
+
+        def heard(x):
+            """How far each second is from what was played: in cents, and in dB for what should not be there."""
+            def tone(second, hz, side, around=.5):
+                start = second * 48000 + 14400
+                y = x[start:start + 28800, side] * np.hanning(28800)
+                spectrum = np.abs(np.fft.rfft(y, 1 << 20)) / 7200
+                a, b = (int(hz * 2 ** (c / 12) * (1 << 20) / 48000) for c in (-around / 100, around / 100))
+                k = a + int(np.argmax(spectrum[a:b + 1]))
+                return float(spectrum[k]), k * 48000 / (1 << 20)
+            low, bent, high = 220, 220 * 2 ** (341 / 8191 * 48 / 12), 440
+            here = [(0, low, 0), (0, high, 0), (1, bent, 0), (1, high, 0), (2, bent, 0), (3, bent, 1)]
+            gone = [(0, low, 1), (1, low, 0), (2, high, 0), (3, bent, 0), (3, high, 1)]
+            level = min(tone(*t)[0] for t in here)
+            if level < .02:
+                raise RuntimeError(f"a note is missing ({db(level):.0f} dB)")
+            return max(abs(1200 * np.log2(tone(s, hz, side, 40)[1] / hz)) for s, hz, side in here), max(db(tone(*t)[0] / level) for t in gone)
+        try:
+            self.play("N12")
+            cents, rest = heard(stereo(self.work / "n12.f32"))
+            why = f"{cents:.2f} cents, {rest:.0f} dB"
+            if cents <= 2 and rest <= -40:
+                return True, why, limit
+        except RuntimeError as e:
+            why = str(e)
+        raw = self.work / "n12-other.f32"
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-host", "--plugin", next(self.folder.glob("*.vst3")), "--mpe", self.work / "mpe.houle", "--seconds", 4, "--out", raw])
+        if code:
+            return False, f"Nova: {why}; the other host: {(err or out)[-300:]}", limit
+        try:
+            cents, rest = heard(stereo(raw))
+        except RuntimeError as e:
+            return False, f"Nova: {why}; the other host: {e}", limit
+        self.other = "passed" if cents <= 2 and rest <= -40 else "failed"
+        return False, f"Nova: {why}; JUCE host: {cents:.2f} cents, {rest:.0f} dB", limit
 
 
 def write_midi(path, notes, ppq=960):

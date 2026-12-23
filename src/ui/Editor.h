@@ -25,9 +25,11 @@ public:
     Ui ui;
 private:
     struct Meter;
+    struct TakeHandle;
     std::unique_ptr<Push> undo, redo, init;
     std::unique_ptr<Meter> meter;
     std::unique_ptr<Floater> volume;
+    std::unique_ptr<TakeHandle> take;
     void showTabs();
     int page = 0;
     juce::OwnedArray<Push> tabs;
@@ -55,7 +57,8 @@ private:
 public:
     Content content;
 private:
-    juce::TooltipWindow tips { &content, 700 };
-    int count = 0;
+    std::unique_ptr<juce::TooltipWindow> tips;
+    void applyPreferences();
+    int count = 0, age = 0;
 };
 }

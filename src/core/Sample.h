@@ -1,5 +1,7 @@
 #pragma once
 #include "core/Math.h"
+#include "core/Pages.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +20,15 @@ public:
     // Computed impulse responses, for the convolution. Made when they are first asked for, the same everywhere.
     static const std::vector<const char*>& roomNames();
     static std::shared_ptr<const Sample> room (int index);
+    // The same for noises: a patch sounds the same on each machine.
+    static const std::vector<const char*>& noiseNames();
+    static std::shared_ptr<const Sample> noise (int index);
+
+    // Those that Houle computes live as long as a sound uses them: all together they would take 90 MB. The steps of undo
+    // keep light(), which says how to make them again, exactly the same; whole() gives them back. The others stay as they are.
+    static std::shared_ptr<const Sample> computed (std::shared_ptr<const Sample>, std::function<std::shared_ptr<const Sample>()> again);
+    static std::shared_ptr<const Sample> light (const std::shared_ptr<const Sample>& s) { return s && s->brief ? s->brief : s; }
+    static std::shared_ptr<const Sample> whole (const std::shared_ptr<const Sample>& s) { return s && s->again ? s->again() : s; }
 
     const std::string& name() const { return title; }
     double rate() const noexcept { return hz; }
@@ -34,18 +45,17 @@ public:
     bool circular() const noexcept { return round; }
 
 private:
-    struct Level { int length = 0; std::vector<float> data[2]; };
+    struct Level { int length = 0; PagedVector<float> data[2]; };
     std::string title;
     double hz = 48000;
     bool round = false;
     std::vector<Level> levels;
+    std::shared_ptr<const Sample> brief;                        // of one that is computed
+    std::function<std::shared_ptr<const Sample>()> again;       // of a brief one
 };
 
 // The same reading, from arrays: places from 0 to `top` once multiplied by `down`, with 4 samples readable around them.
 void readShort (const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* left, float* right, int n) noexcept;
-
-// The computed noises. Drawn once, the same everywhere: a patch sounds the same on each machine.
-const std::vector<std::shared_ptr<const Sample>>& computedNoises(); // White, Pink, Brown, Geiger
 
 void prepareSamples(); // tables filled once, away from the audio thread
 

@@ -37,5 +37,6 @@ bool readAbout (const void*, size_t, juce::String& name, About&); // the META ch
 juce::var fromJson (const juce::String&); // void when it is not JSON, or holds a number nobody writes
 juce::String shapeToText (const Shape&);
 bool textToShape (const juce::String&, Shape&);
+juce::File usualFolder(); // for the user's content, when the preferences name no other
 juce::File userFolder(); // where the user's content lives, or $HOULE_USER_DIR
 }

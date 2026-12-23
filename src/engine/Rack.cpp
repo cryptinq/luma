@@ -19,7 +19,8 @@ void Racks::setPatch (const FxPatch& p)
         used[i] = true;
         if (! made[i] || types[i] != slot.type)
         {
-            if (made[i]) old.push_back ({ serial, made[i] });
+            if (made[i]) old.push_back ({ madeAt[i], serial, made[i] });
+            madeAt[i] = serial;
             made[i] = makeEffect (slot.type);
             made[i]->prepare (rate);
             types[i] = slot.type; ++ids[i];
@@ -28,7 +29,8 @@ void Racks::setPatch (const FxPatch& p)
         const auto drawn = slot.type == FxKind::Filter ? slot.drawn : nullptr;
         if (! curves[i] || ! (shown.slots[i].curves == slot.curves) || curves[i]->impulse != impulse || curves[i]->drawn != drawn)
         {
-            if (curves[i]) old.push_back ({ serial, curves[i] });
+            if (curves[i]) old.push_back ({ curvesAt[i], serial, curves[i] });
+            curvesAt[i] = serial;
             curves[i] = std::make_shared<FxCurves> (FxCurves { ShapeTable (slot.curves[0]), ShapeTable (slot.curves[1]), impulse, drawn });
         }
         auto& n = next->nodes[size_t (next->count++)];
@@ -44,7 +46,7 @@ void Racks::setPatch (const FxPatch& p)
         }
     // A module that comes back later is a new one: it does not bring its old tail along.
     for (size_t i = 0; i < used.size(); ++i)
-        if (! used[i] && made[i]) { old.push_back ({ serial, made[i] }); made[i] = nullptr; types[i] = -1; ++ids[i]; }
+        if (! used[i] && made[i]) { old.push_back ({ madeAt[i], serial, made[i] }); made[i] = nullptr; types[i] = -1; ++ids[i]; }
     shown = p;
     plans.publish (std::move (next));
     collect();
@@ -54,7 +56,10 @@ void Racks::collect()
 {
     plans.collect();
     const uint32_t done = settled.load (std::memory_order_acquire);
-    old.erase (std::remove_if (old.begin(), old.end(), [&] (auto& o) { return int32_t (done - o.until) >= 0; }), old.end());
+    // Neither does it know what came and went while it was not running: the plans after the one it holds, but the last.
+    const auto held = plans.used();                  // in this order: what it held before is in `seen`
+    const uint32_t known = std::max (held ? held->serial : 0, seen.load (std::memory_order_seq_cst));
+    old.erase (std::remove_if (old.begin(), old.end(), [&] (auto& o) { return int32_t (done - o.until) >= 0 || int32_t (o.from - known) > 0; }), old.end());
 }
 
 void Racks::prepare (double r)
@@ -67,7 +72,7 @@ void Racks::prepare (double r)
 
 void Racks::reset() noexcept
 {
-    if (const auto* p = plans.adopt()) { next = *p; waiting = true; }
+    if (const auto* p = plans.adopt()) { next = *p; waiting = true; seen.store (p->serial, std::memory_order_seq_cst); }
     ready = true;
     count = 0; // what was running is forgotten, not faded
     if (! waiting) { next = plan; waiting = true; }

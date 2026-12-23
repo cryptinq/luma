@@ -25,6 +25,17 @@ constexpr Room rooms[] = {
     { "Spring", 1.6f, 1.6f, 1, 0.5f, 3, 0.03f, 0.001f, Room::Metal },
     { "Backwards", 1.4f, 1, 1, 1, 0, 0, 0, Room::Backwards },
     { "Gated", 0.5f, 3, 1, 1, 10, 0.03f, 0.002f, Room::Gated },
+    { "Cupboard", 0.18f, 0.12f, 1.3f, 0.5f, 7, 0.008f, 0.001f },
+    { "Bathroom", 1.1f, 0.9f, 0.6f, 1.1f, 14, 0.02f, 0.002f },
+    { "Wooden Hold", 1.2f, 0.9f, 1.5f, 0.3f, 12, 0.04f, 0.006f },
+    { "Theatre", 2, 1.4f, 1.1f, 0.6f, 20, 0.07f, 0.015f },
+    { "Tunnel", 4, 3.5f, 1.4f, 0.4f, 8, 0.15f, 0.02f },
+    { "Sea Cave", 5, 4.2f, 1.6f, 0.25f, 10, 0.2f, 0.15f },
+    { "Bright Plate", 2.2f, 1.9f, 0.6f, 1.2f, 0, 0, 0.001f },
+    { "Dark Plate", 3, 2.7f, 1.1f, 0.3f, 0, 0, 0.001f },
+    { "Long Pipe", 2.8f, 2.6f, 1.2f, 0.5f, 5, 0.09f, 0.004f, Room::Metal },
+    { "Slow Bloom", 5, 4, 1, 0.7f, 0, 0, 0.55f },
+    { "Long Backwards", 3, 2.4f, 1.2f, 0.6f, 0, 0, 0, Room::Backwards },
 };
 
 std::shared_ptr<const Sample> make (const Room& r, uint64_t seed)
@@ -79,10 +90,17 @@ const std::vector<const char*>& Sample::roomNames()
 std::shared_ptr<const Sample> Sample::room (int i)
 {
     static std::mutex lock;
-    static std::shared_ptr<const Sample> made[std::size (rooms)];
+    static std::weak_ptr<const Sample> made[std::size (rooms)];
+    static std::shared_ptr<const Sample> usual; // the first one is in every effect
     const std::lock_guard<std::mutex> g (lock);
-    auto& m = made[clamp (i, 0, int (std::size (rooms)) - 1)];
-    if (! m) m = make (rooms[clamp (i, 0, int (std::size (rooms)) - 1)], uint64_t (i) + 40);
+    i = clamp (i, 0, int (std::size (rooms)) - 1);
+    auto m = made[i].lock();
+    if (! m)
+    {
+        m = make (rooms[i], uint64_t (i) + 40);
+        if (i == 0) usual = m; else m = computed (m, [i] { return room (i); });
+        made[i] = m;
+    }
     return m;
 }
 }

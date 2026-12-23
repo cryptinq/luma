@@ -1,0 +1,24 @@
+# Factory arpeggios. One per line:  Name ; steps separated by spaces
+# A step: a note of the chord (1: the lowest), * the whole chord, . a rest, - the step before goes on. Then, stuck to it:
+# ^ an octave higher   v an octave lower   ! accent   ' short   ? one time out of two   / slides from the note before
+# Names are saved nowhere, patterns are copied in the sound: a line may be improved.
+Straight Climb ; 1! 2 3 4 1! 2 3 4
+Bass and Bells ; 1v! 3 2^ 3 1v! 4 2^ 3
+Three over Four ; 1! 2 3 1! 2 3 1! 2 3 1! 2 3 1! 2 3 4
+Trance Gate ; *! .  *' * .  *! *' . *! . *' * *! . * *'
+Acid Walk ; 1v! 1v' 1/ - 2^' 1v! . 3/ 1v! 1v^' - 2/ 1v' 4^! . 1/
+Rolling Bass ; . 1' 1! 1' . 1' 1! 1' . 1' 1! 1' . 1' 1^! 2'
+Off Beats ; . . *! . . . *! . . . *! . . . *! *'?
+Gallop ; 1! . 1' 1' 2! . 2' 2' 3! . 3' 3' 2! . 2' 2'
+Broken Chord ; 1! 3 2 4 3 1^ 2 3
+Pedal Note ; 1! 2^ 1 3^ 1! 4^ 1 3^ 1! 2^ 1 4^ 1! 3^ 1 2^
+Call and Answer ; 1! 2 3 - . . . . 1^! 3 2 - . . . .
+Raindrops ; 1^?' 3? 2^' .  4?' 1^ .  2? 3^?' . 1 4^?' . 2^? 3' .
+House Stabs ; *! . . *' . . *! . . *' . . *! . *' .
+Synth Pop ; 1v! 1^' 1v 1^' 1v! 1^' 1v 2^' 1v! 1^' 1v 1^' 1v! 3^' 1v 2^'
+Slow Waltz ; 1v! - *' - *' - 1v! - *' - 2' -
+Clockwork ; 1! 1^' 2' 1^' 3! 1^' 2' 1^'
+Stumble ; 1! . 2 . . 3! . 1^ . 2' 2' . 3! . . 1v'
+Long Slides ; 1! - 3/ - 2/ - 1v/ -
+Octave Bounce ; 1v! 1 1^ 1 2v! 2 2^ 2 3v! 3 3^ 3 2v! 2 2^ 2
+Machine Funk ; 1v! . 1v' 1^? . 1v! . 2' 1v! . . 3^' . 1v' 1^! .

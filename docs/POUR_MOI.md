@@ -3,6 +3,7 @@
 Rien ici ne bloque le développement.
 
 - **Minutes GitHub Actions.** Le dépôt est privé : Windows compte double et macOS dix fois. Je limite la CI aux fins de phase. Vérifie ton quota et ton plafond de dépense dans *Settings → Billing*. **Bloqué depuis le 23 décembre 2026 : GitHub refuse de lancer les travaux (« recent account payments have failed or your spending limit needs to be increased »). Il faut régler le paiement ou relever le plafond, puis relancer : `gh workflow run ci.yml --ref main`.**
+- **Un projet de la 0.5 qui ne sonne pas au bit près.** « Night Watch », enregistré avec la 0.5, donne en 1.0 un écart de −37 dB par rapport à l'ancien rendu, là où les six autres sont sous −100 dB. La cause est un arrondi : un LFO change de tour 0,33 ms plus tard, une fois en 1,5 s. Tous ses réglages sont relus exactement ; seul son rendu n'est pas comparé par `old_projects`. Détail dans `docs/DECISIONS.md`.
 - **Nom définitif et identifiants** (`cmake/Product.cmake`) : à figer avant la première version publique.
 - **Signature** : compte Apple Developer (macOS) et certificat de signature (Windows), si tu en veux.
 - **Publication** : rendre le dépôt public et publier une version restent à ta main.
@@ -51,6 +52,13 @@ Rien ici ne bloque le développement.
 - Granular : joue un accord avec une densité de 200. Chaque note s'entend-elle autant ?
 - Spectral : joue la même boucle de C2 à C6 et ralentis-la à 25 %. Les attaques restent-elles nettes ? La voix garde-t-elle un timbre naturel avec KEEP ?
 - Spectral : dépose une image PNG et dis-moi si le résultat te plaît.
+**Phase 12.** Page GLOBAL, puis un contrôleur MPE si tu en as un.
+- Charge un fichier `.scl` et joue une gamme : le nom de l'accordage s'affiche et la hauteur change.
+- MPE : bouge un seul doigt d'un accord. Seule sa note bouge, et une note relâchée ne suit plus le doigt suivant.
+- Parcours les 200 presets. Les niveaux et l'absence de clic sont mesurés, pas la beauté.
+- Joue, attends, puis glisse le bouton de droite de l'en-tête dans une piste : c'est ta dernière prise.
+
+**Autres DAW.** Je n'ai ici que Nova et mes propres hôtes de test. Restent à essayer chez toi, si tu les as : Ableton Live, Bitwig Studio, Cubase, FL Studio, REAPER et Studio One. Pour chacun : ouvrir, jouer, automatiser une macro, sauver, rouvrir, exporter, et choisir Houle comme entrée MIDI d'une autre piste.
 
 **Phase 11.** Pages ARP et CLIP, avec un son court.
 - ARP : ON, tiens un accord et essaie toutes les formes (SHAPE), puis « DRAW A PATTERN » avec des liaisons (TIE) et des glissés (SLIDE). Le rythme te paraît-il naturel ?

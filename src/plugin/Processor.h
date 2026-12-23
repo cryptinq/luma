@@ -1,4 +1,6 @@
 #pragma once
+#include "plugin/MtsEsp.h"
+#include "plugin/Takes.h"
 #include "engine/Engine.h"
 #include "params/Registry.h"
 #include "plugin/Locks.h"
@@ -108,7 +110,9 @@ public:
 
     Preview preview;                                       // plays while presets are looked through
     juce::MidiKeyboardState keyboard;                      // the keyboard on screen. Message thread only: it locks.
+    MtsEsp mts;                                            // before the engine, which asks it
     Engine engine;
+    Takes takes;                                           // what was just played
     std::atomic<int> editorWidth { 0 };
 
 private:

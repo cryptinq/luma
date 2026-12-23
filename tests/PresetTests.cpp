@@ -12,7 +12,20 @@
 #include <random>
 #include <set>
 #include <thread>
+#include "ui/Curves.h"
 using namespace houle;
+
+namespace houle { template <class T> struct SlotProbe { static void announce (Slot<T>& s, const T* p) { s.inUse = p; } }; }
+TEST_CASE ("What the audio thread announces too late is not read", "[quick]")
+{
+    // It had looked, then something else was published: it announces what is gone already, and will look again.
+    Slot<int> s; auto first = std::make_shared<const int> (1), second = std::make_shared<const int> (2);
+    s.publish (first); s.adopt(); CHECK (s.used() == first);
+    s.publish (second); const int* gone = second.get(); std::weak_ptr<const int> there = second; second.reset();
+    s.publish (std::make_shared<const int> (3)); CHECK (there.expired());
+    SlotProbe<int>::announce (s, gone); CHECK (s.used() == nullptr);
+    CHECK (*s.adopt() == 3); CHECK (*s.used() == 3);
+}
 
 namespace
 {
@@ -109,6 +122,47 @@ TEST_CASE ("The wavetables that come with Houle", "[quick]")
         CHECK (top > 0.3f); CHECK (top <= 1.001f);
         for (auto& other : seen) CHECK (other != s);
         seen.push_back (s);
+    }
+    // None is kept when no sound uses it, and it comes back the same. Undo only keeps the name.
+    std::vector<std::weak_ptr<const Wavetable>> gone;
+    double longest = 0;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        const auto t0 = std::chrono::steady_clock::now(); const auto t = factory::table (all[i].name);
+        longest = std::max (longest, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count());
+        CAPTURE (all[i].name); CHECK (t->source() == seen[i]); gone.push_back (t);
+    }
+    std::printf ("slowest wavetable: %.1f ms\n", longest);
+    for (auto& g : gone) CHECK (g.expired());
+    {
+        const Home home; Processor p; p.prepareToPlay (48000, 512);
+        for (size_t i = 0; i < 9; ++i) { auto s = plain ("S"); s.patch.tables[0] = factory::table (all[i].name); gone[i] = s.patch.tables[0]; p.load (s); }
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        p.engine.collect(); CHECK (gone[1].expired()); // only its name is kept (the last four steps are whole)
+        for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
+        CHECK (p.patch().tables[0]->playable()); CHECK (p.patch().tables[0]->source() == seen[0]);
+        REQUIRE (p.redo()); CHECK (p.patch().tables[0] == factory::table (all[1].name)); CHECK (p.patch().tables[0]->source() == seen[1]);
+    }
+    // The same for what else is computed.
+    {
+        const Home home; Processor p; p.prepareToPlay (48000, 512);
+        std::vector<std::weak_ptr<const Sample>> seen;
+        const auto sum = [] (const Sample& s) { double x = 0; for (int i = 0; i < s.length(); ++i) x += s.channel (0)[i] * double (i % 97) + s.channel (1)[i]; return x; };
+        std::vector<double> sums;
+        for (int i = 1; i < 10; ++i)
+        {
+            auto s = plain ("S"); s.patch.noise = Sample::noise (i); s.patch.recordings[1].sample = factory::sampled (all[size_t (i)].name);
+            s.patch.fx.slots[0].type = FxKind::Convolution; s.patch.fx.racks[0] = { 0 }; s.patch.fx.slots[0].impulse = Sample::room (i);
+            for (auto& x : { s.patch.noise, s.patch.recordings[1].sample, s.patch.fx.slots[0].impulse }) { seen.push_back (x); sums.push_back (sum (*x)); }
+            p.load (s);
+        }
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        p.engine.collect(); CHECK (seen[0].expired()); CHECK (seen[1].expired()); CHECK (seen[2].expired());
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
+        std::printf ("undo of everything: %.1f ms\n", std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / 8);
+        const auto& q = p.patch(); CHECK (sum (*q.noise) == sums[0]); CHECK (sum (*q.recordings[1].sample) == sums[1]); CHECK (sum (*q.fx.slots[0].impulse) == sums[2]);
+        CHECK (q.noise == Sample::noise (1)); CHECK (q.fx.slots[0].impulse == Sample::room (1));
     }
     CHECK (factory::table ("Nothing of the kind") == nullptr);
     CHECK (! factory::isFactory (Wavetable::basicShapes()));
@@ -207,7 +261,7 @@ TEST_CASE ("The library: search, favourites, packs", "[quick]")
     auto all = state::scan();
     REQUIRE (all.size() == factory::presets().size() + 2);
     const auto count = [&] (const char* q) { return std::count_if (all.begin(), all.end(), [&] (auto& e) { return state::matches (e, juce::String (q).toLowerCase()); }); };
-    CHECK (count ("") == int (all.size())); CHECK (count ("deep one") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
+    CHECK (count ("") == int (all.size())); CHECK (count ("deep one ann") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
     const auto find = [&] (const char* id) { const auto i = std::find_if (all.begin(), all.end(), [&] (auto& e) { return e.id == id; }); REQUIRE (i != all.end()); return *i; };
     CHECK (find ("Set/Low/Deep One.houle").folder == "Set/Low");
     Sound t; juce::StringArray missing;
@@ -672,6 +726,27 @@ TEST_CASE ("The browser", "[quick]")
 
 #if defined(__GLIBC__)
 #include <malloc.h>
+TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "[quick]")
+{
+    Processor p; p.prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+    std::array<Sound, 2> s { plain ("Delay"), plain ("Reverb") };
+    for (size_t i = 0; i < 2; ++i) { s[i].patch.fx.slots[0].type = i ? FxKind::Reverb : FxKind::Delay; s[i].patch.fx.racks[0] = { 0 }; }
+    for (bool started : { false, true }) // never started, then stopped
+    {
+        if (started) for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        for (int k = 0; k < 4; ++k) p.load (s[size_t (k % 2)]);
+        const auto before = pagesHeld.load();
+       #ifdef HOULE_PAGES
+        CHECK (before > 0); // the sanitizers replace this allocator: nothing is counted there
+       #endif
+        for (int k = 0; k < 200; ++k) p.load (s[size_t (k % 2)]);
+        for (int k = 0; k < 200; ++k) p.undo();
+        CHECK (pagesHeld.load() <= before);
+        for (int k = 0; k < 40; ++k) { p.processBlock (b, m); } // what remained is still good
+    }
+}
+
 TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]")
 {
     const Home home;
@@ -706,3 +781,48 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
 }
 #endif
 
+// Everything that is announced is there, sounds like something, and nothing is there twice.
+TEST_CASE ("factory_content", "[quick]")
+{
+    int faults = 0;
+    const auto fault = [&] (const std::string& what) { ++faults; FAIL_CHECK (what); };
+    std::map<std::string, std::vector<std::vector<float>>> seen; // by kind: a summary of each, to compare
+    std::set<std::string> names;
+    const auto look = [&] (const std::string& kind, const std::string& name, const std::vector<float>& x, float most, bool steady)
+    {
+        if (name.empty() || ! names.insert (kind + "/" + name).second) fault (kind + " " + name + ": name used twice");
+        if (x.empty()) { fault (kind + " " + name + ": empty"); return; }
+        double sum = 0, peak = 0, power = 0;
+        for (float v : x) { if (! std::isfinite (v)) { fault (kind + " " + name + ": not finite"); return; } sum += v; peak = std::max (peak, double (std::fabs (v))); power += double (v) * v; }
+        if (peak > most || peak < 0.1) fault (kind + " " + name + ": peak " + std::to_string (peak));
+        if (steady && std::fabs (sum / double (x.size())) > 0.02) fault (kind + " " + name + ": offset " + std::to_string (sum / double (x.size())));
+        std::vector<float> s; const double scale = 1 / std::sqrt (std::max (power, 1e-12));
+        for (float v : x) s.push_back (float (v * scale));
+        for (auto& o : seen[kind])
+        {
+            if (o.size() != s.size()) continue;
+            double like = 0; for (size_t i = 0; i < s.size(); ++i) like += double (s[i]) * o[i];
+            if (std::fabs (like) > 0.9999) { fault (kind + " " + name + ": the same as another"); break; }
+        }
+        seen[kind].push_back (std::move (s));
+    };
+    const auto count = [&] (const char* what, size_t there, size_t asked) { if (there != asked) fault (std::string (what) + ": " + std::to_string (there)); };
+    count ("wavetables", factory::tables().size(), 80); count ("noises", Sample::noiseNames().size(), 30); count ("rooms", Sample::roomNames().size(), 20);
+    count ("shapes and arpeggios", factoryShapes().size() + factory::patterns().size(), 80); count ("presets", factory::presets().size(), 200);
+    for (auto& t : factory::tables()) if (const auto w = factory::table (t.name)) look ("wavetable", t.name, w->source(), 1.001f, true); else fault (t.name + ": missing");
+    const auto start = [] (const Sample& s, int most) { const int n = std::min (most, s.length()); return std::vector<float> (s.channel (0), s.channel (0) + n); };
+    for (int i = 0; i < int (Sample::noiseNames().size()); ++i) look ("noise", Sample::noiseNames()[size_t (i)], start (*Sample::noise (i), 1 << 20), 1.001f, true);
+    for (int i = 0; i < int (Sample::roomNames().size()); ++i) look ("room", Sample::roomNames()[size_t (i)], start (*Sample::room (i), 1 << 20), 4.0f, false);
+    for (auto& [name, shape] : factoryShapes())
+    {
+        std::vector<float> x; for (int i = 0; i < 512; ++i) x.push_back (shape.at (float (i) / 512));
+        look ("shape", name.toStdString(), x, 1.001f, false);
+    }
+    for (size_t i = 0; i < factory::patterns().size(); ++i)
+    {
+        const auto& a = *factory::patterns()[i];
+        if (a.steps.empty() || ! names.insert ("arpeggio/" + a.name).second) fault ("arpeggio " + a.name);
+        for (size_t k = 0; k < i; ++k) if (factory::patterns()[k]->steps == a.steps) fault ("arpeggio " + a.name + ": the same as another");
+    }
+    measure ("factory_content", faults, "<=", 0, "faults");
+}

@@ -26,6 +26,9 @@ public:
     // The same without what is needed to play it: twelve times smaller. For the steps of undo.
     std::shared_ptr<const Wavetable> packed() const;
     static std::shared_ptr<const Wavetable> unpacked (const std::shared_ptr<const Wavetable>&, const Wavetable* previous);
+    // Only its name: for one that can be computed again, exactly the same.
+    static std::shared_ptr<const Wavetable> named (std::string name);
+    bool onlyNamed() const noexcept { return images.empty(); }
     bool sameAs (const Wavetable&) const noexcept; // same name, and images that are shared
     bool playable() const noexcept { return ! rows.empty(); }
     static std::shared_ptr<const Wavetable> basicShapes();

@@ -15,7 +15,7 @@ juce::File moduleFolder (int m, int type)
     return root.getChildFile (m <= OscC ? "Oscillators" : m == Sub ? "Subs" : m == Noise ? "Noises" : m < Env1 ? "Filters" : m < Lfo1 ? "Envelopes" : m < Arp1 ? "LFOs" : m < Clip1 ? "Arpeggios" : "Clips");
 }
 juce::File rackFolder() { return userFolder().getChildFile ("Modules").getChildFile ("Racks"); }
-juce::Array<juce::File> filesOf (const juce::File& folder) { auto f = folder.findChildFiles (juce::File::findFiles, true, "*." HOULE_PRESET_EXTENSION); f.sort(); return f; }
+juce::Array<juce::File> filesOf (const juce::File& folder, const juce::String& kind) { auto f = folder.findChildFiles (juce::File::findFiles, true, kind); f.sort(); return f; }
 
 static Sound nothing()
 {

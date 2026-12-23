@@ -1,4 +1,5 @@
 // houle-host --plugin Houle.vst3 --from a.houle --to b.houle --note 105 --seconds 6 --out x.f32
+// houle-host --plugin Houle.vst3 --mpe a.houle --seconds 4 --out x.f32: one instance, the notes of scenario N12
 // Two instances of the plug-in, as VST3s: the MIDI output of the first plays the second, whose sound is written.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Args.h"
@@ -36,8 +37,9 @@ int main (int argc, char** argv)
     if (found.isEmpty()) { std::cerr << "no plug-in there\n"; return 2; }
     constexpr int block = 512;
     Song song;
+    const bool mpe = args.has ("--mpe");
     std::unique_ptr<juce::AudioPluginInstance> two[2];
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < (mpe ? 1 : 2); ++i)
     {
         juce::String error;
         two[i] = format.createInstanceFromDescription (*found[0], 48000, block, error);
@@ -45,7 +47,7 @@ int main (int argc, char** argv)
         two[i]->setPlayHead (&song);
         two[i]->setNonRealtime (true);
         two[i]->prepareToPlay (48000, block);
-        give (*two[i], args.file (i ? "--to" : "--from"));
+        give (*two[i], args.file (mpe ? "--mpe" : i ? "--to" : "--from"));
     }
     juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
     juce::FileOutputStream out (args.file ("--out"));
@@ -56,11 +58,18 @@ int main (int argc, char** argv)
     for (; song.sample < end; song.sample += block)
     {
         juce::MidiBuffer midi;
-        if (song.sample == 0) midi.addEvent (juce::MidiMessage::noteOn (1, int (args.num ("--note", 60)), 1.0f), 0);
+        using M = juce::MidiMessage;
+        if (mpe)
+        {
+            const auto at = [&] (int64_t when, const M& m) { if (when >= song.sample && when < song.sample + block) midi.addEvent (m, int (when - song.sample)); };
+            for (int c : { 2, 3 }) { at (0, M::pitchWheel (c, 8192)); at (0, M::controllerEvent (c, 74, 0)); at (0, M::noteOn (c, c == 2 ? 57 : 69, uint8_t (100))); at (0, M::channelPressureChange (c, 127)); }
+            at (48000, M::pitchWheel (2, 8192 + 341)); at (96000, M::channelPressureChange (3, 0)); at (144000, M::controllerEvent (2, 74, 127));
+        }
+        else if (song.sample == 0) midi.addEvent (M::noteOn (1, int (args.num ("--note", 60)), 1.0f), 0);
         audio.clear(); two[0]->processBlock (audio, midi); // `midi` is now what it sent
-        audio.clear(); two[1]->processBlock (audio, midi);
+        if (! mpe) { audio.clear(); two[1]->processBlock (audio, midi); }
         for (int i = 0; i < block && song.sample + i < end; ++i) for (int c = 0; c < 2; ++c) out.writeFloat (audio.getSample (c, i));
     }
-    for (auto& p : two) { p->releaseResources(); p.reset(); }
+    for (auto& p : two) if (p) { p->releaseResources(); p.reset(); }
     return 0;
 }

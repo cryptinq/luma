@@ -3,6 +3,7 @@
 #include "HouleAssets.h"
 #include "core/Filter.h"
 #include "core/TableEdit.h"
+#include "core/Fft.h"
 #include "plugin/Processor.h"
 #include <charconv>
 #include <map>
@@ -50,7 +51,7 @@ std::vector<Line> lines (Text all)
 }
 
 // --- Wavetables
-struct Table { TableInfo info; std::vector<Text> steps; int count = 1, line = 0; std::shared_ptr<const Wavetable> made; };
+struct Table { TableInfo info; std::vector<Text> steps; int count = 1, line = 0; std::weak_ptr<const Wavetable> made; };
 struct Tables
 {
     std::vector<Table> all;
@@ -92,6 +93,43 @@ table::Frames compute (const Table& t, std::vector<std::string>* errors)
         }
     }
     return f;
+}
+
+// --- Arpeggios
+std::vector<std::shared_ptr<const ArpPattern>> readPatterns (std::vector<std::string>* errors)
+{
+    std::vector<std::shared_ptr<const ArpPattern>> all;
+    for (auto& l : lines ({ Assets::patterns_txt, size_t (Assets::patterns_txtSize) }))
+    {
+        const auto p = split (l.text, " ; ");
+        ArpPattern a; a.name = p[0]; a.steps.clear();
+        for (auto t : split (p.size() > 1 ? p[1] : Text(), " "))
+        {
+            if (t.empty()) continue;
+            ArpStep s; s.velocity = 0.72f;
+            const char c = t.front();
+            bool good = true;
+            if (c >= '1' && c <= '8') s.note = c - '0'; else if (c == '*') s.note = ArpStep::All; else if (c == '.') s.note = ArpStep::Rest; else if (c == '-' && ! a.steps.empty()) { s = a.steps.back(); s.tie = true; } else good = false;
+            for (char m : t.substr (1))
+                switch (m)
+                {
+                    case '^': s.octave = std::min (s.octave + 1, 2); break;
+                    case 'v': s.octave = std::max (s.octave - 1, -2); break;
+                    case '!': s.velocity = 1; break;
+                    case '\'': s.length = 0.45f; break;
+                    case '?': s.chance = 0.5f; break;
+                    case '/': s.slide = 0.5f; break;
+                    default: good = false;
+                }
+            if (! good && errors) errors->push_back ("patterns.txt:" + std::to_string (l.at) + ": cannot read the step " + std::string (t));
+            a.steps.push_back (s);
+        }
+        const auto before = a;
+        a.tidy();
+        if (errors && (a.steps.empty() || ! (a == before))) errors->push_back ("patterns.txt:" + std::to_string (l.at) + ": out of bounds");
+        all.push_back (std::make_shared<const ArpPattern> (std::move (a)));
+    }
+    return all;
 }
 
 // --- Presets
@@ -203,7 +241,17 @@ struct Reader
         if (word == "a" || word == "b" || word == "c")
         {
             const size_t o = size_t (word[0] - 'a');
-            if (auto t = table (rest)) s.patch.tables[o] = t; else wrong ("no wavetable " + std::string (rest));
+            const auto [kind, name] = head (rest);
+            if (kind == "sampled" || kind == "noise") // plays a recording: "a sampled TABLE", "a noise NAME"
+            {
+                auto& to = s.patch.recordings[o].sample;
+                if (kind == "sampled") to = sampled (name);
+                else for (size_t i = 0; i < Sample::noiseNames().size(); ++i) if (name == Sample::noiseNames()[i]) to = Sample::noise (int (i));
+                if (! to) wrong ("nothing to play called " + std::string (name));
+                set (std::string (word) + ".type", "Sample");
+                set (std::string (word) + ".loop", "Forward");
+            }
+            else if (auto t = table (rest)) s.patch.tables[o] = t; else wrong ("no wavetable " + std::string (rest));
             set (std::string (word) + ".on", "on");
             settings (parts, word);
         }
@@ -213,9 +261,9 @@ struct Reader
             if (word == "sub") set ("sub.shape", rest);
             else
             {
-                const auto& all = computedNoises();
-                const auto n = std::find_if (all.begin(), all.end(), [r = rest] (auto& x) { return x->name() == r; });
-                if (n != all.end()) s.patch.noise = *n; else wrong ("no noise " + std::string (rest));
+                const auto& all = Sample::noiseNames();
+                const auto n = std::find (all.begin(), all.end(), rest);
+                if (n != all.end()) s.patch.noise = Sample::noise (int (n - all.begin())); else wrong ("no noise " + std::string (rest));
             }
             settings (parts, word);
         }
@@ -255,6 +303,30 @@ struct Reader
                 to.points.push_back (q);
             }
             if (to.points.size() < 2 || to.points.front().x != 0 || to.points.back().x != 1) wrong ("a shape goes from 0 to 1");
+        }
+        else if (word == "arp") // "arp NAME ; division 1/16 ; ...": a pattern, or one of the shapes
+        {
+            const auto n = std::find_if (patterns().begin(), patterns().end(), [r = rest] (auto& x) { return x->name == r; });
+            if (n != patterns().end()) { s.patch.score.patterns[0] = *n; set ("arp1_shape", "Pattern"); } else set ("arp1_shape", rest);
+            set ("arp_on", "on");
+            for (size_t i = 1; i < parts.size(); ++i) { const auto [k, v] = head (parts[i]); set ("arp1_" + std::string (k), v); }
+        }
+        else if (word == "clip") // "clip 8 ; C3 0 1 90 ; ...": its length, then key, start, length and velocity in percent. A key plays it
+        {
+            Clip c; c.name = "Clip";
+            if (! number (rest, c.length)) wrong ("a clip begins with its length");
+            c.loopEnd = c.length;
+            for (size_t i = 1; i < parts.size(); ++i)
+            {
+                const auto v = split (parts[i], " ");
+                ClipNote x; float key = 0;
+                if (v.size() != 4 || ! registry()[P::ArpKeyLow].parse (v[0], key) || ! number (v[1], x.start) || ! number (v[2], x.length) || ! number (v[3], x.velocity)) { wrong ("cannot read the note " + std::string (parts[i])); continue; }
+                x.key = int (std::lround (registry()[P::ArpKeyLow].toReal (key))); x.velocity /= 100;
+                c.notes.push_back (x);
+            }
+            c.tidy();
+            s.patch.score.clips[0] = std::make_shared<const Clip> (std::move (c));
+            set ("clip1_follow", "on"); set ("clip1_gate", "on"); set ("clip1_velocity", "on"); set ("clip1_launch", "Off");
         }
         else if (word == "path")
         {
@@ -335,12 +407,19 @@ struct Reader
 }
 
 const std::vector<TableInfo>& tables() { return tableList().infos; }
+// With the lock. The one in use if there is one: all of them together would take 150 MB.
+static std::shared_ptr<const Wavetable> made (Table& t)
+{
+    auto w = t.made.lock();
+    if (! w) t.made = w = Wavetable::create (t.info.name, compute (t, nullptr));
+    return w;
+}
 std::shared_ptr<const Wavetable> table (std::string_view name)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
     for (auto& t : all.all)
-        if (t.info.name == name) { if (! t.made) t.made = Wavetable::create (t.info.name, compute (t, nullptr)); return t.made; }
+        if (t.info.name == name) return made (t);
     return {};
 }
 // By content: undoing brings back another object.
@@ -348,7 +427,58 @@ bool isFactory (const std::shared_ptr<const Wavetable>& w)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
-    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made && (t.made == w || (t.made->name() == w->name() && t.made->source() == w->source())); });
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { if (t.info.name != w->name()) return false; const auto ours = made (t); return ours == w || ours->source() == w->source(); });
+}
+
+bool keeps (const std::shared_ptr<const Wavetable>& w)
+{
+    auto& all = tableList();
+    const std::lock_guard l (all.lock);
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made.lock() == w; });
+}
+
+const std::vector<std::shared_ptr<const ArpPattern>>& patterns() { static const auto all = readPatterns (nullptr); return all; }
+
+std::shared_ptr<const Sample> sampled (std::string_view name)
+{
+    static std::mutex lock;
+    static std::map<std::string, std::weak_ptr<const Sample>, std::less<>> made;
+    const std::lock_guard l (lock);
+    if (const auto it = made.find (name); it != made.end()) if (auto w = it->second.lock()) return w;
+    const auto from = table (name);
+    if (! from) return {};
+    // The harmonics that hold below half the rate, then the images one after the other; the right side a little ahead.
+    constexpr double rate = 48000, hz = 261.6255653005986;
+    constexpr int seconds = 4, n = int (rate) * seconds, held = int (22000 / hz);
+    const Fft fft { size_t (kFrameSize) };
+    std::vector<std::vector<float>> frames;
+    for (int f = 0; f < from->frames(); ++f)
+    {
+        std::vector<Fft::C> x (from->frame (f), from->frame (f) + kFrameSize);
+        fft.forward (x.data());
+        for (int k = 0; k < kFrameSize; ++k) if (const int h = std::min (k, kFrameSize - k); h == 0 || h > held) x[size_t (k)] = 0;
+        fft.inverse (x.data());
+        std::vector<float> y (size_t (kFrameSize) + 1);
+        for (int i = 0; i <= kFrameSize; ++i) y[size_t (i)] = float (x[size_t (i % kFrameSize)].real());
+        frames.push_back (std::move (y));
+    }
+    std::vector<float> side[2];
+    float peak = 0;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = double (i) / n, turn = std::sin (kPi * std::fmod (t + 0.04 * c, 1.0)), at = turn * turn * double (frames.size() - 1); // there and back: it loops
+            const double cycles = std::round (hz * seconds) * t, p = (cycles - std::floor (cycles)) * kFrameSize;
+            const size_t f = size_t (at), g = std::min (f + 1, frames.size() - 1), k = size_t (p);
+            const float a = float (at - double (f)), b = float (p - double (k));
+            const auto look = [&] (size_t w) { return frames[w][k] + (frames[w][k + 1] - frames[w][k]) * b; };
+            side[c].push_back (look (f) + (look (g) - look (f)) * a);
+            peak = std::max (peak, std::fabs (side[c].back()));
+        }
+    for (auto& s : side) for (auto& x : s) x = std::round (x / std::max (peak, 1e-6f) * 0.8f * 8388607.0f) / 8388608.0f; // as in a file of 24 bits
+    auto to = Sample::computed (Sample::create (std::string (name), rate, std::move (side[0]), std::move (side[1])), [n = std::string (name)] { return sampled (n); });
+    made[std::string (name)] = to;
+    return to;
 }
 
 const std::vector<PresetInfo>& presets() { return presetList().infos; }
@@ -369,6 +499,7 @@ std::vector<std::string> mistakes()
 {
     std::vector<std::string> v;
     for (auto& t : tableList().all) compute (t, &v);
+    readPatterns (&v);
     for (auto& p : presetList().all) make (p, &v);
     return v;
 }
