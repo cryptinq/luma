@@ -1,4 +1,6 @@
 #include "Helpers.h"
+#include "ui/Ui.h"
+#include "ui/Browser.h"
 #include "UserFolder.h"
 #include "plugin/Mix.h"
 #include "state/Audition.h"
@@ -305,6 +307,30 @@ TEST_CASE ("The library: search, favourites, packs", "[quick]")
         REQUIRE (evil.replaceWithText ("not a zip"));
         CHECK (state::importPack (evil).error.contains ("damaged")); CHECK (state::importPack (other.at.getChildFile ("none.zip")).error.isNotEmpty());
     }
+}
+
+TEST_CASE ("Files with the extension of the first name are still found, dropped and unpacked", "[quick]")
+{
+    const Home home;
+    const auto made = home.at.getChildFile ("made.luma"), old = state::presetFolder().getChildFile ("Set/Old One.houle");
+    REQUIRE (state::savePreset (made, plain ("Old One"), true).wasOk());
+    REQUIRE (old.getParentDirectory().createDirectory().wasOk());
+    REQUIRE (made.copyFileTo (old));
+    const auto listed = [] (const char* id) { const auto all = state::scan(); return std::any_of (all.begin(), all.end(), [&] (auto& e) { return e.id == id && e.name == "Old One"; }); };
+    CHECK (listed ("Set/Old One.houle"));
+    CHECK (state::filesOf (old.getParentDirectory()).size() == 1); // presets of a module, of a rack
+    Processor p;
+    juce::Component root;
+    Ui ui (p, root);
+    Browser browser (ui, [] {});
+    CHECK (browser.isInterestedInFileDrag ({ old.getFullPathName() })); CHECK (browser.isInterestedInFileDrag ({ made.getFullPathName() })); CHECK (browser.isInterestedInFileDrag ({ "/a/b.zip" })); CHECK (! browser.isInterestedInFileDrag ({ "/a/b.txt" }));
+    juce::ZipFile::Builder zip;
+    zip.addFile (old, 6, "Kit/Old One.houle");
+    const auto pack = home.at.getChildFile ("Kit.zip");
+    { juce::FileOutputStream o (pack); REQUIRE (zip.writeToStream (o, nullptr)); }
+    const auto r = state::importPack (pack);
+    CHECK (r.error == ""); CHECK (r.added == 1);
+    CHECK (listed ("Kit/Kit/Old One.houle"));
 }
 
 TEST_CASE ("A locked module stays when the sound changes", "[quick]")

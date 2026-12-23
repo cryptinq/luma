@@ -10,7 +10,7 @@ Un synthétiseur hybride libre et gratuit : un plug-in VST3 et une application a
 
 - **Trois oscillateurs** : table d'ondes, échantillon, multi-échantillon (SFZ), nuage de grains ou resynthèse spectrale, plus un sub et un bruit. Jusqu'à 16 voix d'unisson, deux déformations chacun, et FM, PM, AM ou RM depuis n'importe quelle source.
 - **Un éditeur de tables d'ondes** : dessin, harmoniques, formules, import de sons et d'images, jusqu'à 256 images.
-- **Deux filtres** parmi une centaine de types, en série ou en parallèle, dont un que l'on dessine.
+- **Deux filtres** parmi environ quatre-vingts types, en série ou en parallèle, dont un que l'on dessine.
 - **La modulation à la souris** : quatre enveloppes, dix LFO, huit macros, 64 lignes dans la matrice, chacune avec sa courbe et une seconde source.
 - **Trois chaînes d'effets**, avec séparation par bandes ou milieu/côtés, et une sortie directe qui les évite.
 - **Un arpégiateur et des clips** : douze emplacements chacun, piano roll, automations, sortie MIDI vers d'autres pistes.

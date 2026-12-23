@@ -20,7 +20,7 @@
 | Right click | Its modulations, MIDI assignment |
 | Tab, arrows, Enter | The same with the keyboard |
 
-A disc is full when its value is at its highest. The small mark on the rim is where the value really is, now, with its modulations.
+The arc of a knob shows its value: from the left end, or from the top when it can go both ways. The white dot is where the value really is, now, with its modulations. What is switched off turns grey.
 
 ## Osc: the sources
 
@@ -50,7 +50,7 @@ By default everything goes to the main rack. In Mix, each source may go to anoth
 
 ## Arp and Clip
 
-Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to choose among them while you play. In an arpeggio whose shape is *Pattern*, each step chooses a note of your chord. Bank holds twenty ready-made patterns. A clip is drawn, recorded, or dropped as a MIDI file; with *Played by Notes*, one key plays the whole clip in its own key. To send the notes to another track, set MIDI OUTPUT on the Clip page, then choose Luma as the MIDI input of that track, if your host allows it.
+Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to choose among them while you play. In an arpeggio whose shape is *Pattern*, each step chooses a note of your chord. Bank holds twenty ready-made patterns. A clip is drawn, recorded, or dropped as a MIDI file; with *Played by Notes*, one key plays the whole clip in its own key. To send the notes to another track, set *MIDI output* on the Clip page, then choose Luma as the MIDI input of that track, if your host allows it.
 
 ## Global
 

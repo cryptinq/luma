@@ -19,6 +19,9 @@ inline constexpr const char* notInThisVersion = " (unknown to this version)"; //
 //    two is exact; the second takes over when the range of the parameter has changed since.
 constexpr int formatVersion = 2;
 inline bool isOurs (const void* start) { return std::memcmp (start, "LUMA", 4) == 0 || std::memcmp (start, "HOUL", 4) == 0; } // the first 4 bytes of a file
+// What is saved has the extension of today; what is read may still have that of the first name.
+inline constexpr const char* presetFiles = "*." LUMA_PRESET_EXTENSION ";*.houle";
+inline bool isPreset (const juce::String& name) { return name.endsWithIgnoreCase ("." LUMA_PRESET_EXTENSION) || name.endsWithIgnoreCase (".houle"); }
 struct Extras // saved with the project, not with the sound
 {
     int editorWidth = 0;

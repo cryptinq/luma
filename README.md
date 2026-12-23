@@ -24,7 +24,7 @@ Luma mixes wavetables, samples, grains and spectral resynthesis in one instrumen
 |---|---|
 | **Three oscillators** | Each one a wavetable, a sample, a multisample (SFZ), a cloud of grains or a spectral resynthesis, plus a sub and a noise. Up to 16 voices of unison, two warps each, FM, PM, AM and RM from any source. |
 | **Wavetable editor** | Draw, move harmonics, write formulas, import audio and pictures. Up to 256 images per table. |
-| **Two filters** | About a hundred types, in series or in parallel. One of them, you draw yourself. |
+| **Two filters** | About eighty types, in series or in parallel. One of them, you draw yourself. |
 | **Modulation** | Four envelopes, ten LFOs (drawn, paths, chaos, sample & hold), eight macros and a matrix of 64 lines, each with its curve and a second source. |
 | **Effects** | Three racks: distortion, flanger, phaser, chorus, delay, compressor, reverb, EQ, filter, convolution and more, with splitters by band or mid/side, and a direct output that bypasses them. |
 | **Arpeggiator and clips** | Twelve slots each, drawn steps, a piano roll, automation, MIDI output to other tracks. |

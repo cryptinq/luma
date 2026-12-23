@@ -12,7 +12,7 @@
 - Preferences shared by all instances. What was just played can be dragged out as a WAV file.
 - Content: 200 presets, 80 wavetables, 30 noises, 20 impulse responses, 60 shapes, 20 arpeggios.
 
-Projects and presets made with 0.5 open as they were.
+Presets made with 0.5 open as they were, under their old extension too. The plug-in has a new name and new identifiers: a project that used 0.5 asks for the old one.
 
 ## 0.5.0
 

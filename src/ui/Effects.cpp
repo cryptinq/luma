@@ -717,7 +717,7 @@ void FxPage::paint (juce::Graphics& g)
     drawPanel (g, getLocalBounds().removeFromLeft (220));
     if (! built.empty()) return;
     g.setColour (theme::dim); g.setFont (theme::label (13));
-    g.drawText (shownRack == 0 ? "No effect yet. ADD puts one here." : "No effect here. What sources and filters send to this bus goes through as it is.", getLocalBounds().withTrimmedLeft (226), Justification::centred);
+    g.drawText (shownRack == 0 ? "No effect yet. \"+ Add\" puts one here." : "No effect here. What sources and filters send to this bus goes through as it is.", getLocalBounds().withTrimmedLeft (226), Justification::centred);
 }
 void FxPage::resized()
 {

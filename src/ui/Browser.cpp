@@ -104,7 +104,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
     add ("Save...", [this] { saveForm(); }, "Saves the present sound as a preset of yours");
     add ("Import...", [this]
     {
-        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*." LUMA_PRESET_EXTENSION ";*.zip");
+        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), juce::String (state::presetFiles) + ";*.zip");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [this] (const juce::FileChooser& x) { if (! x.getResults().isEmpty()) importFiles (x.getResults()); });
     }, "Presets or packs. They can also be dropped here");
     add ("Export...", [this] { exportMenu(); }, "Writes a pack: presets of yours in one file, with all they need");
@@ -406,7 +406,7 @@ bool Browser::save (bool replace)
 }
 
 // --- Files
-bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return juce::File (x).hasFileExtension (LUMA_PRESET_EXTENSION ";zip"); }); }
+bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return state::isPreset (x) || juce::File (x).hasFileExtension ("zip"); }); }
 void Browser::filesDropped (const juce::StringArray& names, int, int)
 {
     juce::Array<juce::File> f;
@@ -424,7 +424,7 @@ void Browser::importFiles (const juce::Array<juce::File>& files)
         for (auto& f : files)
         {
             if (f.hasFileExtension ("zip")) { const auto r = state::importPack (f); added += r.added; kept += r.kept; if (r.error.isNotEmpty()) errors.add (r.error); continue; }
-            if (! f.hasFileExtension (LUMA_PRESET_EXTENSION)) continue;
+            if (! state::isPreset (f.getFileName())) continue;
             Sound s;
             juce::StringArray missing;
             if (const auto r = state::loadPreset (f, s, missing); r.failed()) { errors.add (r.getErrorMessage()); continue; }

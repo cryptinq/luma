@@ -514,6 +514,26 @@ TEST_CASE ("The square of an LFO: points, freehand, keys", "[quick]")
     for (int kind = LfoKind::Path; kind < LfoKind::Count; ++kind) { w.kind = kind; w.createComponentSnapshot (w.getLocalBounds()); }
 }
 
+TEST_CASE ("The bands of a knob stay inside it, however many there are", "[quick]")
+{
+    Processor p;
+    const int knob = P::osc (0, P::OscDetune);
+    p.setParam (knob, 0.35f);
+    p.edit ([&] (Patch& x) { for (int k = 0; k < 6; ++k) { x.routes[size_t (k)].source = Source::Env1 + k % 3; x.routes[size_t (k)].dest = knob; } });
+    juce::Component root;
+    Ui ui (p, root);
+    for (int k = 0; k < 6; ++k) p.setParam (P::matrix (k), registry()[size_t (P::matrix (k))].toNorm (1));
+    Floater f (ui, knob, "Detune");
+    for (auto size : { juce::Point<int> (95, 38), juce::Point<int> (60, 56), juce::Point<int> (58, 74) })
+    {
+        f.setSize (size.x, size.y);
+        const auto image = f.createComponentSnapshot (f.getLocalBounds(), true, 2.0f);
+        int cut = 0;
+        for (int x = 0; x < image.getWidth(); ++x) cut += image.getPixelAt (x, 0).getAlpha() > 90;
+        INFO (size.x << " x " << size.y); CHECK (cut == 0);
+    }
+}
+
 TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", "[quick]")
 {
     Processor p;

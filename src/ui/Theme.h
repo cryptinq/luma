@@ -19,6 +19,7 @@ const juce::Colour background { 0xff08090b },  // between the panels
 constexpr float faded = 0.78f; // of the text of what is off: still 4.5:1 on every ground
 constexpr float corner = 6;    // of a control, 10 for a panel
 
+inline juce::Colour under (juce::Colour c) { return control.interpolatedWith (c, 0.3f); } // a bar that a text may cross
 inline juce::Colour tint (juce::Colour c) { return panel.interpolatedWith (c, 0.2f); } // the ground of what is on: its text has the full colour
 
 juce::Font label (float height, bool bold = false);

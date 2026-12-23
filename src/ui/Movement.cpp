@@ -272,7 +272,7 @@ void DrawnFilterEditor::paint (juce::Graphics& g)
         const auto& e = state()[size_t (chosen)];
         g.drawText (juce::String (int (e.hz)) + " Hz   Q " + juce::String (e.q, 2) + (e.kind == DrawnElement::Bell ? "   " + juce::String (e.gain, 1) + " dB" : juce::String()), r.reduced (6, 4), Justification::bottomLeft);
     }
-    else g.drawText (state().empty() ? "Nothing here: the sound goes through. ADD puts an element" : "Drag an element. Wheel: Q. Double-click: another kind", r.reduced (6, 4), Justification::bottomLeft);
+    else g.drawText (state().empty() ? "Nothing here: the sound goes through. \"+ Add\" puts an element" : "Drag an element. Wheel: Q. Double-click: another kind", r.reduced (6, 4), Justification::bottomLeft);
     const auto p = pad();
     theme::display (g, p);
     g.setColour (theme::line); g.drawVerticalLine (int (p.getCentreX()), p.getY(), p.getBottom()); g.drawHorizontalLine (int (p.getCentreY()), p.getX(), p.getRight());

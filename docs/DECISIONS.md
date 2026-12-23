@@ -226,7 +226,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 ## Nom et apparence, à la demande de l'utilisateur
 
-- **Le projet s'appelle Luma.** `SPEC.md` disait « Houle », nom provisoire, et n'est pas modifié : c'est la règle de l'objectif. Partout ailleurs le nom a changé, identifiants VST3 compris (rien n'avait été publié). Les fichiers écrits sous le premier nom, d'en-tête `HOUL`, se lisent toujours ; les nouveaux portent `LUMA`.
+- **Le projet s'appelle Luma.** `SPEC.md` disait « Houle », nom provisoire, et n'est pas modifié : c'est la règle de l'objectif. Partout ailleurs le nom a changé, identifiants VST3 compris (rien n'avait été publié). Les fichiers écrits sous le premier nom (en-tête `HOUL`, extension `.houle`) se lisent toujours ; les nouveaux portent `LUMA` et `.luma`. Un projet de DAW fait avec l'ancien plugin ne retrouve pas le nouveau, puisque son identifiant a changé.
 - **La section 8.3 de `SPEC.md` (palette, police B612, bouton « flotteur ») est remplacée** par une apparence inspirée de Nova : fond presque noir, panneaux sans contour, un seul accent, boutons à arc avec le nom et la valeur à côté, interrupteurs en pastille, police Inter, une couleur par module et par modulateur. Le reste de 8.3 et tout 8.1, 8.2 et 8.4 restent valables : gestes, contraste d'au moins 4,5:1, animations réductibles, pas de faux métal.
 - **Contour réservé au clavier** : il montre où est le focus, et l'oscillateur en cours d'édition. Ce qui est en marche se lit à une teinte et à un texte de sa couleur.
 - **Ce qui est éteint perd sa couleur** : les boutons d'un module coupé passent au gris, sans descendre sous 4,5:1.

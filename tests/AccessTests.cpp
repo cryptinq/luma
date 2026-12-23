@@ -35,6 +35,8 @@ TEST_CASE ("text_contrast", "[quick]")
     look (accent, tint (accent)); look (hot, tint (hot)); look (text, line); look (dim, line);
     for (int m = 0; m < P::numStrips; ++m) look (moduleColour (m), tint (moduleColour (m)));
     for (int s = 1; s < Source::Count; ++s) look (sourceColour (s), tint (sourceColour (s)));
+    for (int s = 1; s < Source::Count; ++s) look (text, under (sourceColour (s))); // the amount of a line of the matrix, over its bar
+    look (text, under (dim));
     look (background, action); look (background, wave);
     for (int s = 1; s < Source::Count; ++s) look (background, sourceColour (s));
     // And as it is drawn, for what cannot be used at the moment.

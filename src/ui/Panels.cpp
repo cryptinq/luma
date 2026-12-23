@@ -616,24 +616,47 @@ void PathView::mouseDown (const juce::MouseEvent& e)
     for (int m = 0; m < 3; ++m) if (box (7 + m).contains (e.position) && ui.showRack) { ui.showRack (m); return; }
     if (e.position.x > box (5).getRight() && e.position.x < box (6).getX()) flip (P::FilterSeries);
 }
-// Functions of their own: as lambdas called by the lambdas below, they crash the compiler of Microsoft.
+// Functions, not lambdas in paint: those crash the compiler of Microsoft.
+static void wire (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
+{
+    juce::Path p;
+    p.startNewSubPath (a);
+    const float d = (b.x - a.x) * 0.5f;
+    p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
+    g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
+}
 bool PathView::on (int p) const { return ui.p.parameter (p).getValue() > 0.5f; }
 int PathView::choice (int p) const { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); }
 juce::Point<float> PathView::left (int part) const { return { box (part).getX(), box (part).getCentreY() }; }
 juce::Point<float> PathView::right (int part) const { return { box (part).getRight(), box (part).getCentreY() }; }
 
+// What a strip sends to the buses.
+void PathView::besides (juce::Graphics& g, bool* reached, int s, int from, juce::Colour c) const
+{
+    static constexpr int buses[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } };
+    if (on (P::strip (s, P::StripMute))) return;
+    for (const auto& bus : buses)
+    {
+        if (ui.p.parameter (P::strip (s, bus[0])).getValue() <= 0) continue;
+        reached[bus[1]] = true;
+        wire (g, right (from), left (7 + bus[1]), c.withMultipliedAlpha (0.5f));
+    }
+}
+void PathView::send (juce::Graphics& g, bool* reached, int s, int from, juce::Colour c, float bend) const
+{
+    const int to = choice (P::strip (s, P::StripOut));
+    if (to != P::Nowhere && ui.p.parameter (P::strip (s, P::StripAmount)).getValue() > 0 && ! on (P::strip (s, P::StripMute)))
+    {
+        reached[to] = true;
+        wire (g, right (from), left (7 + to), c, bend);
+    }
+    besides (g, reached, s, from, c);
+}
+
 void PathView::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
     const bool f[] = { on (P::filter (0, P::FltOn)), on (P::filter (1, P::FltOn)) }, series = on (P::FilterSeries);
-    const auto wire = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
-    {
-        juce::Path p;
-        p.startNewSubPath (a);
-        const float d = (b.x - a.x) * 0.5f;
-        p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
-        g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
-    };
     // A box: under the wires when it is off, since they do not go through it.
     const auto part = [&] (int i, bool lit)
     {
@@ -645,33 +668,20 @@ void PathView::paint (juce::Graphics& g)
     };
     for (int i = 0; i < 11; ++i) part (i, false);
     const float low = float (getHeight());
-    static constexpr int buses[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } };
     bool reached[P::numMixes] { true };
-    const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
-    {
-        if (on (P::strip (strip, P::StripMute))) return;
-        for (const auto& bus : buses)
-            if (ui.p.parameter (P::strip (strip, bus[0])).getValue() > 0) { reached[bus[1]] = true; wire (right (from), left (7 + bus[1]), c.withMultipliedAlpha (0.5f)); }
-    };
-    const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
-    {
-        const int to = choice (P::strip (strip, P::StripOut));
-        if (to != P::Nowhere && ui.p.parameter (P::strip (strip, P::StripAmount)).getValue() > 0 && ! on (P::strip (strip, P::StripMute))) { reached[to] = true; wire (right (from), left (7 + to), c, bend); }
-        besides (strip, from, c);
-    };
     for (int o = 0; o < P::numSources; ++o)
     {
         if (! on (P::sourceOn (o))) continue;
         const auto c = moduleColour (o);
         bool taken = false;
         for (int k = 0; k < 2; ++k)
-            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
-        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
-        if (! taken) send (o, o, c, box (o).getCentreY() < low / 2 ? -10.0f : 10.0f);
-        else besides (o, o, c);
+            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (g, right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
+        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (g, right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
+        if (! taken) send (g, reached, o, o, c, box (o).getCentreY() < low / 2 ? -10.0f : 10.0f);
+        else besides (g, reached, o, o, c);
     }
-    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (right (5), left (6), moduleColour (5)); besides (P::numSources, 5, moduleColour (5)); } else send (P::numSources, 5, moduleColour (5), f[1] ? -26.0f : 0.0f); }
-    if (f[1]) send (P::numSources + 1, 6, moduleColour (6));
+    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (g, right (5), left (6), moduleColour (5)); besides (g, reached, P::numSources, 5, moduleColour (5)); } else send (g, reached, P::numSources, 5, moduleColour (5), f[1] ? -26.0f : 0.0f); }
+    if (f[1]) send (g, reached, P::numSources + 1, 6, moduleColour (6));
     // The buses that are used, then what leaves.
     // The one that feeds the other comes first. Both cannot: then the second one goes to the main mix.
     const bool oneFeeds = choice (P::busOut (0)) == P::BusToOther, twoFeeds = choice (P::busOut (1)) == P::BusToOther && ! oneFeeds;
@@ -684,7 +694,7 @@ void PathView::paint (juce::Graphics& g)
             juce::Path p; p.startNewSubPath (right (8 + b)); p.lineTo (x, right (8 + b).y); p.lineTo (x, right (7 + target).y); p.lineTo (right (7 + target));
             g.setColour (theme::dim); g.strokePath (p, juce::PathStrokeType (1.4f));
         }
-    for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (right (7 + m), { float (getWidth()) - 30, low / 2 }, theme::dim);
+    for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (g, right (7 + m), { float (getWidth()) - 30, low / 2 }, theme::dim);
 
     for (int i = 0; i < 11; ++i) if (i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7]) part (i, true);
     g.setColour (theme::dim);
@@ -1194,9 +1204,10 @@ struct MatrixPage::Row final : juce::Component, Live
         g.setColour (theme::control); g.fillRoundedRectangle (b, 5);
         const auto& r = route();
         const float mid = b.getCentreX(), x = b.getX() + ui.p.parameter (P::matrix (line)).getValue() * b.getWidth();
-        const auto c = r.used() ? sourceColour (r.source).withAlpha (r.on ? 0.85f : 0.3f) : theme::line;
-        g.setColour (c.withMultipliedAlpha (0.6f));
+        const auto c = r.used() && r.on ? sourceColour (r.source) : theme::dim;
+        g.setColour (theme::under (c)); // the value is written over it
         g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::min (mid, x), b.getY() + 2, std::max (mid, x), b.getBottom() - 2));
+        if (r.used()) { g.setColour (c); g.fillRect (std::min (mid, x), b.getBottom() - 4, std::fabs (x - mid), 2.0f); }
         if (r.used() && r.on) // what the line adds right now
         {
             const float s = level - (r.bipolar ? 0.5f : 0.0f);

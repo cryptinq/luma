@@ -6,7 +6,7 @@ Rien ici ne bloque le développement.
 - **Un projet de la 0.5 qui ne sonne pas au bit près.** « Night Watch », enregistré avec la 0.5, donne en 1.0 un écart de −37 dB par rapport à l'ancien rendu, là où les six autres sont sous −100 dB. La cause est un arrondi : un LFO change de tour 0,33 ms plus tard, une fois en 1,5 s. Tous ses réglages sont relus exactement ; seul son rendu n'est pas comparé par `old_projects`. Détail dans `docs/DECISIONS.md`.
 - **Nom définitif et identifiants** (`cmake/Product.cmake`) : à figer avant la première version publique.
 - **Signature** : compte Apple Developer (macOS) et certificat de signature (Windows), si tu en veux.
-- **Publication** : rendre le dépôt public et publier une version restent à ta main.
+- **Publication** : publier une version reste à ta main.
 
 ## À écouter et à essayer
 

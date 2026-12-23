@@ -156,6 +156,8 @@ private:
     juce::Point<float> left (int part) const, right (int part) const;
     bool on (int param) const;
     int choice (int param) const;
+    void besides (juce::Graphics&, bool* reached, int strip, int from, juce::Colour) const;
+    void send (juce::Graphics&, bool* reached, int strip, int from, juce::Colour, float bend = 0) const;
     std::vector<float> seen;
 };
 

@@ -83,7 +83,12 @@ juce::Rectangle<int> Floater::valueArea() const
     if (beside()) return captionArea().translated (0, 14);
     return getLocalBounds().removeFromBottom (13);
 }
-float Floater::ring (int count) const { return std::min (3.0f, 6.0f / float (std::max (1, count))); }
+// The bands share what is left between the disc and the edge.
+float Floater::ring (int count) const
+{
+    const float room = fader || flat() ? 6.0f : juce::jlimit (3.0f, 6.0f, disc().getY() - 0.3f);
+    return std::min (3.0f, room / float (std::max (1, count)));
+}
 
 float Floater::step (bool fine) const
 {
@@ -485,7 +490,7 @@ void ModTab::paint (juce::Graphics& g)
     g.setColour (selected ? c : count > 0 || over ? theme::text : theme::dim);
     g.setFont (theme::label (11, selected));
     const bool room = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), caption) <= float (t.getWidth());
-    g.drawText (room ? caption : caption.fromLastOccurrenceOf (" ", false, false), t, juce::Justification::centredLeft, false); // the number is enough, by its colour
+    g.drawText (room ? caption : caption.substring (0, 1) + caption.fromLastOccurrenceOf (" ", false, false), t, juce::Justification::centredLeft, false); // E1, L1
 }
 void ModTab::mouseDown (const juce::MouseEvent& e) 
 {
