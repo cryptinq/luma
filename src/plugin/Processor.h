@@ -99,7 +99,8 @@ public:
 
     // Modulations. The amount is the parameter of the line.
     int addRoute (int source, int dest, float amount = 0.25f); // the line, or -1 when all 64 are taken
-    void removeRoute (int line);
+    int addRoute (const Route&, float amount);                  // as it is, on a free line; the amount from 0 to 1
+    void removeRoute (int line);                               // and what drives its amount
     void moveRoute (int from, int to);                     // the other lines slide
     enum class RouteOrder { Source, Dest, Amount };
     void sortRoutes (RouteOrder);

@@ -56,12 +56,24 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
         if (s >= Source::OscA && s <= Source::Filter2) return bool (locks[size_t (OscA + s - Source::OscA)]);
         return true;
     };
-    for (int i = 0; i < P::numRoutes; ++i)
+    std::vector<std::pair<int, int>> kept; // the line it was, the line it is
+    const auto keep = [&] (int i, int dest)
     {
         const auto& r = now.patch.routes[size_t (i)];
-        if (! r.used() || ! locked (r.dest) || ! known (r.source) || ! known (r.aux)) continue;
+        if (! known (r.source) || ! known (r.aux)) return;
         for (int to = 0; to < P::numRoutes; ++to)
-            if (! p.routes[size_t (to)].used()) { p.routes[size_t (to)] = r; next.values[size_t (P::matrix (to))] = now.values[size_t (P::matrix (i))]; break; }
-    }
+            if (! p.routes[size_t (to)].used())
+            {
+                p.routes[size_t (to)] = r; p.routes[size_t (to)].dest = dest;
+                next.values[size_t (P::matrix (to))] = now.values[size_t (P::matrix (i))];
+                kept.push_back ({ i, to });
+                return;
+            }
+    };
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto& r = now.patch.routes[size_t (i)]; r.used() && locked (r.dest)) keep (i, r.dest);
+    // And what drives the amounts of those.
+    for (size_t k = 0; k < kept.size(); ++k)
+        for (int i = 0; i < P::numRoutes; ++i)
+            if (const auto& r = now.patch.routes[size_t (i)]; r.used() && r.dest == P::matrix (kept[k].first) && std::none_of (kept.begin(), kept.end(), [&] (auto& x) { return x.first == i; })) keep (i, P::matrix (kept[k].second));
 }
 }

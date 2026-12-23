@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 #include "engine/Patch.h"
 #include "params/Registry.h"
+#include "plugin/Modules.h"
 #include "plugin/Processor.h"
 #include "state/Factory.h"
 #include "state/State.h"
@@ -332,6 +333,77 @@ TEST_CASE ("Applying a macro then removing it leaves the sound as it is", "[quic
     p.bakeMacro (2);
     for (auto& r : p.patch().routes) { CHECK (r.source != Source::Macro1 + 2); CHECK (r.aux != Source::Macro1 + 2); }
     CHECK (analysis::differenceDb (before, listen (p)) < -90);
+}
+
+TEST_CASE ("What drives the amount of a line goes where that line goes", "[quick]")
+{
+    const int position = P::osc (0, P::OscPosition), wheel = Source::ModWheel;
+    const auto real = [] (Processor& p, int line) { return registry()[size_t (P::matrix (line))].toReal (p.parameter (P::matrix (line)).getValue()); };
+    // The line that drives the amount of the one that leads to a parameter, or -1.
+    const auto driver = [] (Processor& p, int dest)
+    {
+        const auto r = p.patch().routes;
+        for (int i = 0; i < P::numRoutes; ++i) if (r[size_t (i)].used() && r[size_t (i)].dest == dest)
+            for (int j = 0; j < P::numRoutes; ++j) if (r[size_t (j)].used() && r[size_t (j)].dest == P::matrix (i)) return j;
+        return -1;
+    };
+    const auto used = [] (Processor& p) { int n = 0; for (auto& r : p.patch().routes) n += r.used(); return n; };
+
+    // Removed: nothing is left to take hold of the next one. In one step of undo.
+    {
+        Processor p;
+        p.addRoute (Source::Lfo1, position, 0.5f); p.addRoute (wheel, P::matrix (0), 0.3f); p.addRoute (Source::Velocity, P::matrix (1), 0.2f);
+        const auto before = p.sound();
+        p.removeRoute (0); CHECK (used (p) == 0);
+        REQUIRE (p.undo()); CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);
+        // A line whose source was taken away keeps what drives it, but a new one does not come under it.
+        p.edit ([] (Patch& q) { q.routes[0].source = Source::None; });
+        CHECK (p.addRoute (Source::Env1 + 1, P::filter (0, P::FltCutoff), 0.4f) == 3); CHECK (driver (p, P::filter (0, P::FltCutoff)) == -1);
+    }
+    // Pasted, and copied with an effect.
+    {
+        Processor p;
+        const int level = P::osc (1, P::OscLevel);
+        p.addRoute (Source::Lfo1, position, 0.5f); p.addRoute (Source::Lfo1 + 1, level, 0.2f); p.addRoute (wheel, P::matrix (1), 0.3f); p.addRoute (Source::Velocity, P::matrix (0), 0.1f);
+        const auto before = p.sound();
+        module::paste (p, module::OscB, module::copy (p, module::OscA), true);
+        CHECK (used (p) == 4); const int d = driver (p, P::osc (1, P::OscPosition)); REQUIRE (d >= 0); // that of B is gone, that of A has come too
+        CHECK (p.patch().routes[size_t (d)].source == Source::Velocity); CHECK (std::fabs (real (p, d) - 0.1f) < 1e-5f);
+        REQUIRE (p.undo()); CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);
+
+        const int slot = module::addEffect (p, {}, FxKind::Delay); REQUIRE (slot >= 0);
+        const int mix = module::first (module::Fx1 + slot) + 1;
+        p.addRoute (wheel, P::matrix (p.addRoute (Source::Lfo1, mix, 0.5f)), 0.25f);
+        const int copy = module::duplicateEffect (p, slot); REQUIRE (copy >= 0);
+        const int c = driver (p, mix + module::first (module::Fx1 + copy) - module::first (module::Fx1 + slot)); REQUIRE (c >= 0); CHECK (c != driver (p, mix));
+        CHECK (p.patch().routes[size_t (c)].source == wheel); CHECK (std::fabs (real (p, c) - 0.25f) < 1e-5f);
+        const int n = used (p); module::removeEffect (p, copy); CHECK (used (p) == n - 2);
+    }
+    // Locked.
+    {
+        Processor p, q;
+        p.addRoute (Source::Velocity, P::osc (1, P::OscLevel), 0.1f); p.addRoute (Source::Lfo1, position, 0.0f); p.addRoute (wheel, P::matrix (1), 0.2f); p.addRoute (Source::Macro1, P::matrix (1), 0.2f);
+        module::Locks l {}; l[module::OscA] = l[module::Lfo1] = true;
+        Sound next = q.sound(); module::keepLocked (p.sound(), l, next); q.setSound (next);
+        CHECK (used (q) == 2); const int d = driver (q, position); REQUIRE (d >= 0); // not the macro: it is another one from now on
+        CHECK (q.patch().routes[size_t (d)].source == wheel); CHECK (std::fabs (real (q, d) - 0.2f) < 1e-5f);
+    }
+    // A macro that is applied: the line goes, what drove it goes on; and it may drive another one itself.
+    {
+        Processor p;
+        const int m = Source::Macro1 + 2;
+        p.setParam (P::macro (2), 0.6f); p.setParam (P::osc (0, P::OscPhaseRandom), 0);
+        p.addRoute (m, position, 0.5f); p.addRoute (Source::Velocity, P::matrix (0), 0.2f);
+        p.addRoute (Source::Env1 + 1, P::osc (0, P::OscLevel), -0.3f); p.addRoute (m, P::matrix (2), 0.1f);
+        p.addRoute (m, P::osc (0, P::OscPan), 0.1f); p.addRoute (m, P::matrix (4), 0.2f);
+        p.edit ([&] (Patch& s) { auto& r = s.routes[6]; r.source = Source::NoteNumber; r.aux = m; r.dest = P::osc (0, P::OscFine); auto& d = s.routes[7]; d.source = Source::Velocity; d.dest = P::matrix (6); });
+        p.setParam (P::matrix (6), 0.7f); p.setParam (P::matrix (7), 0.6f);
+        const auto before = listen (p);
+        p.bakeMacro (2);
+        for (auto& r : p.patch().routes) { CHECK (r.source != m); CHECK (r.aux != m); }
+        CHECK (used (p) == 4);
+        CHECK (analysis::differenceDb (before, listen (p)) < -90);
+    }
 }
 
 TEST_CASE ("A MIDI controller moves the parameter it is assigned to, and is saved", "[quick]")

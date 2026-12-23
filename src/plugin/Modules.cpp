@@ -61,8 +61,13 @@ Copy copy (const Sound& s, int m)
     else if (m >= Clip1) c.clip = patch.score.clips[size_t (m - Clip1)];
     else if (m >= Arp1) c.pattern = patch.score.patterns[size_t (m - Arp1)];
     else if (m >= Lfo1) { c.curves[0] = patch.lfos[size_t (m - Lfo1)]; c.path = patch.paths[size_t (m - Lfo1)]; }
-    for (int i = 0; i < P::numRoutes; ++i)
-        if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) c.lines.push_back ({ r, s.values[size_t (P::matrix (i))], r.dest - first (m) });
+    std::vector<int> from;
+    const auto take = [&] (int i, int offset, int drives) { from.push_back (i); c.lines.push_back ({ patch.routes[size_t (i)], s.values[size_t (P::matrix (i))], offset, drives }); };
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) take (i, r.dest - first (m), -1);
+    // And what drives the amounts of those.
+    for (size_t k = 0; k < from.size(); ++k)
+        for (int i = 0; i < P::numRoutes; ++i)
+            if (const auto& r = patch.routes[size_t (i)]; r.used() && r.dest == P::matrix (from[k]) && std::find (from.begin(), from.end(), i) == from.end()) take (i, 0, int (k));
     return c;
 }
 
@@ -109,13 +114,16 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
             else if (node == m) p.setParam (P::osc (m, P::warp (s, P::WarpKind)), warpNorm (listening (mode, c.from)));
         }
     if (withModulations)
+    {
+        std::vector<int> made;
         for (const auto& l : c.lines)
         {
-            const int line = p.addRoute (l.route.source, first (m) + l.offset);
-            if (line < 0) break;
-            p.edit ([&] (Patch& q) { auto& r = q.routes[size_t (line)]; r = l.route; r.dest = first (m) + l.offset; });
-            p.setParam (P::matrix (line), l.amount);
+            auto r = l.route;
+            const int driven = l.drives < 0 ? 0 : made[size_t (l.drives)];
+            r.dest = l.drives < 0 ? first (m) + l.offset : P::matrix (driven);
+            made.push_back (driven < 0 ? -1 : p.addRoute (r, l.amount)); // -1: no line is left
         }
+    }
     p.endEdit();
 }
 

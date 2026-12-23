@@ -24,7 +24,7 @@ struct Copy
     std::shared_ptr<const DrawnFilter> drawn;            // of a filter
     std::shared_ptr<const houle::Clip> clip;
     std::shared_ptr<const ArpPattern> pattern;
-    struct Line { Route route; float amount; int offset; }; // offset: which of its parameters is modulated
+    struct Line { Route route; float amount; int offset; int drives = -1; }; // offset: which of its parameters is modulated; drives: or the amount of which of these lines
     std::vector<Line> lines;
 };
 

@@ -61,13 +61,17 @@ Sound blend (const Sound* const side[2], unsigned mask) // a bit for each part: 
         const auto macro = [] (int dest) { return dest >= P::macro (0) && dest <= P::macro (kNumMacros - 1); };
         for (int i = 0; i < P::numRoutes; ++i) if (const auto& r = q.routes[size_t (i)]; r.used() && ! P::isMatrix (r.dest) && ! macro (r.dest) && from (partOf (r.dest)) == k) keep (i);
         // What moves the amount of a line follows it.
-        for (int i = 0; i < P::numRoutes; ++i)
-            if (const auto& r = q.routes[size_t (i)]; r.used() && P::isMatrix (r.dest) && at[size_t (r.dest - P::matrix (0))] >= 0)
-            {
-                const int now = lines, to = at[size_t (r.dest - P::matrix (0))];
-                keep (i);
-                if (lines > now) p.routes[size_t (now)].dest = P::matrix (to);
-            }
+        for (bool again = true; again;)
+        {
+            again = false;
+            for (int i = 0; i < P::numRoutes; ++i)
+                if (const auto& r = q.routes[size_t (i)]; r.used() && at[size_t (i)] < 0 && P::isMatrix (r.dest) && at[size_t (r.dest - P::matrix (0))] >= 0)
+                {
+                    const int now = lines, to = at[size_t (r.dest - P::matrix (0))];
+                    keep (i);
+                    if (lines > now) { p.routes[size_t (now)].dest = P::matrix (to); again = true; }
+                }
+        }
     }
     for (int m = macros; m < kNumMacros; ++m) s.values[size_t (P::macro (m))] = 0;
     return s;
