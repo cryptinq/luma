@@ -113,6 +113,21 @@ TEST_CASE ("Grains and spectra: speed and pitch are apart", "[quick]")
     }
 }
 
+TEST_CASE ("Grains and spectra: out of a loop on its way back, on to the end", "[quick]")
+{
+    const auto s = made (48000, 1, [] (double t) { return 0.4 * std::sin (2 * kPi * (t < 0.5 ? 400 : 1600) * t); });
+    for (int type : { P::TypeGranular, P::TypeSpectral })
+        for (int mode : { int (ReadMode::Backward), int (ReadMode::PingPong) })
+            for (double up : { 0.45, 0.6, 0.75 })
+            {
+                CAPTURE (type, mode, up);
+                const auto r = play (type, s, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::GrnLength), 0.05f); put (e, P::osc (0, P::RecMode), float (mode)); put (e, P::osc (0, P::RecLoopStart), 0.1f); put (e, P::osc (0, P::RecLoopEnd), 0.3f); put (e, P::osc (0, P::RecLeave), 1); put (e, P::env (0, P::EnvRelease), 10); }, 3, { { 0, up, 60 } });
+                size_t last = r.l.size(); while (last > 0 && std::fabs (r.l[last - 1]) < 1e-3f) --last;
+                REQUIRE (last > 24000); CHECK (last < 120000);
+                CHECK (std::fabs (analysis::pitch (r.l.data() + last - 16000, 8192, 48000, 1600) - 1600) < 12);
+            }
+}
+
 TEST_CASE ("Without key tracking, the pitch wheel acts when it is asked to", "[quick]")
 {
     const auto s = made (48000, 3, [] (double t) { return 0.4 * std::sin (2 * kPi * 500 * t); });
