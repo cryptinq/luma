@@ -120,9 +120,9 @@ TEST_CASE ("A WAV with a clm block from another program is read as it is", "[qui
             CHECK (worst < 1e-4);
         }
     // Images of another size: each one is a cycle, brought to 2048 samples.
-    std::vector<float> small (256 * 4);
-    for (size_t i = 0; i < small.size(); ++i) small[i] = std::sin (6.2831853f * float (i % 256) / 256 * float (1 + i / 256)) * 0.9f;
-    const auto b = foreignWav (small, 256, true);
+    std::vector<float> smaller (256 * 4);
+    for (size_t i = 0; i < smaller.size(); ++i) smaller[i] = std::sin (6.2831853f * float (i % 256) / 256 * float (1 + i / 256)) * 0.9f;
+    const auto b = foreignWav (smaller, 256, true);
     const auto file = folder["small.wav"]; REQUIRE (file.replaceWithData (b.getData(), b.getSize()));
     const auto t = state::loadTable (file);
     REQUIRE (t.table); REQUIRE (t.table->frames() == 4);

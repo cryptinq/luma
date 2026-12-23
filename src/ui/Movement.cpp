@@ -120,11 +120,11 @@ void SquareView::mouseUp (const juce::MouseEvent&)
         // As few points as will do: those where the hand turned, and one now and then between them.
         Path p;
         p.points.clear();
-        const auto far = [] (PathPoint a, PathPoint b) { return std::hypot (a.x - b.x, a.y - b.y); };
-        const float each = std::max (0.03f, [&] { float d = 0; for (size_t i = 1; i < stroke.size(); ++i) d += far (stroke[i], stroke[i - 1]); return d; }() / 100);
+        const auto farther = [] (PathPoint a, PathPoint b) { return std::hypot (a.x - b.x, a.y - b.y); };
+        const float each = std::max (0.03f, [&] { float d = 0; for (size_t i = 1; i < stroke.size(); ++i) d += farther (stroke[i], stroke[i - 1]); return d; }() / 100);
         p.points.push_back (stroke[0]);
-        for (auto& q : stroke) if (far (q, p.points.back()) >= each) p.points.push_back (q);
-        p.closed = p.points.size() > 3 && far (p.points.back(), p.points.front()) < 0.12f; // back where it began
+        for (auto& q : stroke) if (farther (q, p.points.back()) >= each) p.points.push_back (q);
+        p.closed = p.points.size() > 3 && farther (p.points.back(), p.points.front()) < 0.12f; // back where it began
         if (p.points.size() >= 2) apply (p);
     }
     stroke.clear();

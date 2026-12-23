@@ -360,7 +360,7 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
     const auto below = [&] { apply (s - 1, r, y, dy, out, n, branch); };
     const auto straight = [&] { apply (s - 1, r, x, dx, out, n, branch); };
     const bool blind = s > 0 && (mode[s - 1] == M::LowPass || mode[s - 1] == M::HighPass || mode[s - 1] == M::Downsample);
-    const auto near = [&] (int i, float edge) { float d = x[i] - edge; d -= std::floor (d + 0.5f); return std::fabs (d) < std::fabs (dx[i]) && std::fabs (dx[i]) < 0.25f; };
+    const auto nearby = [&] (int i, float edge) { float d = x[i] - edge; d -= std::floor (d + 0.5f); return std::fabs (d) < std::fabs (dx[i]) && std::fabs (dx[i]) < 0.25f; };
     switch (m)
     {
         case M::Sync: case M::SoftSync:
@@ -374,7 +374,7 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
                     const float soft = 0.02f + 0.98f * (g.now[Stage::Var] + g.d[Stage::Var] * float (i + 1)), u = (x[i] - 1 + soft) / soft;
                     if (u > 0) { weight = 0.5f + 0.5f * std::cos (float (kPi) * u); out[i] = lerp (probe (s - 1, r, 0, dy[i], i), out[i], weight); }
                 }
-                else if (near (i, 0)) out[i] += (probe (s - 1, r, 0, dy[i], i) - probe (s - 1, r, wrap (k[i] * 0.9999999f), dy[i], i)) * roundOff (x[i], 0, dx[i]);
+                else if (nearby (i, 0)) out[i] += (probe (s - 1, r, 0, dy[i], i) - probe (s - 1, r, wrap (k[i] * 0.9999999f), dy[i], i)) * roundOff (x[i], 0, dx[i]);
             }
             return;
         case M::BendIn: case M::BendOut: case M::Bend:
@@ -405,8 +405,8 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
             {
                 if (k[i] < 2 * std::fabs (dx[i])) continue; // the stairs are finer than the samples
                 float edge = std::floor (x[i] / k[i] + 0.5f) * k[i], before = edge - k[i], after = edge;
-                if (near (i, 0)) { edge = after = 0; before = std::floor (0.9999999f / k[i]) * k[i]; }
-                else if (edge <= 0 || edge >= 1 || ! near (i, edge)) continue;
+                if (nearby (i, 0)) { edge = after = 0; before = std::floor (0.9999999f / k[i]) * k[i]; }
+                else if (edge <= 0 || edge >= 1 || ! nearby (i, edge)) continue;
                 out[i] += (probe (s - 1, r, wrap (after), dx[i], i) - probe (s - 1, r, wrap (before), dx[i], i)) * roundOff (x[i], edge, dx[i]);
             }
             return;
@@ -418,8 +418,8 @@ void WavetableOsc::apply (int s, Reading& r, const float* x, const float* dx, fl
                 const float now = out[i];
                 const auto height = [&] (float at) { return blind ? now : probe (s - 1, r, at, dx[i], i); };
                 if (x[i] >= k[i]) out[i] = -out[i];
-                if (near (i, k[i])) out[i] -= 2 * height (wrap (k[i])) * roundOff (x[i], k[i], dx[i]);
-                if (near (i, 0)) out[i] += 2 * height (0) * roundOff (x[i], 0, dx[i]);
+                if (nearby (i, k[i])) out[i] -= 2 * height (wrap (k[i])) * roundOff (x[i], k[i], dx[i]);
+                if (nearby (i, 0)) out[i] += 2 * height (0) * roundOff (x[i], 0, dx[i]);
             }
             return;
         case M::OddEven:

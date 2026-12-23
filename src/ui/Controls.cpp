@@ -86,7 +86,7 @@ juce::Rectangle<int> Floater::valueArea() const
 // The bands share what is left between the disc and the edge.
 float Floater::ring (int count) const
 {
-    const float room = fader || flat() ? 6.0f : juce::jlimit (3.0f, 6.0f, disc().getY() - 0.3f);
+    const float room = fader || flat() ? 6.0f : juce::jlimit (2.0f, 6.0f, disc().getY() - 0.6f);
     return std::min (3.0f, room / float (std::max (1, count)));
 }
 

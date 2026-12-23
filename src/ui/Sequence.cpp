@@ -562,8 +562,8 @@ void PianoRoll::drawLane (const juce::MouseEvent& e)
         edit ([&] (Clip& c) { for (auto& n : c.notes) { const bool in = n.velocity > 1.5f; if ((in || ! some) && std::fabs (xOf (n.start) - e.position.x) < 6) n.velocity = std::max (1.0f / 127, v) + (in ? 2.0f : 0.0f); } });
         return;
     }
-    const auto near = [&] (const Lane& q) { for (size_t i = 0; i < q.points.size(); ++i) if (std::fabs (xOf (q.points[i].time) - e.position.x) < 6) return int (i); return -1; };
-    if (point < 0) if (const auto* q = laneOf (*now)) point = near (*q);
+    const auto nearby = [&] (const Lane& q) { for (size_t i = 0; i < q.points.size(); ++i) if (std::fabs (xOf (q.points[i].time) - e.position.x) < 6) return int (i); return -1; };
+    if (point < 0) if (const auto* q = laneOf (*now)) point = nearby (*q);
     if (e.mods.isAltDown() && point >= 0) { const int which = point; edit ([&] (Clip& c) { for (auto& q : c.lanes) if (q.target == lane) q.points[size_t (which)].step = ! q.points[size_t (which)].step; }); doing = Nothing; return; } // a jump, or a slope
     if (! laneOf (*now) && int (now->lanes.size()) >= kMaxLanes) { doing = Nothing; tell (ui, "A clip has " + juce::String (kMaxLanes) + " lanes at most", *this); return; }
     edit ([&] (Clip& c)

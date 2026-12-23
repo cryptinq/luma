@@ -101,7 +101,7 @@ struct EqView final : View
         const float* q = values.data() + band * EqHighKind;
         return { placeOf (q[EqLowFreq]) * float (getWidth()), y (q[EqLowKind] > 1.5f ? 0 : q[EqLowGain]) };
     }
-    int near (juce::Point<float> p) const { return handle (0).getDistanceFrom (p) <= handle (1).getDistanceFrom (p) ? 0 : 1; }
+    int nearby (juce::Point<float> p) const { return handle (0).getDistanceFrom (p) <= handle (1).getDistanceFrom (p) ? 0 : 1; }
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
@@ -128,7 +128,7 @@ struct EqView final : View
     void mouseDown (const juce::MouseEvent& e) override
     {
         gesture.reset();
-        const int b = near (e.position), first = param (b * EqHighKind);
+        const int b = nearby (e.position), first = param (b * EqHighKind);
         if (e.mods.isPopupMenu()) { parameterMenu (ui, first + EqLowFreq, *this); return; }
         if (e.mods.isCommandDown()) { ui.p.beginEdit(); for (int k : { EqLowFreq, EqLowQ, EqLowGain }) ui.p.setParam (first + k, ui.p.parameter (first + k).getDefaultValue()); ui.p.endEdit(); return; }
         held = b;
@@ -149,7 +149,7 @@ struct EqView final : View
     {
         const float turn = ui.wheel (w);
         if (turn == 0) { juce::Component::mouseWheelMove (e, w); return; }
-        const int q = param (near (e.position) * EqHighKind) + EqLowQ;
+        const int q = param (nearby (e.position) * EqHighKind) + EqLowQ;
         ui.p.setParam (q, juce::jlimit (0.0f, 1.0f, ui.p.parameter (q).getValue() + (turn > 0 ? 0.03f : -0.03f)));
     }
     Fft fft { size };

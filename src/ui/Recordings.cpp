@@ -247,12 +247,12 @@ void RecordingView::drawZones (juce::Graphics& g)
 RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) const
 {
     if (type() == TypeMultisample || ! seenSample) return None;
-    const auto near = [&] (double at) { return std::fabs (toX (at) - p.x) < 5; };
+    const auto nearby = [&] (double at) { return std::fabs (toX (at) - p.x) < 5; };
     if (type() == TypeSpectral)              // the edges of the view when nothing is cut
         for (auto m : { Low, High }) if (std::fabs (clamp (toY (value (paramOf (m))), 0.0f, float (getHeight())) - p.y) < 4) return m;
     if (value (P::osc (osc, RecSlicing)) > 0.5f && ! slices.empty())
     {
-        for (size_t i = 1; i < slices.size(); ++i) if (near (double (slices[i]))) { if (which) *which = int (i); return SliceMark; }
+        for (size_t i = 1; i < slices.size(); ++i) if (nearby (double (slices[i]))) { if (which) *which = int (i); return SliceMark; }
         if (automatic && std::fabs (p.y - (float (getHeight()) - 6 - threshold * float (getHeight() - 12))) < 5) return Threshold;
         return View;
     }
@@ -262,13 +262,13 @@ RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) con
     // Where they stand on each other, the loop is taken at the top and the ends below.
     if (loops && p.y < float (getHeight()) * 0.5f)
     {
-        if (near (at (LoopStart)) && ! (near (at (LoopEnd)) && toPlace (p.x) > at (LoopEnd))) return LoopStart;
-        if (near (at (LoopEnd))) return LoopEnd;
+        if (nearby (at (LoopStart)) && ! (nearby (at (LoopEnd)) && toPlace (p.x) > at (LoopEnd))) return LoopStart;
+        if (nearby (at (LoopEnd))) return LoopEnd;
         if (p.y < 14 && p.x > toX (std::min (at (LoopStart), at (LoopEnd))) && p.x < toX (std::max (at (LoopStart), at (LoopEnd)))) return Loop;
     }
-    if (near (at (Start)) && ! (near (at (End)) && toPlace (p.x) > at (End))) return Start;
-    if (near (at (End))) return End;
-    if (loops) { if (near (at (LoopStart))) return LoopStart; if (near (at (LoopEnd))) return LoopEnd; }
+    if (nearby (at (Start)) && ! (nearby (at (End)) && toPlace (p.x) > at (End))) return Start;
+    if (nearby (at (End))) return End;
+    if (loops) { if (nearby (at (LoopStart))) return LoopStart; if (nearby (at (LoopEnd))) return LoopEnd; }
     return View;
 }
 void RecordingView::mouseMove (const juce::MouseEvent& e)

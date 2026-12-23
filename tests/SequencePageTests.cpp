@@ -86,10 +86,10 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     drag (*roll, at (2.3f, y - 20), at (2.3f, y)); drag (*roll, at (2.3f, y), at (2.3f, y - 20)); // up and down again
     { // out and back in one gesture: where it was
         const Clip was = clip();
-        const auto from = at (2.3f, y - 20), far = at (3.1f, y + 20);
-        roll->mouseDown (event (*roll, from, from)); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was));
+        const auto from = at (2.3f, y - 20), farther = at (3.1f, y + 20);
+        roll->mouseDown (event (*roll, from, from)); roll->mouseDrag (event (*roll, from, farther)); CHECK (! (clip() == was));
         editor.frame(); roll->mouseDrag (event (*roll, from, from)); CHECK (clip() == was);
-        editor.frame(); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was)); roll->mouseDrag (event (*roll, from, from)); roll->mouseUp (event (*roll, from, from));
+        editor.frame(); roll->mouseDrag (event (*roll, from, farther)); CHECK (! (clip() == was)); roll->mouseDrag (event (*roll, from, from)); roll->mouseUp (event (*roll, from, from));
         CHECK (clip() == was);
     }
 

@@ -474,21 +474,21 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
         {
             // Looked for a little ahead of the head, round the loop if it goes round: each stroke starts just before it is due.
             auto h = head; h.move (size, to.bounds, pace > 0 ? early : -early);
-            const double from = h.at, far = std::fabs (ahead); const int way = h.way;
+            const double from = h.at, farther = std::fabs (ahead); const int way = h.way;
             h.move (size, to.bounds, ahead);
             scout = h.at;
-            const bool forward = pace * h.way > 0, turned = h.way != way, round = ! turned && std::fabs (h.at - from) > far * 1.5 + 1;
+            const bool forward = pace * h.way > 0, turned = h.way != way, round = ! turned && std::fabs (h.at - from) > farther * 1.5 + 1;
             double la = 0, lb = 0; ReadingHead::loop (size, to.bounds, la, lb);
             // Going back, the beginning of the loop is met just before the jump or the turn: with the stroke that is there, even
             // when it was found a little before.
             const double edge = std::max (0.0, la - early);
             double a = std::min (from, h.at), b = std::max (from, h.at);
-            if (round) { a = forward ? h.at - far : edge; b = forward ? h.at : from; }
+            if (round) { a = forward ? h.at - farther : edge; b = forward ? h.at : from; }
             else if (turned) { if (forward) a = edge; else b = lb; }
             bool met = false;
             const auto look = [&] (double c, double d, bool any)
             {
-                for (float o : parts->onsets) if (! met && double (o) >= c && double (o) < d && (any || strokes[0].goal <= 0 || std::fabs (strokes[0].at + early - double (o)) > early + far)) { jump (std::max (0.0, double (o) - early), double (o)); met = true; }
+                for (float o : parts->onsets) if (! met && double (o) >= c && double (o) < d && (any || strokes[0].goal <= 0 || std::fabs (strokes[0].at + early - double (o)) > early + farther)) { jump (std::max (0.0, double (o) - early), double (o)); met = true; }
             };
             look (a, b, round);
             if (round && ! forward) look (h.at, lb, true); // and what is at the end of it, after the jump

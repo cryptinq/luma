@@ -98,7 +98,7 @@ TEST_CASE ("A recording: pitch, root, tape stop, exit of the loop", "[quick]")
 {
     const auto s = made ("tone", 44100, 2, sine (440));
     const auto with = [&] (const Setup& more, int key = 60, double seconds = 1) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].sample = s; more (e, p); }, seconds, { { 0, 0.5, key } }); };
-    const auto hz = [] (const Rendered& r, double at, double near) { return analysis::pitch (r.l.data() + size_t (at * 48000), 9600, 48000, near); };
+    const auto hz = [] (const Rendered& r, double at, double nearby) { return analysis::pitch (r.l.data() + size_t (at * 48000), 9600, 48000, nearby); };
     CHECK (std::fabs (hz (with ([] (Engine&, Patch&) {}, 67), 0.1, 660) - 440 * std::exp2 (7.0 / 12)) < 0.1);
     CHECK (std::fabs (hz (with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::RecRoot), 72); }, 67), 0.1, 330) - 440 * std::exp2 (-5.0 / 12)) < 0.1);
     CHECK (std::fabs (hz (with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::OscKeyTrack), 0); }, 90), 0.1, 440) - 440) < 0.1);
@@ -244,16 +244,16 @@ TEST_CASE ("An instrument: the right recording for each note", "[quick]")
     const auto r1 = zone (700, 80, 80, 80), r2 = zone (900, 80, 80, 80);
     i->zones[r1].sequence = i->zones[r2].sequence = 2; i->zones[r2].position = 2;
     const auto with = [&] (const std::vector<Note>& n, const Setup& more = {}, double seconds = 1) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = i; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
-    const auto near = [] (const Rendered& r, double at, double hz) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 8192, 48000, hz) - hz) < 0.3; };
-    CHECK (near (with ({ { 0, 0.8, 48, 100 } }), 0.1, 440)); CHECK (near (with ({ { 0, 0.8, 53, 100 } }), 0.1, 440 * std::exp2 (5.0 / 12)));
-    CHECK (near (with ({ { 0, 0.8, 60, 40 } }), 0.1, 1000)); CHECK (near (with ({ { 0, 0.8, 60, 90 } }), 0.1, 1500));
+    const auto nearby = [] (const Rendered& r, double at, double hz) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 8192, 48000, hz) - hz) < 0.3; };
+    CHECK (nearby (with ({ { 0, 0.8, 48, 100 } }), 0.1, 440)); CHECK (nearby (with ({ { 0, 0.8, 53, 100 } }), 0.1, 440 * std::exp2 (5.0 / 12)));
+    CHECK (nearby (with ({ { 0, 0.8, 60, 40 } }), 0.1, 1000)); CHECK (nearby (with ({ { 0, 0.8, 60, 90 } }), 0.1, 1500));
     CHECK (level (with ({ { 0, 0.8, 75, 90 } }), 0, 0.5) == 0);
     // Each its turn.
     const auto turns = with ({ { 0, 0.3, 80 }, { 0.4, 0.7, 80 }, { 0.8, 1.1, 80 } }, {}, 1.3);
-    const bool first = near (turns, 0.05, 700);
-    CHECK (near (turns, 0.05, first ? 700 : 900)); CHECK (near (turns, 0.45, first ? 900 : 700)); CHECK (near (turns, 0.85, first ? 700 : 900));
+    const bool first = nearby (turns, 0.05, 700);
+    CHECK (nearby (turns, 0.05, first ? 700 : 900)); CHECK (nearby (turns, 0.45, first ? 900 : 700)); CHECK (nearby (turns, 0.85, first ? 700 : 900));
     // Timbre: the recording of another key, at the pitch of this one.
-    CHECK (near (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); }), 0.1, 1500 * std::exp2 (-2.0 / 12)));
+    CHECK (nearby (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); }), 0.1, 1500 * std::exp2 (-2.0 / 12)));
     // The envelope of the zone, then ours in its place.
     i->zones[0].env.attack = 0.4f; i->zones[0].env.release = 0.2f;
     const auto slow = with ({ { 0, 0.6, 48 } }, [] (Engine& e, Patch&) { put (e, P::env (0, P::EnvRelease), 2); });
@@ -423,7 +423,7 @@ TEST_CASE ("SFZ: turns for each key, one shot, tracking, too many at once", "[qu
     auto i = std::make_shared<Instrument>();
     for (int k : { 48, 60 }) for (int turn : { 1, 2 }) { Zone z; z.sample = made ("z", 48000, 0.3, sine ((k == 48 ? 500 : 900) + 200 * turn)); z.lowKey = z.highKey = z.root = float (k) == 48 ? 48 : 60; z.sequence = 2; z.position = turn; z.velocity = 0; i->zones.push_back (z); }
     const auto with = [&] (const std::shared_ptr<Instrument>& x, const std::vector<Note>& n, double seconds, const Setup& more = {}) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = x; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
-    const auto hz = [] (const Rendered& r, double at, double low, double high) { const auto near = [&] (double f) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 4096, 48000, f) - f) < 1; }; return near (low) ? low : near (high) ? high : 0.0; };
+    const auto hz = [] (const Rendered& r, double at, double low, double high) { const auto nearby = [&] (double f) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 4096, 48000, f) - f) < 1; }; return nearby (low) ? low : nearby (high) ? high : 0.0; };
     std::vector<Note> beat; for (int k = 0; k < 8; ++k) beat.push_back ({ k * 0.2, k * 0.2 + 0.15, k % 2 ? 60 : 48 });
     const auto r = with (i, beat, 1.8);
     for (int k = 0; k < 6; ++k) { const double a = hz (r, k * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900), b = hz (r, (k + 2) * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900); CAPTURE (k, a, b); CHECK (a > 0); CHECK (b > 0); CHECK (a != b); }

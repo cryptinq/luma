@@ -126,13 +126,13 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     {
         // Short looks at the sound: band k becomes harmonic k.
         const int m = 256 << (int (how) - int (Import::Fft256)), count = clamp (int (std::ceil (n / (m / 2))), 1, kMaxFrames);
-        const Fft small { size_t (m) }, whole { size_t (N) };
+        const Fft smaller { size_t (m) }, whole { size_t (N) };
         for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double start = count > 1 ? (n - m) * k / (count - 1) : (n - m) / 2;
             std::vector<Fft::C> s (size_t (m), 0), t (size_t (N), 0);
             for (int i = 0; i < m; ++i) { const int at = int (start) + i; if (at >= 0 && at < int (n)) s[size_t (i)] = double (x[size_t (at)]) * (0.5 - 0.5 * std::cos (2 * kPi * i / m)) * 2; }
-            small.forward (s.data());
+            smaller.forward (s.data());
             for (int h = 1; h < m / 2; ++h) { t[size_t (h)] = s[size_t (h)] * double (N) / double (m); t[size_t (N - h)] = std::conj (t[size_t (h)]); }
             whole.inverse (t.data());
             for (auto& c : t) r.frames.push_back (float (c.real()));

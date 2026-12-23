@@ -249,7 +249,8 @@ TEST_CASE ("Numbers with too many digits in a damaged state are refused", "[quic
 {
     CHECK (state::fromJson (R"({"a": [1.5e-3, -2.25E+2, 0.12345678901234567890123, 123456789012]})")["a"].size() == 4);
     CHECK (double (state::fromJson (R"({"a": 1.5e-3})")["a"]) == 0.0015);
-    CHECK (state::fromJson (R"({"e99999999999 \" 99999999999999999999": 1})").isObject()); // a name is not a number
+    const char* const name = R"({"e99999999999 \" 99999999999999999999": 1})"; // out of the macro, where the compiler of Microsoft misreads it
+    CHECK (state::fromJson (name).isObject()); // a name is not a number
     CHECK (state::fromJson (R"({"a": 1e6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 1.5E-6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 99999999999999999999})").isVoid());
 }
 
@@ -702,10 +703,10 @@ TEST_CASE ("The last thing asked for wins, whatever takes longer to load", "[qui
 
     // Presets of a module: the large one first, then a small one.
     std::vector<float> noise (48000 * 60); Random r; r.seed (3); for (auto& x : noise) x = 0.5f * r.uni();
-    Sound large = plain ("L"), small = plain ("S");
-    large.patch.recordings[0].sample = Sample::create ("Large", 48000, noise, noise); small.patch.recordings[0].sample = Sample::create ("Small", 48000, std::vector<float> (4800, 0.1f), {});
+    Sound large = plain ("L"), smaller = plain ("S");
+    large.patch.recordings[0].sample = Sample::create ("Large", 48000, noise, noise); smaller.patch.recordings[0].sample = Sample::create ("Small", 48000, std::vector<float> (4800, 0.1f), {});
     const auto f = home.at.getChildFile ("Large.luma"), g = home.at.getChildFile ("Small.luma");
-    REQUIRE (state::saveModule (f, large, module::OscA).wasOk()); REQUIRE (state::saveModule (g, small, module::OscA).wasOk());
+    REQUIRE (state::saveModule (f, large, module::OscA).wasOk()); REQUIRE (state::saveModule (g, smaller, module::OscA).wasOk());
     const auto name = [&] { const auto s = p.patch().recordings[0].sample; return s ? s->name() : std::string ("none"); };
     loadModulePreset (ui, module::OscA, f, e); loadModulePreset (ui, module::OscA, g, e); end(); CHECK (name() == "Small");
     loadModulePreset (ui, module::OscA, g, e); loadModulePreset (ui, module::OscA, f, e); end(); CHECK (name() == "Large");

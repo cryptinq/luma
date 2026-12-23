@@ -427,9 +427,9 @@ void FilterView::tick()
     s.drawn = d.get();
     edit.setVisible (draws);
     const bool o = now (at.on) > 0.5f;
-    const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
-    if (o == on && d == drawn && ! far (s.y, shown.y) && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
-        && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
+    const auto farther = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
+    if (o == on && d == drawn && ! farther (s.y, shown.y) && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! farther (std::log (s.cutoff), std::log (shown.cutoff)) && ! farther (s.resonance, shown.resonance) && ! farther (s.var, shown.var)
+        && ! farther (s.mix, shown.mix) && ! farther (s.level, shown.level) && ! farther (s.spread * 0.1f, shown.spread * 0.1f) && ! farther (s.drive, shown.drive)) return;
     shown = s; on = o; drawn = d;
     std::array<float, points> f;
     for (int i = 0; i < points; ++i) f[size_t (i)] = 20 * std::pow (1000.0f, float (i) / (points - 1));
@@ -963,9 +963,9 @@ ModPanel::ModPanel (Ui& u) : Live (u)
         tabs[i]->menu = [this, i] { moduleMenu (ui, module::Env1 + i, *tabs[i]); };
         addAndMakeVisible (tabs[i]);
     }
-    const std::pair<int, const char*> small[] = { { Source::Velocity, "Vel" }, { Source::NoteNumber, "Key" }, { Source::ModWheel, "Mod" }, { Source::PitchBend, "Bend" }, { Source::ChannelPressure, "AT" },
+    const std::pair<int, const char*> smaller[] = { { Source::Velocity, "Vel" }, { Source::NoteNumber, "Key" }, { Source::ModWheel, "Mod" }, { Source::PitchBend, "Bend" }, { Source::ChannelPressure, "AT" },
                                                   { Source::Random1, "Rnd 1" }, { Source::Random2, "Rnd 2" }, { Source::Alternate1, "Alt" } };
-    for (auto& [s, n] : small) addAndMakeVisible (others.add (new ModTab (u, s, n)));
+    for (auto& [s, n] : smaller) addAndMakeVisible (others.add (new ModTab (u, s, n)));
     choose (Source::Env1);
 }
 ModPanel::~ModPanel() = default;
@@ -994,7 +994,7 @@ void ModPanel::resized()
     int wide = 0;
     const auto width = [] (ModTab* t) { return 33 + juce::GlyphArrangement::getStringWidthInt (theme::label (11), t->shortName()); };
     for (auto* t : others) wide += width (t);
-    auto small = bar.removeFromRight (wide);
+    auto smaller = bar.removeFromRight (wide);
     const int w = (bar.getWidth() - 10) / (P::numEnvs + visibleLfos);
     for (int i = 0; i < tabs.size(); ++i)
     {
@@ -1002,7 +1002,7 @@ void ModPanel::resized()
         tabs[i]->setVisible (shown);
         if (shown) tabs[i]->setBounds (bar.removeFromLeft (w).withTrimmedRight (3));
     }
-    for (auto* t : others) t->setBounds (small.removeFromLeft (width (t)).withTrimmedRight (3));
+    for (auto* t : others) t->setBounds (smaller.removeFromLeft (width (t)).withTrimmedRight (3));
     r.removeFromTop (6);
     if (pane) pane->setBounds (r);
 }

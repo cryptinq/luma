@@ -285,16 +285,16 @@ static std::vector<float> middle (const Sample& s) { std::vector<float> x (size_
 
 float nearestZero (const Sample& s, float at, double within)
 {
-    const int n = s.length(), i0 = clamp (int (at * float (n)), 0, n), far = int (within * s.rate());
+    const int n = s.length(), i0 = clamp (int (at * float (n)), 0, n), farther = int (within * s.rate());
     int best = i0; double least = 1e9;
-    for (int d = -far; d <= far; ++d)
+    for (int d = -farther; d <= farther; ++d)
     {
         const int i = i0 + d;
         if (i < 1 || i >= n) continue;
         double jump = 0; bool crosses = false;
         for (int c = 0; c < 2; ++c) { const float p = s.channel (c)[i - 1], q = s.channel (c)[i]; crosses |= (p <= 0) != (q <= 0); jump += double (std::fabs (q)); }
         // The nearest first; among those, the quietest.
-        const double cost = (crosses ? 0 : 1) + jump + 0.2 * std::fabs (double (d)) / std::max (1, far);
+        const double cost = (crosses ? 0 : 1) + jump + 0.2 * std::fabs (double (d)) / std::max (1, farther);
         if (cost < least) { least = cost; best = i; }
     }
     return float (double (best) / n);
@@ -366,9 +366,9 @@ std::vector<float> slices (const Sample& s, const Attacks& found, float threshol
         const double v = rise[size_t (i)];
         if (v < rise[size_t (i - 1)] || v < rise[size_t (i + 1)] || v < around / c * 1.6 || v < top * (0.02 + 0.98 * double (threshold))) continue;
         // The attack itself: where the sound begins to grow, just before.
-        const int near = std::max (0, (i * hop) - hop), from = std::max (0, near - int (0.008 * s.rate())), to = std::min (n - 1, near + int (0.012 * s.rate()));
+        const int nearby = std::max (0, (i * hop) - hop), from = std::max (0, nearby - int (0.008 * s.rate())), to = std::min (n - 1, nearby + int (0.012 * s.rate()));
         double loud = 0; for (int k = from; k < to; ++k) loud = std::max (loud, x (k));
-        int begin = near;
+        int begin = nearby;
         for (int k = from; k < to; ++k) if (x (k) > loud * 0.12) { begin = k; break; }
         const float place = nearestZero (s, float (double (begin) / n), 0.001);
         if (double (place - places.back()) * n > double (apart * hop)) places.push_back (place);

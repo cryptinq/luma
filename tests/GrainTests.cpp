@@ -29,7 +29,7 @@ Rendered play (int type, const std::shared_ptr<const Sample>& s, const Setup& ho
     return render (e, 48000, seconds, block, notes);
 }
 double rms (const Rendered& r, double from, double to) { return analysis::level (r.l.data() + size_t (from * 48000), size_t ((to - from) * 48000)).rms; }
-double hertz (const Rendered& r, double at, double near) { return analysis::pitch (r.l.data() + size_t (at * 48000), 32768, 48000, near); }
+double hertz (const Rendered& r, double at, double nearby) { return analysis::pitch (r.l.data() + size_t (at * 48000), 32768, 48000, nearby); }
 // How far from the same thing played by the Sample type, which is the reference; the level is left free.
 double apart (const Rendered& a, const Rendered& b, double from, double to)
 {
