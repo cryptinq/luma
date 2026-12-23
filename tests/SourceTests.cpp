@@ -154,8 +154,11 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     CHECK (p.patch().remaps[0] == before.patch.remaps[1]);
     CHECK (p.patch().score.clips[3]->lanes[4].target == P::osc (0, P::OscWarp2Amount)); CHECK (p.patch().score.clips[3]->lanes[5].target == P::osc (0, P::OscWarp1Amount));
     module::swapWarps (p, 0);
-    CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);
+    auto twice = p.patch(); // its clip was written anew: the same in content
+    REQUIRE (*twice.score.clips[3] == *before.patch.score.clips[3]); twice.score.clips[3] = before.patch.score.clips[3];
+    CHECK (p.sound().values == before.values); CHECK (twice == before.patch);
     p.undo(); p.undo();
+    CHECK (p.patch() == before.patch);
 
     // A, modulated by B, copied onto B: B modulated by A.
     const auto a = module::copy (p, 0);
