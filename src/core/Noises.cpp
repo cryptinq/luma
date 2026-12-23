@@ -142,14 +142,18 @@ const std::vector<const char*>& Sample::noiseNames()
 std::shared_ptr<const Sample> Sample::noise (int i)
 {
     static std::mutex lock;
-    static std::vector<std::shared_ptr<const Sample>> made (noises().size());
+    static std::vector<std::weak_ptr<const Sample>> made (noises().size());
+    static std::shared_ptr<const Sample> usual; // the first one is in every sound
     const std::lock_guard<std::mutex> g (lock);
     const size_t k = size_t (clamp (i, 0, int (noises().size()) - 1));
-    if (! made[k])
+    auto m = made[k].lock();
+    if (! m)
     {
         auto p = noises()[k].make();
-        made[k] = create (noises()[k].name, houle::rate, std::move (p.side[0]), std::move (p.side[1]), true);
+        m = create (noises()[k].name, houle::rate, std::move (p.side[0]), std::move (p.side[1]), true);
+        if (k == 0) usual = m; else m = computed (m, [k] { return noise (int (k)); });
+        made[k] = m;
     }
-    return made[k];
+    return m;
 }
 }

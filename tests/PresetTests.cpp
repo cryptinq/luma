@@ -123,6 +123,47 @@ TEST_CASE ("The wavetables that come with Houle", "[quick]")
         for (auto& other : seen) CHECK (other != s);
         seen.push_back (s);
     }
+    // None is kept when no sound uses it, and it comes back the same. Undo only keeps the name.
+    std::vector<std::weak_ptr<const Wavetable>> gone;
+    double longest = 0;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        const auto t0 = std::chrono::steady_clock::now(); const auto t = factory::table (all[i].name);
+        longest = std::max (longest, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count());
+        CAPTURE (all[i].name); CHECK (t->source() == seen[i]); gone.push_back (t);
+    }
+    std::printf ("slowest wavetable: %.1f ms\n", longest);
+    for (auto& g : gone) CHECK (g.expired());
+    {
+        const Home home; Processor p; p.prepareToPlay (48000, 512);
+        for (size_t i = 0; i < 9; ++i) { auto s = plain ("S"); s.patch.tables[0] = factory::table (all[i].name); gone[i] = s.patch.tables[0]; p.load (s); }
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        p.engine.collect(); CHECK (gone[1].expired()); // only its name is kept (the last four steps are whole)
+        for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
+        CHECK (p.patch().tables[0]->playable()); CHECK (p.patch().tables[0]->source() == seen[0]);
+        REQUIRE (p.redo()); CHECK (p.patch().tables[0] == factory::table (all[1].name)); CHECK (p.patch().tables[0]->source() == seen[1]);
+    }
+    // The same for what else is computed.
+    {
+        const Home home; Processor p; p.prepareToPlay (48000, 512);
+        std::vector<std::weak_ptr<const Sample>> seen;
+        const auto sum = [] (const Sample& s) { double x = 0; for (int i = 0; i < s.length(); ++i) x += s.channel (0)[i] * double (i % 97) + s.channel (1)[i]; return x; };
+        std::vector<double> sums;
+        for (int i = 1; i < 10; ++i)
+        {
+            auto s = plain ("S"); s.patch.noise = Sample::noise (i); s.patch.recordings[1].sample = factory::sampled (all[size_t (i)].name);
+            s.patch.fx.slots[0].type = FxKind::Convolution; s.patch.fx.racks[0] = { 0 }; s.patch.fx.slots[0].impulse = Sample::room (i);
+            for (auto& x : { s.patch.noise, s.patch.recordings[1].sample, s.patch.fx.slots[0].impulse }) { seen.push_back (x); sums.push_back (sum (*x)); }
+            p.load (s);
+        }
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        p.engine.collect(); CHECK (seen[0].expired()); CHECK (seen[1].expired()); CHECK (seen[2].expired());
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
+        std::printf ("undo of everything: %.1f ms\n", std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / 8);
+        const auto& q = p.patch(); CHECK (sum (*q.noise) == sums[0]); CHECK (sum (*q.recordings[1].sample) == sums[1]); CHECK (sum (*q.fx.slots[0].impulse) == sums[2]);
+        CHECK (q.noise == Sample::noise (1)); CHECK (q.fx.slots[0].impulse == Sample::room (1));
+    }
     CHECK (factory::table ("Nothing of the kind") == nullptr);
     CHECK (! factory::isFactory (Wavetable::basicShapes()));
 }

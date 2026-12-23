@@ -51,7 +51,7 @@ std::vector<Line> lines (Text all)
 }
 
 // --- Wavetables
-struct Table { TableInfo info; std::vector<Text> steps; int count = 1, line = 0; std::shared_ptr<const Wavetable> made; };
+struct Table { TableInfo info; std::vector<Text> steps; int count = 1, line = 0; std::weak_ptr<const Wavetable> made; };
 struct Tables
 {
     std::vector<Table> all;
@@ -407,12 +407,19 @@ struct Reader
 }
 
 const std::vector<TableInfo>& tables() { return tableList().infos; }
+// With the lock. The one in use if there is one: all of them together would take 150 MB.
+static std::shared_ptr<const Wavetable> made (Table& t)
+{
+    auto w = t.made.lock();
+    if (! w) t.made = w = Wavetable::create (t.info.name, compute (t, nullptr));
+    return w;
+}
 std::shared_ptr<const Wavetable> table (std::string_view name)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
     for (auto& t : all.all)
-        if (t.info.name == name) { if (! t.made) t.made = Wavetable::create (t.info.name, compute (t, nullptr)); return t.made; }
+        if (t.info.name == name) return made (t);
     return {};
 }
 // By content: undoing brings back another object.
@@ -420,14 +427,14 @@ bool isFactory (const std::shared_ptr<const Wavetable>& w)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
-    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made && (t.made == w || (t.made->name() == w->name() && t.made->source() == w->source())); });
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { if (t.info.name != w->name()) return false; const auto ours = made (t); return ours == w || ours->source() == w->source(); });
 }
 
 bool keeps (const std::shared_ptr<const Wavetable>& w)
 {
     auto& all = tableList();
     const std::lock_guard l (all.lock);
-    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made == w; });
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made.lock() == w; });
 }
 
 const std::vector<std::shared_ptr<const ArpPattern>>& patterns() { static const auto all = readPatterns (nullptr); return all; }
@@ -435,12 +442,11 @@ const std::vector<std::shared_ptr<const ArpPattern>>& patterns() { static const 
 std::shared_ptr<const Sample> sampled (std::string_view name)
 {
     static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Sample>, std::less<>> made;
+    static std::map<std::string, std::weak_ptr<const Sample>, std::less<>> made;
+    const std::lock_guard l (lock);
+    if (const auto it = made.find (name); it != made.end()) if (auto w = it->second.lock()) return w;
     const auto from = table (name);
     if (! from) return {};
-    const std::lock_guard l (lock);
-    auto& to = made[std::string (name)];
-    if (to) return to;
     // The harmonics that hold below half the rate, then the images one after the other; the right side a little ahead.
     constexpr double rate = 48000, hz = 261.6255653005986;
     constexpr int seconds = 4, n = int (rate) * seconds, held = int (22000 / hz);
@@ -470,7 +476,9 @@ std::shared_ptr<const Sample> sampled (std::string_view name)
             peak = std::max (peak, std::fabs (side[c].back()));
         }
     for (auto& s : side) for (auto& x : s) x = std::round (x / std::max (peak, 1e-6f) * 0.8f * 8388607.0f) / 8388608.0f; // as in a file of 24 bits
-    return to = Sample::create (std::string (name), rate, std::move (side[0]), std::move (side[1]));
+    auto to = Sample::computed (Sample::create (std::string (name), rate, std::move (side[0]), std::move (side[1])), [n = std::string (name)] { return sampled (n); });
+    made[std::string (name)] = to;
+    return to;
 }
 
 const std::vector<PresetInfo>& presets() { return presetList().infos; }

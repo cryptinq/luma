@@ -84,6 +84,7 @@ std::shared_ptr<const Wavetable> Wavetable::packed() const
     for (auto& i : images) t->images.push_back ({ i.raw, {} });
     return t;
 }
+std::shared_ptr<const Wavetable> Wavetable::named (std::string name) { auto t = std::make_shared<Wavetable>(); t->title = std::move (name); return t; }
 std::shared_ptr<const Wavetable> Wavetable::unpacked (const std::shared_ptr<const Wavetable>& p, const Wavetable* previous)
 {
     if (! p || p->playable()) return p;

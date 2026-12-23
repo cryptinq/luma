@@ -331,6 +331,12 @@ static void lighten (Patch& p)
     static const Path usual;
     for (auto& x : p.paths) if (x == usual) decltype (x.points)().swap (x.points);
 }
+static void computed (Patch& p, std::shared_ptr<const Sample> (*f) (const std::shared_ptr<const Sample>&))
+{
+    p.noise = f (p.noise);
+    for (auto& r : p.recordings) r.sample = f (r.sample);
+    for (auto& s : p.fx.slots) s.impulse = f (s.impulse);
+}
 static void complete (Patch& p)
 {
     p.routes.resize (size_t (P::numRoutes)); p.fx.slots.resize (size_t (kFxSlots));
@@ -346,8 +352,9 @@ void Processor::pack (Step& s, const Step* previous)
         {
             if (side == &s.from && s.follows && previous && previous->to) { s.from = previous->to; continue; } // the same patch, packed already
             auto p = std::make_shared<Patch> (**side);
-            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes() && ! factory::keeps (t)) t = t->packed();
+            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes() && ! t->onlyNamed()) t = factory::keeps (t) ? Wavetable::named (t->name()) : t->packed();
             lighten (*p);
+            computed (*p, Sample::light);
             *side = std::move (p);
         }
 }
@@ -363,10 +370,12 @@ void Processor::go (const Step& s, bool back)
         const auto before = current.tables;
         current = back ? *s.from : *s.to;
         complete (current);
+        computed (current, Sample::whole);
         for (size_t i = 0; i < current.tables.size(); ++i) 
         {
             auto& t = current.tables[i];
-            if (t && before[i] && before[i]->sameAs (*t)) t = before[i];
+            if (t && t->onlyNamed()) t = factory::table (t->name());
+            else if (t && before[i] && before[i]->sameAs (*t)) t = before[i];
             else if (t && ! t->playable()) t = Wavetable::unpacked (t, before[i].get());
         }
         engine.setPatch (current);

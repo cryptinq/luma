@@ -6,6 +6,12 @@
 
 namespace houle
 {
+std::shared_ptr<const Sample> Sample::computed (std::shared_ptr<const Sample> s, std::function<std::shared_ptr<const Sample>()> again)
+{
+    auto b = std::make_shared<Sample>(); b->title = s->title; b->again = std::move (again);
+    auto w = std::make_shared<Sample> (*s); w->brief = std::move (b);
+    return w;
+}
 std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std::vector<float> left, std::vector<float> right, bool circular)
 {
     auto s = std::make_shared<Sample>();
@@ -31,7 +37,7 @@ std::shared_ptr<const Sample> Sample::create (std::string name, double rate, std
     const auto pad = [&] (std::vector<float>& x)
     {
         const int n = int (x.size());
-        std::vector<float> y (size_t (n + 2 * margin), 0.0f);
+        PagedVector<float> y (size_t (n + 2 * margin), 0.0f);
         std::copy (x.begin(), x.end(), y.begin() + margin);
         if (circular) for (int i = 0; i < margin; ++i) { y[size_t (margin - 1 - i)] = x[size_t ((n - 1 - i % n))]; y[size_t (margin + n + i)] = x[size_t (i % n)]; }
         return y;

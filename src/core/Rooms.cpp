@@ -90,10 +90,17 @@ const std::vector<const char*>& Sample::roomNames()
 std::shared_ptr<const Sample> Sample::room (int i)
 {
     static std::mutex lock;
-    static std::shared_ptr<const Sample> made[std::size (rooms)];
+    static std::weak_ptr<const Sample> made[std::size (rooms)];
+    static std::shared_ptr<const Sample> usual; // the first one is in every effect
     const std::lock_guard<std::mutex> g (lock);
-    auto& m = made[clamp (i, 0, int (std::size (rooms)) - 1)];
-    if (! m) m = make (rooms[clamp (i, 0, int (std::size (rooms)) - 1)], uint64_t (i) + 40);
+    i = clamp (i, 0, int (std::size (rooms)) - 1);
+    auto m = made[i].lock();
+    if (! m)
+    {
+        m = make (rooms[i], uint64_t (i) + 40);
+        if (i == 0) usual = m; else m = computed (m, [i] { return room (i); });
+        made[i] = m;
+    }
     return m;
 }
 }
