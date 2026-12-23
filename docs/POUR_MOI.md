@@ -46,4 +46,10 @@ Rien ici ne bloque le développement.
 - Multisample : charge un SFZ que tu connais et compare-le à ton lecteur habituel. Dis-moi ce qui diffère (niveau, vélocité, enveloppe).
 - Banques gratuites pour essayer : VCSL (Versilian Community Sample Library, CC0, dépôt GitHub `sgossner/VCSL`) et FreePats (`freepats.zenvoid.org`, licence indiquée pour chaque instrument, souvent CC0). Rien n'est joint à Houle : vérifie la licence avant d'en redistribuer.
 
+**Phase 10.** Page OSC, menu de type de l'oscillateur A, un son tenu (voix, corde) puis une boucle de batterie.
+- Granular : SPEED à 0, déplace la tête à la souris, puis monte DENSITY et RND POS. Le nuage doit rester plein, sans battement ni clic.
+- Granular : joue un accord avec une densité de 200. Chaque note s'entend-elle autant ?
+- Spectral : joue la même boucle de C2 à C6 et ralentis-la à 25 %. Les attaques restent-elles nettes ? La voix garde-t-elle un timbre naturel avec KEEP ?
+- Spectral : dépose une image PNG et dis-moi si le résultat te plaît.
+
 **Installateurs.** Chaque passage de la CI sur `main` en produit pour les trois systèmes (onglet *Actions*, *Artifacts*). Ils ne sont pas signés : macOS demande d'autoriser le `.pkg` dans *Réglages → Confidentialité et sécurité*, et Windows affiche SmartScreen. Rien n'est publié.

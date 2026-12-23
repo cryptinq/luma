@@ -11,7 +11,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.2 Modes d'accord harmoniques et ratio | fait | « Tuning by harmonics and by ratio… », « Oscillator page: warps, tuning… » |
 | 7.2 Mode d'accord par pas | à faire | phase 12, avec les accordages |
 | 7.2 Phase, aléa, mémoire de phase | fait | block_invariance, state_roundtrip |
-| 7.2 Suivi du pitch bend clavier coupé | à faire | phase 10, avec Granular et Spectral |
+| 7.2 Suivi du pitch bend clavier coupé | fait | « Without key tracking, the pitch wheel acts when it is asked to », `param_has_effect` |
 | 7.2 Menu de module : init, copier, coller, échanger, glisser | fait | « Modules: copy, paste, initialise and swap… », « Oscillator page… » |
 | 7.2 Verrou de module | fait | « A locked module stays when the sound changes » |
 | 7.3 256 images, mipmaps, position par paliers et lisse | fait | alias_wavetable, saw_brightness, click_table_change |
@@ -23,8 +23,8 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.5 Warps, deux emplacements | fait | `alias_warp_bend`, `alias_warp_asym`, `fm_tuning`, `click_warps`, « Warps: the formulas of the specification », « Loops between oscillators… » |
 | 7.6 Sample | fait | `sample_loops`, `sample_tuning`, `sample_blocks`, `click_sample_change`, « Slices: where the attacks are… », « The oscillator with recordings, on screen », captures |
 | 7.6 Multisample | fait | « An instrument: the right recording for each note », « Instruments on the disk, and in a sound », tests SFZ de `tests/RecordingTests.cpp`, captures |
-| 7.7 Granular | à faire | |
-| 7.8 Spectral | à faire | |
+| 7.7 Granular | fait | `granular_neutral`, `granular_blocks`, `click_granular`, `cpu_grains`, tests « Grains… » de `tests/GrainTests.cpp`, captures |
+| 7.8 Spectral | fait | `spectral_neutral`, `spectral_blocks`, `click_spectral`, `cpu_spectral`, `cpu_spectral_start`, tests « Spectra… », « A picture becomes a sound », captures |
 | 7.9 Sub | fait | « Tuning by harmonics…; sub and its octave », `param_has_effect` |
 | 7.9 Noise | fait | « Noise: colours, loop, one shot, key tracking », « State: the Remap curves and the noise come back… » |
 | 7.10 Filtres 1 et 2, échelle, variable d'état, doubles, morphing | fait | filter_response, filter_tuning, filter_routing |
