@@ -21,5 +21,5 @@ Read `SPEC.md` (never edit it) and `docs/PROGRESS.md` first. Reply to the user i
 - Heavy commands go through `tools/contained`, one at a time: systemd-oomd has killed the terminal before.
 - GUI programs go through `tools/headless`, never on the user's screen.
 - Nova is read-only. Do not run anything on it while another Claude session is working there.
-- CI costs minutes (private repository, macOS counts ten times): push to `main` only at the end of a phase.
+- The repository is public: CI is free, and everything that is pushed can be read by anyone. Push to `main` only at the end of a phase.
 - JUCE's `ArgumentList` only reads `--a=b`: the tools use `tools/common/Args.h`.

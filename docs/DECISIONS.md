@@ -4,7 +4,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 ## Ambiguïtés, risques et contradictions relevés à la première lecture
 
-1. **Dépôt GitHub.** La spec l'annonce, il n'existait pas. Choix : dépôt **privé** `luma`, sans publication. Les minutes d'Actions y sont comptées (macOS × 10) : la CI ne tourne que sur `main` et à la demande.
+1. **Dépôt GitHub.** La spec l'annonce, il n'existait pas. Choix : dépôt **privé** `luma`, sans publication. Les minutes d'Actions y sont comptées (macOS × 10) : la CI ne tourne que sur `main` et à la demande. *Depuis le 23 décembre 2026, l'utilisateur l'a rendu public : la CI est gratuite.*
 2. **`git diff` de SPEC.md.** `--final` compare avec le premier commit, donc `SPEC.md` est seul (avec `.gitignore`) dans ce commit.
 3. **« Aucun NaN, même avec un état corrompu » et « rendu identique après rechargement ».** Un état illisible est refusé en bloc, sans rien changer. Un état lisible dont une valeur est hors limites est ramené dans les limites.
 4. **Suréchantillonnage 2× par défaut et « latence déclarée si elle n'est pas nulle ».** Les voix tournent à la fréquence suréchantillonnée, puis un filtre demi-bande à phase minimale (IIR) redescend. Il n'ajoute pas de latence à déclarer.

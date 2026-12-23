@@ -1,5 +1,5 @@
 name: CI
-# Private repository: minutes are counted. CI runs on main (end of phase) and on demand.
+# CI runs on main (end of phase) and on demand.
 on:
   push:
     branches: [main]
