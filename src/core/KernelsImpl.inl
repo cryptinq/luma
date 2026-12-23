@@ -51,3 +51,34 @@ static void pan (const float* x, float gl, float dgl, float gr, float dgr, float
     }
     for (; i < n; ++i) { l[i] += x[i] * (gl + float (i) * dgl); r[i] += x[i] * (gr + float (i) * dgr); }
 }
+
+static void readPair (const float* curves, int places, const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n)
+{
+    int j = 0;
+    // The usual case: nothing bends the way, all of it within the recording. Two samples at a time.
+    if (! ahead)
+    {
+        // It never turns round on the way: what is read is between where it begins and where it ends.
+        const double last = at + (step + dstep * (0.5 * (n - 2))) * (n - 1), room = top / down - 1;
+        if (step * (step + dstep * n) >= 0 && at >= 0 && last >= 0 && at <= room && last <= room)
+            for (; j + 2 <= n; j += 2)
+            {
+                const double p0 = at * down, p1 = (at + step) * down;
+                at += step + step + dstep; step += dstep + dstep;
+                const int i0 = int (p0), i1 = int (p1);
+                const float f0 = float (p0 - i0) * float (places), f1 = float (p1 - i1) * float (places);
+                const int q0 = int (f0), q1 = int (f1);
+                twice (curves + q0 * 8, curves + q1 * 8, a + i0 - 3, b + i0 - 3, a + i1 - 3, b + i1 - 3, f0 - float (q0), f1 - float (q1), l + j, r + j);
+            }
+    }
+    for (; j < n; ++j)
+    {
+        const double p = (at + (ahead ? double (ahead[j] * scale) : 0.0)) * down;
+        at += step; step += dstep;
+        if (! (p >= 0 && p <= top)) { l[j] = r[j] = 0; continue; }
+        const int i = int (p);
+        const float f = float (p - i) * float (places);
+        const int q = int (f);
+        eight (curves + q * 8, a + i - 3, b + i - 3, f - float (q), l + j, r + j);
+    }
+}

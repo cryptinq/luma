@@ -287,7 +287,7 @@ double sizeFromText (const std::string& given, double rate)
     if (below) ++i;
     if (i + 1 != t.size() || t[i] < '0' || t[i] > '9') return 0;
     const int octave = below ? '0' - t[i] : t[i] - '0';
-    return rate / (440 * std::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Luma
+    return rate / (440 * same::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Luma
 }
 
 std::vector<unsigned char> toWav (const Frames& f)

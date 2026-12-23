@@ -63,12 +63,32 @@ static inline void gather4 (const float* p, I idx, V& a, V& b, V& c, V& d)
     d = vcombine_f32 (vget_high_f32 (ef.val[1]), vget_high_f32 (gh.val[1]));
 }
 #endif
+// x and y, each through the curve between the rows u and u + 8.
+static inline void eight (const float* u, const float* x, const float* y, float t, float* l, float* r)
+{
+#if LUMA_X86
+    const V k = _mm_set1_ps (t), u0 = _mm_load_ps (u), u1 = _mm_load_ps (u + 4);
+    const V w0 = add (u0, mul (sub (_mm_load_ps (u + 8), u0), k)), w1 = add (u1, mul (sub (_mm_load_ps (u + 12), u1), k));
+    const V s0 = add (mul (load (x), w0), mul (load (x + 4), w1)), s1 = add (mul (load (y), w0), mul (load (y + 4), w1));
+    const V h = add (_mm_unpacklo_ps (s0, s1), _mm_unpackhi_ps (s0, s1)), both = add (h, _mm_movehl_ps (h, h)); // left, right
+    *l = _mm_cvtss_f32 (both); *r = _mm_cvtss_f32 (_mm_shuffle_ps (both, both, 1));
+#else
+    const V k = set1 (t), u0 = load (u), u1 = load (u + 4), w0 = add (u0, mul (sub (load (u + 8), u0), k)), w1 = add (u1, mul (sub (load (u + 12), u1), k));
+    const V s0 = add (mul (load (x), w0), mul (load (x + 4), w1)), s1 = add (mul (load (y), w0), mul (load (y + 4), w1));
+    const V h = vpaddq_f32 (s0, s1), both = vpaddq_f32 (h, h);
+    *l = vgetq_lane_f32 (both, 0); *r = vgetq_lane_f32 (both, 1);
+#endif
+}
+static inline void twice (const float* u, const float* v, const float* x, const float* y, const float* x2, const float* y2, float t, float t2, float* l, float* r)
+{
+    eight (u, x, y, t, l, r); eight (v, x2, y2, t2, l + 1, r + 1);
+}
 #include "core/KernelsImpl.inl"
 }
 
 const Kernels& baseKernels() noexcept
 {
-    static const Kernels k { base::readRow, base::readRows, base::pan,
+    static const Kernels k { base::readRow, base::readRows, base::pan, base::readPair,
 #if LUMA_X86
         "SSE2" };
 #else

@@ -28,7 +28,7 @@ const WarpInfo& warpInfo (int m) { return table[m >= 0 && m < WarpMode::Count ? 
 static float shaperGain (Shaper s, float a) noexcept 
 {
     if (s == Shaper::Rectify) return 1 + 2 * a;      // pushed further, a rectified wave is flat
-    return std::exp2 (6 * a) - (s == Shaper::Diode ? 0.0f : 0.9f); // almost nothing of a quiet sound goes through a diode
+    return same::exp2 (6 * a) - (s == Shaper::Diode ? 0.0f : 0.9f); // almost nothing of a quiet sound goes through a diode
 }
 using MakeUps = std::array<std::array<MakeUp, 129>, 8>;
 static const MakeUps& makeUps()
@@ -72,16 +72,16 @@ WarpCoef warpCoef (int mode, float a, double frequency, double rate) noexcept
     switch (mode)
     {
         case M::Off: return {};
-        case M::Sync: case M::SoftSync: return { std::exp2 (4 * a) };
-        case M::BendIn: case M::AsymUp: case M::Mirror: return { std::exp2 (3 * a) };
-        case M::BendOut: case M::AsymDown: return { std::exp2 (-3 * a) };
-        case M::Bend: case M::Asym: return { std::exp2 (6 * a - 3) };
+        case M::Sync: case M::SoftSync: return { same::exp2 (4 * a) };
+        case M::BendIn: case M::AsymUp: case M::Mirror: return { same::exp2 (3 * a) };
+        case M::BendOut: case M::AsymDown: return { same::exp2 (-3 * a) };
+        case M::Bend: case M::Asym: return { same::exp2 (6 * a - 3) };
         case M::Pwm: return { 1 / (1 - std::min (a, 0.98f)) };
         case M::Quantize: return { 0.5f * a * a }; // width of a stair
         case M::OddEven: return { 2 * a - 1 };
         // From one octave under the note to ten above.
-        case M::LowPass: case M::HighPass: return { float (std::tan (kPi * clamp (frequency * double (std::exp2 (11 * a - 1)), 8.0, std::min (22000.0, rate * 0.45)) / rate)) };
-        case M::Downsample: return { float (std::pow (400 / rate, double (a))) };
+        case M::LowPass: case M::HighPass: return { float (std::tan (kPi * clamp (frequency * double (same::exp2 (11 * a - 1)), 8.0, std::min (22000.0, rate * 0.45)) / rate)) };
+        case M::Downsample: return { float (same::pow (400 / rate, double (a))) };
         default: break;
     }
     if (M::isShaper (mode))

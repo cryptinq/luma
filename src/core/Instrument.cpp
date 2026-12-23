@@ -9,7 +9,7 @@
 namespace luma
 {
 // From 1 to 0, most of the way at once; exactly 0 at the end.
-static float fall (double x) noexcept { static const float last = std::exp (-5.0f); return x >= 1 ? 0.0f : x <= 0 ? 1.0f : (std::exp (float (-5 * x)) - last) / (1 - last); }
+static float fall (double x) noexcept { static const float last = same::exp (-5.0f); return x >= 1 ? 0.0f : x <= 0 ? 1.0f : (same::exp (float (-5 * x)) - last) / (1 - last); }
 float ZoneEnvelope::held (double t) const noexcept
 {
     t -= double (delay);
@@ -244,7 +244,7 @@ Zone zone (const Region& r, std::shared_ptr<const Sample> sample, const Loop& in
     z.root = float (asFile && in.root >= 0 ? in.root : key ({ "pitch_keycenter" }, one >= 0 ? one : 60));
     z.tune = float (number (r, { "tune", "pitch" }, asFile ? in.tune : 0, -9600, 9600) / 100 + number (r, { "transpose" }, 0, -127, 127));
     z.track = float (number (r, { "pitch_keytrack" }, 100, -1200, 1200) / 100);
-    z.gain = float (std::pow (10.0, (number (r, { "volume" }, 0, -144, 48) + number (r, { "group_volume" }, 0, -144, 48)) / 20) * number (r, { "amplitude" }, 100, 0, 400) / 100);
+    z.gain = float (same::pow (10.0, (number (r, { "volume" }, 0, -144, 48) + number (r, { "group_volume" }, 0, -144, 48)) / 20) * number (r, { "amplitude" }, 100, 0, 400) / 100);
     z.pan = float (number (r, { "pan" }, 0, -100, 100) / 100);
     z.velocity = float (number (r, { "amp_veltrack" }, 100, -100, 100) / 100);
     z.start = float (number (r, { "offset" }, 0, 0, length) / length);
@@ -270,7 +270,7 @@ std::string write (const Zone& z, const std::string& sample)
     const auto add = [&] (const char* name, double v, double usual) { if (v != usual) s += std::string (" ") + name + "=" + writeNumber ("%.9g", v); };
     add ("lokey", z.lowKey, 0); add ("hikey", z.highKey, 127); add ("lovel", z.lowVelocity, 0); add ("hivel", z.highVelocity, 127);
     add ("pitch_keycenter", double (z.root), 60); add ("tune", double (z.tune) * 100, 0); add ("pitch_keytrack", double (z.track) * 100, 100);
-    add ("volume", 20 * std::log10 (std::max (1e-7, double (z.gain))), 0); add ("pan", double (z.pan) * 100, 0); add ("amp_veltrack", double (z.velocity) * 100, 100);
+    add ("volume", 20 * same::log10 (std::max (1e-7, double (z.gain))), 0); add ("pan", double (z.pan) * 100, 0); add ("amp_veltrack", double (z.velocity) * 100, 100);
     add ("offset", std::round (double (z.start) * length), 0); if (z.end < 1) add ("end", std::round (double (z.end) * length) - 1, -2);
     if (z.loops()) { s += z.loop == Zone::Loop ? " loop_mode=loop_continuous" : " loop_mode=loop_sustain"; add ("loop_start", std::round (double (z.loopStart) * length), -1); add ("loop_end", std::round (double (z.loopEnd) * length) - 1, -2); }
     else s += z.loop == Zone::OneShot ? " loop_mode=one_shot" : " loop_mode=no_loop";

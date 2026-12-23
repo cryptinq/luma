@@ -122,6 +122,28 @@ TEST_CASE ("SIMD versions agree", "[quick]")
     kernels().readRow (t->row (2, 1), Wavetable::bits (1), ph.data(), 0.3f, 0.01f, a.data(), 99);
     baseKernels().readRow (t->row (2, 1), Wavetable::bits (1), ph.data(), 0.3f, 0.01f, b.data(), 99);
     CHECK (analysis::differenceDb (a, b) < -115);
+
+    // A recording, both sides at once: sums of 8 products, against the same thing written plainly.
+    alignas (32) float curves[6 * 8]; std::vector<float> x (80), y (80);
+    for (int i = 0; i < 48; ++i) curves[i] = float (std::sin (i * 1.7)); for (size_t i = 0; i < 80; ++i) { x[i] = float (std::sin (double (i))); y[i] = float (std::cos (double (i) * 0.7)); }
+    std::vector<float> l (60), r (60), l2 (60), r2 (60), l3 (60), r3 (60);
+    for (const double from : { -3.3, 1.3, 57.0 }) // out at both ends, always inside, backwards
+    {
+    double at = from, step = from < 0 ? 1.3 : from < 2 ? 0.8 : -0.9;
+    const auto read = [&] (const Kernels& k, std::vector<float>& u, std::vector<float>& v) { k.readPair (curves, 4, x.data() + 8, y.data() + 8, 60, 1, at, step, 0.001, nullptr, 0, u.data(), v.data(), 59); };
+    for (auto* v : { &l, &r, &l2, &r2, &l3, &r3 }) std::fill (v->begin(), v->end(), 0.0f);
+    read (kernels(), l, r); read (baseKernels(), l2, r2);
+    for (size_t j = 0; j < 59; ++j, at += step, step += 0.001)
+    {
+        if (at < 0 || at > 60) continue;
+        const int i = int (at); const double f = (at - i) * 4; const int q = int (f);
+        double s = 0, z = 0;
+        for (int k = 0; k < 8; ++k) { const double w = double (curves[q * 8 + k]) + (double (curves[q * 8 + 8 + k]) - double (curves[q * 8 + k])) * (f - q); s += w * double (x[size_t (8 + i - 3 + k)]); z += w * double (y[size_t (8 + i - 3 + k)]); }
+        l3[j] = float (s); r3[j] = float (z);
+    }
+    for (const auto* one : { &l, &l2 }) CHECK (analysis::differenceDb (*one, l3) < -110);
+    for (const auto* one : { &r, &r2 }) CHECK (analysis::differenceDb (*one, r3) < -110);
+    }
 }
 
 TEST_CASE ("Notes start and stop on their sample", "[quick]")

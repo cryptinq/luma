@@ -44,7 +44,7 @@ class PhaserFx final : public Effect
     {
         lfo.design (p[PhaserSync] > 0.5f, p[PhaserRate], int (p[PhaserDivision]), n, fs, c);
         depth.to (p[PhaserDepth] * 3, n, fresh); feedback.to (p[PhaserFeedback] * 0.95f, n, fresh); phase.to (p[PhaserPhase] / 360, n, fresh);
-        centre.to (std::log2 (p[PhaserFreq]), n, fresh); // in octaves
+        centre.to (same::log2 (p[PhaserFreq]), n, fresh); // in octaves
         // The number of stages changes by a fade between the outputs of the chain.
         const int want = clamp (int (p[PhaserStages]), 2, most);
         for (int k = 0; k < most; ++k) { const float goal = k + 1 == want ? 1.0f : 0.0f; dweight[k] = fresh ? 0 : clamp ((goal - weight[k]) / float (n), -1 / float (fs * 0.005), 1 / float (fs * 0.005)); if (fresh) weight[k] = goal; }
@@ -57,7 +57,7 @@ class PhaserFx final : public Effect
         {
             const double t = lfo.next();
             const float d = depth.next(), f = feedback.next(), p = phase.next(), c = centre.next();
-            const auto coef = [&] (float x) { const float g = std::tan (float (kPi) * clamp (std::exp2 (c + d * x), 16.0f, float (fs) * 0.45f) / float (fs)); return (g - 1) / (g + 1); };
+            const auto coef = [&] (float x) { const float g = std::tan (float (kPi) * clamp (same::exp2 (c + d * x), 16.0f, float (fs) * 0.45f) / float (fs)); return (g - 1) / (g + 1); };
             const V a (coef (FxLfo::sine (t)), coef (FxLfo::sine (t + double (p))));
             V x = V (l[i], r[i]) + vtanh (last * f), y;
             for (int k = 0; k < deepest; ++k)

@@ -62,6 +62,51 @@ TEST_CASE ("spectral_neutral", "[quick]")
     measure ("spectral_neutral", apart (play (P::TypeSpectral, tune(), [] (Engine&, Patch&) {}, 2), asIs, 0, 1.9), "<=", -40, "dB");
 }
 
+// Formants that stay in place under a note played thirty octaves too high: where they are read is far outside of the spectrum,
+// further than an integer goes. It was read before its beginning.
+TEST_CASE ("Spectrum: formants sent out of the spectrum are silent", "[quick]")
+{
+    const auto pool = std::make_unique<SpectralPool>();
+    for (const float timbre : { 1e-3f, 1e-7f, 1e-9f, 1e-30f, 0.0f, 1e9f, 1e30f })
+    {
+        auto& lane = pool->lane (pool->take()); lane.frames = 0;
+        SpectralTargets to; to.timbre = timbre;
+        for (int f = 0; f < 2; ++f) pool->frame (lane, *tune(), 20000 + f * 1024, to, 1, 48000, nullptr, 1, 1024);
+        bool sound = true; for (const auto* c : lane.sound) for (int i = 0; i < kSpectralSize; ++i) sound &= std::isfinite (c[i]);
+        INFO ("timbre " << timbre); CHECK (sound);
+        lane.used = false;
+    }
+}
+
+// The last grain of the cloud a note begins with would be born exactly when the first one ends. One bit of the density decided
+// whether it was there: every draw after it was another one, and a project did not sound the same on another system.
+TEST_CASE ("Grains: the last bit of a density does not change the cloud", "[quick]")
+{
+    const int density = P::osc (0, P::GrnDensity);
+    const auto with = [&] (float norm) { return play (P::TypeGranular, tune(), [&] (Engine& e, Patch&)
+    {
+        put (e, P::osc (0, P::GrnLength), 0.26f); put (e, P::osc (0, P::GrnRandPosition), 0.2f); put (e, P::osc (0, P::GrnRandPan), 0.6f);
+        e.setParam (density, norm);
+    }, 1); };
+    for (const float many : { 4.0f, 16.0f, 23.0f })
+    {
+        float norm = registry()[size_t (density)].toNorm (many);
+        for (int i = 0; i < 6; ++i) norm = std::nextafter (norm, 0.0f);
+        const auto first = with (norm);
+        double worst = -300;
+        for (int i = 0; i < 12; ++i)
+        {
+            norm = std::nextafter (norm, 1.0f);
+            const auto x = with (norm);
+            double d = 0, all = 0;
+            for (size_t j = 0; j < 45000; ++j) { d += std::pow (double (x.l[j] - first.l[j]), 2); all += std::pow (double (first.l[j]), 2); }
+            worst = std::max (worst, 10 * std::log10 (d / all + 1e-30));
+        }
+        INFO ("density " << many);
+        CHECK (worst < -15); // a grain may begin one sample sooner; other draws would be another sound: 0 dB
+    }
+}
+
 TEST_CASE ("cpu_grains")
 {
     // The budget that is announced: 256 grains, a quarter of a recent core.

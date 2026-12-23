@@ -24,7 +24,7 @@ private:
         const bool link = p[DelayLink] > 0.5f;
         const float l = time (DelayLeft, DelayDivLeft, DelayOffLeft), r = link ? l : time (DelayRight, DelayDivRight, DelayOffRight);
         // The heads slide to their new place, as on a tape.
-        const float k = 1 - std::exp (-float (n) / float (fs * 0.06));
+        const float k = 1 - same::exp (-float (n) / float (fs * 0.06));
         const auto slide = [&] (Ramp& x, float to) { x.to (fresh || std::fabs (to - x.v) < 0.5f ? to : x.v + (to - x.v) * k, n, fresh); };
         slide (left, l); slide (right, r);
         const int want = int (p[DelayMode]);

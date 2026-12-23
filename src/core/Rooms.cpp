@@ -50,8 +50,8 @@ std::shared_ptr<const Sample> make (const Room& r, uint64_t seed)
         Random g; g.seed (seed * 2 + uint64_t (c));
         // Three bands of the same noise, cut at 300 Hz and 4 kHz.
         double low = 0, high = 0;
-        const double a = 1 - std::exp (-2 * kPi * 300 / rate), b = 1 - std::exp (-2 * kPi * 4000 / rate);
-        const auto fade = [&] (float share, double t) { return std::exp (-6.9 * t / double (r.decay * share)); };
+        const double a = 1 - same::exp (-2 * kPi * 300 / rate), b = 1 - same::exp (-2 * kPi * 4000 / rate);
+        const auto fade = [&] (float share, double t) { return same::exp (-6.9 * t / double (r.decay * share)); };
         for (int i = 0; i < n; ++i)
         {
             const double t = i / rate, x = double (g.bi());
@@ -61,16 +61,16 @@ std::shared_ptr<const Sample> make (const Room& r, uint64_t seed)
             {
                 static constexpr double modes[] = { 211, 347, 523, 811, 1153, 1721, 2417, 3391 };
                 double m = 0;
-                for (int k = 0; k < 8; ++k) m += std::sin (2 * kPi * modes[k] * (c ? 1.004 : 1) * t + k * 1.7) * std::exp (-6.9 * t / double (r.decay) * (0.6 + 0.2 * k));
+                for (int k = 0; k < 8; ++k) m += std::sin (2 * kPi * modes[k] * (c ? 1.004 : 1) * t + k * 1.7) * same::exp (-6.9 * t / double (r.decay) * (0.6 + 0.2 * k));
                 v = v * 0.4 + m * 0.25;
             }
-            v *= r.rise > 0 ? 1 - std::exp (-t / double (r.rise)) : 1;
+            v *= r.rise > 0 ? 1 - same::exp (-t / double (r.rise)) : 1;
             y[size_t (i)] = float (v * 0.35);
         }
         for (int e = 0; e < r.echoes; ++e)
         {
-            const double t = 0.0008 + double (r.spread) * std::pow (double (e + g.uni()) / r.echoes, 1.4);
-            if (const int at = int (t * rate); at < n) y[size_t (at)] += float ((g.uni() < 0.5f ? -1 : 1) * 0.9 * std::exp (-2.5 * t / double (r.spread)));
+            const double t = 0.0008 + double (r.spread) * same::pow (double (e + g.uni()) / r.echoes, 1.4);
+            if (const int at = int (t * rate); at < n) y[size_t (at)] += float ((g.uni() < 0.5f ? -1 : 1) * 0.9 * same::exp (-2.5 * t / double (r.spread)));
         }
         if (r.kind == Room::Backwards) std::reverse (y.begin(), y.end());
         const int out = r.kind == Room::Gated ? int (rate * 0.01) : n / 8;

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Math.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -34,7 +35,7 @@ inline double readNumber (const char* s, char** end) noexcept
     if (end) *end = const_cast<char*> (p);
     double v = double (digits);
     if (shift < -300) { v /= 1e300; shift += 300; }
-    v = shift < 0 ? v / std::pow (10.0, -shift) : shift > 0 && digits != 0 ? v * std::pow (10.0, shift) : v; // powers up to 22 are exact
+    v = shift < 0 ? v / same::pow (10.0, -shift) : shift > 0 && digits != 0 ? v * same::pow (10.0, shift) : v; // powers up to 22 are exact
     return minus ? -v : v;
 }
 

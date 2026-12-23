@@ -100,8 +100,9 @@ target_link_libraries(Luma
     PUBLIC luma_core MtsEspClient juce::juce_recommended_config_flags)
 if(NOT MSVC)
     # The FLAC decoder computes with whatever a damaged file holds: the overflow of its integers is defined, not left to the compiler.
+    # Defined, it is no fault any more, but the sanitizer still reports it: it is told so, for this file of JUCE only. All the rest is still checked.
     set_source_files_properties(external/JUCE/modules/juce_audio_formats/juce_audio_formats.cpp external/JUCE/modules/juce_audio_formats/juce_audio_formats.mm
-        PROPERTIES COMPILE_OPTIONS "-fwrapv")
+        PROPERTIES COMPILE_OPTIONS "-fwrapv;-fno-sanitize=signed-integer-overflow")
 endif()
 if(LUMA_LTO)
     target_link_libraries(Luma PUBLIC juce::juce_recommended_lto_flags)

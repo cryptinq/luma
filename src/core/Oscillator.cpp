@@ -22,8 +22,8 @@ UnisonLayout layoutUnison (const UnisonSettings& s) noexcept
         {
             case Detune::Linear: break;
             case Detune::Super:  d = sign * a * (0.45f + 0.55f * a * a); break; // dense in the middle, uneven beatings
-            case Detune::Exp:    d = sign * (std::exp2 (4 * a) - 1) / 15; break;
-            case Detune::Inv:    d = sign * std::log2 (1 + 15 * a) / 4; break;
+            case Detune::Exp:    d = sign * (same::exp2 (4 * a) - 1) / 15; break;
+            case Detune::Inv:    d = sign * same::log2 (1 + 15 * a) / 4; break;
             case Detune::Random: d = n == 1 ? 0 : draws[u]; break;
         }
         const bool centre = u == (n - 1) / 2 || u == n / 2;
@@ -170,7 +170,7 @@ void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTar
         const int32_t highest = std::max ({ v.inc, inc, 1 });
         if (highest == v.highest) continue;
         v.highest = highest;
-        const float x = std::log2 (float (highest) * (1023 * 2.0f / 4294967296.0f)) + 0.02f;
+        const float x = same::log2 (float (highest) * (1023 * 2.0f / 4294967296.0f)) + 0.02f;
         v.level = clamp (int (std::ceil (x)), 0, Wavetable::levels - 1);
         v.fade = v.level >= Wavetable::levels - 1 ? 0 : std::max (0.0f, (x - float (v.level - 1) - 0.9f) * 10);
     }

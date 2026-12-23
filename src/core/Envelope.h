@@ -26,7 +26,7 @@ public:
             {
                 case Idle: return 0;
                 case Attack:
-                    if (! run (std::max (s.attack, 0.0005f), samples, rate)) return level = from + (1 - from) * shape (float (pos), s.curveA);
+                    if (! run (std::max (s.attack, 0.0005f), samples, rate)) return level = from + (1 - from) * bent (s.curveA);
                     level = 1; go (Hold);
                     break;
                 case Hold:
@@ -35,14 +35,14 @@ public:
                     go (Decay);
                     break;
                 case Decay:
-                    if (! run (s.decay, samples, rate)) return level = 1 + (s.sustain - 1) * shape (float (pos), s.curveD);
+                    if (! run (s.decay, samples, rate)) return level = 1 + (s.sustain - 1) * bent (s.curveD);
                     level = s.sustain; go (Sustain);
                     break;
                 case Sustain: // follows a level that moves, without a step
                     if (std::fabs (s.sustain - level) < 1e-6f) return level = s.sustain;
-                    return level += (s.sustain - level) * float (1 - std::exp (-samples / (rate * 0.005)));
+                    return level += (s.sustain - level) * float (1 - same::exp (-samples / (rate * 0.005)));
                 case Release:
-                    if (! run (std::max (s.release, 0.0005f), samples, rate)) return level = from * (1 - shape (float (pos), s.curveR));
+                    if (! run (std::max (s.release, 0.0005f), samples, rate)) return level = from * (1 - bent (s.curveR));
                     kill();
                     return 0;
             }
@@ -55,10 +55,18 @@ public:
     {
         if (std::fabs (c) < 0.005f) return x;
         const float k = c * 10;
-        return (1 - std::exp (-k * x)) / (1 - std::exp (-k));
+        return (1 - same::exp (-k * x)) / (1 - same::exp (-k));
     }
 
 private:
+    // shape() where the stage is. What the curve is divided by is kept: with fast steps this is asked for every sample.
+    float bent (float c) noexcept
+    {
+        if (std::fabs (c) < 0.005f) return float (pos);
+        const float k = c * 10;
+        if (k != curve) { curve = k; whole = 1 - same::exp (-k); }
+        return (1 - same::exp (-k * float (pos))) / whole;
+    }
     // Moves within the stage. True when it is over; samples is then what is left for the next one.
     bool run (float seconds, double& samples, double rate) noexcept
     {
@@ -70,7 +78,7 @@ private:
     void go (Stage s) noexcept { stage = s; pos = 0; from = level; }
 
     double pos = 0;
-    float level = 0, from = 0;
+    float level = 0, from = 0, curve = 0, whole = 1;
     Stage stage = Idle;
 };
 }

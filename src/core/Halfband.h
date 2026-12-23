@@ -12,15 +12,15 @@ template <int N> struct HalfbandCoefs
     {
         double k = std::tan ((1 - transition * 2) * kPi / 4);
         k *= k;
-        const double kk = std::pow (1 - k * k, 0.25), e = 0.5 * (1 - kk) / (1 + kk), e4 = e * e * e * e;
+        const double kk = same::pow (1 - k * k, 0.25), e = 0.5 * (1 - kk) / (1 + kk), e4 = e * e * e * e;
         const double q = e * (1 + e4 * (2 + e4 * (15 + 150 * e4)));
         const int order = N * 2 + 1;
         for (int i = 0; i < N; ++i)
         {
             double num = 0, den = 0.5;
-            for (int j = 0; j < 12; ++j) num += (j & 1 ? -1 : 1) * std::pow (q, j * (j + 1)) * std::sin ((2 * j + 1) * (i + 1) * kPi / order);
-            for (int j = 1; j < 12; ++j) den += (j & 1 ? -1 : 1) * std::pow (q, j * j) * std::cos (2 * j * (i + 1) * kPi / order);
-            const double w = num * std::pow (q, 0.25) / den, w2 = w * w;
+            for (int j = 0; j < 12; ++j) num += (j & 1 ? -1 : 1) * same::pow (q, j * (j + 1)) * std::sin ((2 * j + 1) * (i + 1) * kPi / order);
+            for (int j = 1; j < 12; ++j) den += (j & 1 ? -1 : 1) * same::pow (q, j * j) * std::cos (2 * j * (i + 1) * kPi / order);
+            const double w = num * same::pow (q, 0.25) / den, w2 = w * w;
             const double x = std::sqrt ((1 - w2 * k) * (1 - w2 / k)) / (1 + w2);
             c[i] = (1 - x) / (1 + x);
         }

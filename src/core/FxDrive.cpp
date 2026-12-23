@@ -16,7 +16,7 @@ float bend (int s, float x, float blend, const FxCurves* c) noexcept
         case Soft: return std::tanh (x);
         case Hard: return clamp (x, -1.0f, 1.0f);
         case Diode1: return shapeSample (Shaper::Diode, x);
-        case Diode2: { const float a = std::fabs (x), y = 1 - std::exp (-1.5f * a); return x > 0 ? y : -0.6f * std::tanh (1.6f * a); } // one diode each way, not the same
+        case Diode2: { const float a = std::fabs (x), y = 1 - same::exp (-1.5f * a); return x > 0 ? y : -0.6f * std::tanh (1.6f * a); } // one diode each way, not the same
         case Fold: return shapeSample (Shaper::Fold, x);
         case SineFold: return shapeSample (Shaper::SineFold, x);
         case ZeroSquare: return 0.5f * (std::tanh (6 * (x - 0.4f)) + std::tanh (6 * (x + 0.4f))); // a square with a step at zero
@@ -29,7 +29,7 @@ float bend (int s, float x, float blend, const FxCurves* c) noexcept
         default: return x;
     }
 }
-float driveGain (int s, float a) noexcept { return s == Rectify ? 1 + 2 * a : s == Downsample ? 1 : std::exp2 (6 * a); }
+float driveGain (int s, float a) noexcept { return s == Rectify ? 1 + 2 * a : s == Downsample ? 1 : same::exp2 (6 * a); }
 // Gives back to a sine at -3 dB the level it had, and says what an uneven shape adds to it.
 MakeUp makeUp (int s, float g, float offset, float blend, const FxCurves* c) noexcept
 {
@@ -75,7 +75,7 @@ private:
         gain.to (g, k, fresh); offset.to (o, k, fresh); after.to (up.gain * dbToGain (p[DriveLevel]), k, fresh); mean.to (shape == Downsample ? 0 : up.offset, k, fresh);
         blend.to (p[DriveBlend], k, fresh); mix.to (m, k, fresh);
         warp.to (Svf::warp (p[DriveFreq], fs * over), k, fresh); damp.to (1 / p[DriveQ], k, fresh); mode.to (p[DriveMode], k, fresh);
-        hold = float (over) * std::exp2 (a * float (7 + std::log2 (std::max (1.0, fs / 48000)))); // from the host's rate down to a few hundred hertz
+        hold = float (over) * same::exp2 (a * float (7 + same::log2 (std::max (1.0, fs / 48000)))); // from the host's rate down to a few hundred hertz
         leak = 2 * kPi * 5 / (fs * over);
     }
     V filter (V x) noexcept

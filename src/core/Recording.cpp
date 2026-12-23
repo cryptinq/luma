@@ -84,7 +84,7 @@ void RecordingOsc::step (const Sample& s, const UnisonLayout& u, const Recording
         const float gl = i < want ? u.left[i] : 0, gr = i < want ? u.right[i] : 0, gm = i < want ? u.gain[i] : 0;
         if (i < want) v.side = u.side[i];
         v.gl = blend >= 1 ? gl : lerp (v.fromL, gl, blend); v.gr = blend >= 1 ? gr : lerp (v.fromR, gr, blend); v.gm = blend >= 1 ? gm : lerp (v.fromM, gm, blend);
-        const double semis = double (i < want ? u.semis[i] : 0), speed = clamp (to.speed * (semis == 0 ? 1.0 : std::exp2 (semis / 12)) * s.rate() / rate, -256.0, 256.0);
+        const double semis = double (i < want ? u.semis[i] : 0), speed = clamp (to.speed * (semis == 0 ? 1.0 : same::exp2 (semis / 12)) * s.rate() / rate, -256.0, 256.0);
         if (born)
         {
             const bool back = to.speed < 0;

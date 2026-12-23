@@ -230,3 +230,12 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **La section 8.3 de `SPEC.md` (palette, police B612, bouton « flotteur ») est remplacée** par une apparence inspirée de Nova : fond presque noir, panneaux sans contour, un seul accent, boutons à arc avec le nom et la valeur à côté, interrupteurs en pastille, police Inter, une couleur par module et par modulateur. Le reste de 8.3 et tout 8.1, 8.2 et 8.4 restent valables : gestes, contraste d'au moins 4,5:1, animations réductibles, pas de faux métal.
 - **Contour réservé au clavier** : il montre où est le focus, et l'oscillateur en cours d'édition. Ce qui est en marche se lit à une teinte et à un texte de sa couleur.
 - **Ce qui est éteint perd sa couleur** : les boutons d'un module coupé passent au gris, sans descendre sous 4,5:1.
+
+## Le même son sur les trois systèmes
+
+- **Constat, sur macOS** : « Ghost Fleet » s'écartait de sa référence (−74 dB pour −80 demandés). Le dernier bit de `exp2f`, `expf` et `powf` dépend du système. Là où une comparaison décide (un pic du spectre, un grain de plus), un bit suffit à changer le son.
+- **Exponentielles, puissances et logarithmes en `float` passent par `same::`** (`core/Math.h`) : calculés en `double` puis arrondis, ils donnent le même résultat partout. Le cœur interdit aussi au compilateur de fusionner multiplication et addition (`-ffp-contract=off`). Aucune référence n'a été refaite : avec les derniers bits déplacés exprès, tous les rendus restent sous −108 dB.
+- **Premier nuage d'une note** : un grain qui finirait à l'instant même où la note commence n'est pas créé, à un dix-millième de sa durée près. Un bit de la densité décidait de son existence, et donc de tous les tirages suivants.
+- **Enregistrement lu depuis sa toute fin** : les 16 derniers échantillons sont lus, au lieu d'une boucle vide dont la position n'était pas un nombre.
+- **Formants maintenus sous une note très aiguë** : la place lue est bornée au spectre. Elle pouvait dépasser ce qu'un entier contient et faire planter l'hôte.
+- **Lecteur FLAC de JUCE** : un fichier abîmé fait déborder ses entiers. Il est compilé avec `-fwrapv`, qui définit ce débordement, et le contrôleur ne le signale plus pour ce seul fichier de JUCE. Tout le reste est contrôlé.

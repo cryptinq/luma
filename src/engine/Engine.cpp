@@ -418,7 +418,7 @@ void Engine::smoothParams (int samples) noexcept
     numMoved = 0;
     if (numMoving == 0) return;
     const auto& r = registry();
-    const float k = 1 - std::exp (-float (samples) / float (rate * 0.003));
+    const float k = 1 - same::exp (-float (samples) / float (rate * 0.003));
     for (int m = 0; m < numMoving;)
     {
         const size_t i = size_t (moving[size_t (m)]);
@@ -483,7 +483,7 @@ double syncedSeconds (double seconds, double bpm) noexcept
     double best = 1, distance = 1e9;
     for (double d : divisionBeats)
         for (double m : { 1.0, 1.5, 2.0 / 3 })
-            if (const double x = std::fabs (std::log (d * m / beats)); x < distance - 1e-9) { distance = x; best = d * m; }
+            if (const double x = std::fabs (same::log (d * m / beats)); x < distance - 1e-9) { distance = x; best = d * m; }
     return best * 60 / bpm;
 }
 
@@ -571,7 +571,7 @@ float Engine::notePitch (int key, int channel) const noexcept
     if (tuning) return tuning->at (key);
     if (! retuned) return float (key);
     const double f = retuner->frequency (clamp (key, 0, 127), lowerZone + upperZone > 0 ? -1 : channel);
-    return f > 0 && f < 1e5 ? float (69 + 12 * std::log2 (f / 440)) : float (key);
+    return f > 0 && f < 1e5 ? float (69 + 12 * same::log2 (f / 440)) : float (key);
 }
 bool Engine::plays (int key, int channel) const noexcept
 {
@@ -596,7 +596,7 @@ void Engine::tune() noexcept
     const bool given = ! tuning && retuner && base[MtsEsp] > 0.5f && retuner->connected();
     moved |= given != retuned; retuned = given;
     if (given && retuner->changed()) moved |= base[MtsNoteOn] < 0.5f;
-    if (base[P::A4] != a4) { a4 = base[P::A4]; a4Shift = 12 * std::log2 (a4 / 440); if (std::fabs (a4 - 440) < 1e-3f) a4Shift = 0; moved = true; }
+    if (base[P::A4] != a4) { a4 = base[P::A4]; a4Shift = 12 * same::log2 (a4 / 440); if (std::fabs (a4 - 440) < 1e-3f) a4Shift = 0; moved = true; }
     if (! moved) return;
     for (auto& v : voices)
         if (v.active) { v.pitchTo = notePitch (v.key, v.channel); if (v.at().glide >= 1) v.pitchFrom = v.pitchTo; v.still = 0; }
@@ -885,7 +885,7 @@ void Engine::drain (int offset) noexcept
 // How far a value held by hand goes in n samples: the same for every voice, so kept.
 float Engine::follow (int n) noexcept
 {
-    if (n != followLength || rate != followRate) { followLength = n; followRate = rate; followed = 1 - std::exp (-float (n) / float (rate * 0.003)); }
+    if (n != followLength || rate != followRate) { followLength = n; followRate = rate; followed = 1 - same::exp (-float (n) / float (rate * 0.003)); }
     return followed;
 }
 
@@ -995,7 +995,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         OscTargets to;
         to.on = on;
         const int kind = int (q[OscTuning]);
-        const float interval = kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
+        const float interval = kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * same::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
         const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + interval + q[OscFine] * 0.01f + q[OscCoarse];
         if (note != v.note[o]) { v.note[o] = note; v.frequency[o] = 440 * semitones (note - 69); }
         to.frequency = v.frequency[o];
@@ -1144,7 +1144,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
     const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
     if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
     const int kind = int (q[OscTuning]);
-    const float interval = (kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
+    const float interval = (kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * same::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
     const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] != TypeMultisample && int (q[RecSlicing]) == SliceKeys;
     const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]), pan = q[OscPan] + v.end().vary[VaryPan].value;
     const double age = v.end().age;

@@ -20,8 +20,8 @@ float ParamInfo::toReal (float n) const noexcept
     switch (curve)
     {
         case Curve::Linear:      return min + (max - min) * n;
-        case Curve::Exponential: return min * std::exp (n * octaves);
-        case Curve::Power:       return min + (max - min) * std::pow (n, skew);
+        case Curve::Exponential: return min * same::exp (n * octaves);
+        case Curve::Power:       return min + (max - min) * same::pow (n, skew);
         case Curve::Integer:
         case Curve::Choice:
         case Curve::Toggle:      return min + std::floor ((max - min) * n + 0.5f);
@@ -35,8 +35,8 @@ float ParamInfo::toNorm (float r) const noexcept
     if (r >= max) return 1;
     switch (curve)
     {
-        case Curve::Exponential: return std::log (r / min) / std::log (max / min);
-        case Curve::Power:       return std::pow ((r - min) / (max - min), 1 / skew);
+        case Curve::Exponential: return same::log (r / min) / same::log (max / min);
+        case Curve::Power:       return same::pow ((r - min) / (max - min), 1 / skew);
         default:                 return (r - min) / (max - min);
     }
 }
@@ -64,7 +64,7 @@ std::string ParamInfo::text (float norm) const
         case Unit::Hertz:     if (digits == 1) return format ("%.1f Hz", v);
                               return v >= 1000 ? format ("%.2f kHz", v / 1000) : v >= 100 ? format ("%.0f Hz", v) : v >= 10 ? format ("%.1f Hz", v) : format ("%.2f Hz", v);
         case Unit::Seconds:   return v >= 1 ? format ("%.2f s", v) : v >= 0.1f ? format ("%.0f ms", v * 1000) : format ("%.1f ms", v * 1000);
-        case Unit::Gain:      return v <= 1.6e-5f ? "-inf dB" : format ("%.1f dB", 20 * std::log10 (v));
+        case Unit::Gain:      return v <= 1.6e-5f ? "-inf dB" : format ("%.1f dB", 20 * same::log10 (v));
         case Unit::Bipolar:   return format ("%+.0f %%", v * 100);
         case Unit::Decibels:  return v <= -96 ? "-inf dB" : format ("%.1f dB", v);
         case Unit::Semitones: return format (curve == Curve::Integer ? "%+.0f st" : "%+.2f st", v);
@@ -146,13 +146,13 @@ bool ParamInfo::parse (std::string_view in, float& norm, double bpm) const
             if (! u.empty() && u[0] == 'd')
             {
                 if (decibels <= 0) return false;
-                v = std::pow (10, v / 20 / double (decibels));
+                v = same::pow (10, v / 20 / double (decibels));
                 break;
             }
             v /= 100;
             break;
         case Unit::Bipolar: v /= 100; break;
-        case Unit::Gain:    v = std::pow (10, v / 20); break;
+        case Unit::Gain:    v = same::pow (10, v / 20); break;
         case Unit::Hertz:   if (! u.empty() && u[0] == 'k') v *= 1000; break;
         case Unit::Seconds: if (u.empty() || u[0] == 'm') v /= 1000; break;
         case Unit::Pan:     v /= 100; if (! u.empty() && u[0] == 'l') v = -v; break;
@@ -171,7 +171,7 @@ struct Builder
     {
         ParamInfo p;
         p.id = std::move (id); p.name = std::move (name);
-        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? std::log (mx / mn) : 0;
+        p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? same::log (mx / mn) : 0;
         list.push_back (std::move (p));
         return list.back();
     }

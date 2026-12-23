@@ -133,7 +133,7 @@ private:
             read (double (s.phase) - std::floor (double (s.phase)), s, t, x0, y0);
             x = x0 + (x - x0) * w; y = y0 + (y - y0) * w;
         }
-        if (s.smooth > 0 && ! fresh) { const float k = float (1 - std::exp (-samples / (rate * double (s.smooth)))); x = out + (x - out) * k; y = outY + (y - outY) * k; }
+        if (s.smooth > 0 && ! fresh) { const float k = float (1 - same::exp (-samples / (rate * double (s.smooth)))); x = out + (x - out) * k; y = outY + (y - outY) * k; }
         fresh = false;
         out = x; outY = y;
     }

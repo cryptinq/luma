@@ -172,7 +172,7 @@ void change (float* x, Harmonics what, int from, uint64_t seed)
         case Harmonics::RandomAmplitude: for (int h = 1; h < H; ++h) a[size_t (h)] = r.uni() / float (h); break;
         case Harmonics::RandomPhase: for (int h = 1; h < H; ++h) p[size_t (h)] = float (kPi) * r.bi(); break;
         case Harmonics::ZeroPhase: std::fill (p.begin(), p.end(), 0.0f); break;
-        case Harmonics::Fade: for (int h = 2; h <= H; ++h) a[size_t (h)] *= std::pow (float (h), -0.5f); break; // 3 dB per octave
+        case Harmonics::Fade: for (int h = 2; h <= H; ++h) a[size_t (h)] *= same::pow (float (h), -0.5f); break; // 3 dB per octave
         default: return;
     }
     synthesise (s, x);

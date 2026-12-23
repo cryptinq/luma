@@ -51,7 +51,7 @@ class ShifterFx final : public Effect
         up.to (std::sqrt (p[ShiftBalance]), n, fresh); down.to (std::sqrt (1 - p[ShiftBalance]), n, fresh);
         double s = p[ShiftSync] > 0.5f ? fxDivisionBeats (int (p[ShiftDivision]) + delayDivisions) * 60 / c.bpm : double (p[ShiftTime]);
         while (s > longest) s /= 2;
-        const float to = std::max (2.0f, float (s * fs)), k = 1 - std::exp (-float (n) / float (fs * 0.06));
+        const float to = std::max (2.0f, float (s * fs)), k = 1 - same::exp (-float (n) / float (fs * 0.06));
         time.to (fresh || std::fabs (to - time.v) < 0.5f ? to : time.v + (to - time.v) * k, n, fresh);
         // Both bands together can be louder than what came in: the repeats never grow, and they end.
         feedback.to (p[ShiftFeedback] * 0.99f / (std::sqrt (p[ShiftBalance]) + std::sqrt (1 - p[ShiftBalance])), n, fresh);
@@ -96,7 +96,7 @@ class ConvolutionFx final : public Effect
         if (want != now && swing <= 0) { if (now) feed = 0; now = want; engine.clear(); }
         dswing = (want != now ? -1.0f : 1.0f) / float (fs * 0.005); // another response: this one goes out first
         engine.setLength (p[ConvLength]);
-        const float to = float (double (p[ConvPre]) * fs), k = 1 - std::exp (-float (n) / float (fs * 0.06));
+        const float to = float (double (p[ConvPre]) * fs), k = 1 - same::exp (-float (n) / float (fs * 0.06));
         before.to (fresh || std::fabs (to - before.v) < 0.5f ? to : before.v + (to - before.v) * k, n, fresh);
         low.to (Svf::warp (p[ConvLow], fs), n, fresh); high.to (Svf::warp (p[ConvHigh], fs), n, fresh);
         gain.to (dbToGain (p[ConvGain]), n, fresh);
@@ -145,7 +145,7 @@ class UtilityFx final : public Effect
         // One matrix for polarity, exchange, width, balance and gain: a switch glides through it.
         float m[4] { same * il, other * ir, other * il, same * ir };
         if (p[UtilSwap] > 0.5f) { std::swap (m[0], m[1]); std::swap (m[2], m[3]); }
-        const float k = fresh ? 1 : 1 - std::exp (-float (n) / float (fs * 0.004));
+        const float k = fresh ? 1 : 1 - same::exp (-float (n) / float (fs * 0.004));
         const auto glide = [&] (Ramp& r, float to) { r.to (r.v + (to - r.v) * k, n, fresh); };
         for (int i = 0; i < 4; ++i) glide (matrix[i], m[i] * g * (i < 2 ? a : b));
         glide (mono, p[UtilMono]); glide (direct, p[UtilDc]);
@@ -153,7 +153,7 @@ class UtilityFx final : public Effect
         glide (lows, p[UtilLow] > 20.01f ? 1.0f : 0.0f); glide (highs, p[UtilHigh] < 19990.0f ? 1.0f : 0.0f);
         monoAt.to (Svf::warp (p[UtilMonoFreq], fs), n, fresh);
         low.to (Svf::warp (p[UtilLow], fs), n, fresh); high.to (Svf::warp (p[UtilHigh], fs), n, fresh);
-        slowly = 1 - std::exp (-2 * float (kPi) * 5 / float (fs));
+        slowly = 1 - same::exp (-2 * float (kPi) * 5 / float (fs));
     }
     void render (float* l, float* r, int n) noexcept override
     {
