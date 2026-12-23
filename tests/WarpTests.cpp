@@ -51,6 +51,11 @@ TEST_CASE ("Warps: every mode sounds, stays bounded, changes the wave and does n
             set (e, "osc_b_level", 0); set (e, "osc_c_level", 0); set (e, "sub_level", rest ? 0.3f : 0); set (e, "noise_level", rest ? 0.3f : 0);
             return render (e, 48000, 0.25, block, { { 0, 0.2, 57 } });
         };
+        if (WarpMode::isSpectral (m)) // for spectra alone, tests/GrainTests.cpp: a wavetable is left as it is
+        {
+            CHECK (analysis::differenceDb (play (0, 512, 0).l, play (m, 512, 0.85f).l) <= -300);
+            continue;
+        }
         const auto only = play (m, 512, 0.5f, false);
         const auto alone = analysis::level (only.l.data() + 4800, 4800);
         const auto plain = play (0, 512, 0), y = play (m, 512, 0.85f), z = play (m, 37, 0.85f);

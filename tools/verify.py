@@ -74,6 +74,15 @@ MEASURES = [
     (9, "sample_tuning", "<=", 1, "cents"),
     (9, "sample_blocks", "<=", -100, "dB"),
     (9, "click_sample_change", "<=", -60, "dB"),
+    (10, "granular_neutral", "<=", -50, "dB"),
+    (10, "spectral_neutral", "<=", -40, "dB"),
+    (10, "cpu_grains", "<=", 25, "% of a core"),
+    (10, "cpu_spectral", "<=", 25, "% of a core"),
+    (10, "cpu_spectral_start", "<=", 100, "% of the time of a block"),
+    (10, "granular_blocks", "<=", -100, "dB"),
+    (10, "spectral_blocks", "<=", -100, "dB"),
+    (10, "click_granular", "<=", -60, "dB"),
+    (10, "click_spectral", "<=", -60, "dB"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)

@@ -113,6 +113,24 @@ TEST_CASE ("Grains and spectra: speed and pitch are apart", "[quick]")
     }
 }
 
+TEST_CASE ("Without key tracking, the pitch wheel acts when it is asked to", "[quick]")
+{
+    const auto s = made (48000, 3, [] (double t) { return 0.4 * std::sin (2 * kPi * 500 * t); });
+    for (int type : { P::TypeSample, P::TypeGranular, P::TypeSpectral })
+        for (bool follows : { false, true })
+        {
+            CAPTURE (type, follows);
+            Engine e; Patch p; p.recordings[0].sample = s;
+            put (e, P::osc (0, P::OscType), float (type)); put (e, P::osc (0, P::OscKeyTrack), 0); put (e, P::osc (0, P::RecBend), follows ? 1.0f : 0.0f); put (e, P::BendUp, 2); put (e, P::osc (0, P::GrnLength), 0.2f); put (e, P::osc (0, P::GrnRandPosition), 0);
+            e.setPatch (p); e.prepare (48000);
+            std::vector<float> l (96000), r (96000);
+            const MidiEvent on[] = { { 0, 0x90, 72, 100 }, { 0, 0xE0, 127, 127 } };
+            for (int pos = 0; pos < 96000; pos += 480) e.process (l.data() + pos, r.data() + pos, 480, on, pos == 0 ? 2 : 0, {});
+            const double hz = follows ? 500 * std::exp2 (2.0 / 12) : 500;
+            CHECK (std::fabs (analysis::cents (analysis::pitch (l.data() + 24000, 32768, 48000, hz), hz)) < 12);
+        }
+}
+
 TEST_CASE ("Grains: what each one draws", "[quick]")
 {
     const auto s = made (48000, 2, [] (double t) { return 0.4 * std::sin (2 * kPi * 500 * t); });
