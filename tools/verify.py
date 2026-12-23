@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 SYSTEM = platform.system()  # Linux, Darwin, Windows
 EXE = ".exe" if SYSTEM == "Windows" else ""
-DONE_PHASE = 10  # last phase whose criteria are met; raised at the end of each phase
+DONE_PHASE = 11  # last phase whose criteria are met; raised at the end of each phase
 
 # (phase, measure, comparison, threshold, unit). The thresholds are those of SPEC 5.2 and of the
 # phases' exit criteria. The tests hold the same numbers: a difference is a failure.

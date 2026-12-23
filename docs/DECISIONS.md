@@ -196,4 +196,9 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Automations d'un clip** : elles tiennent leur paramètre tant que le clip joue, puis le réglage revient.
 - **Enregistrement** : le thread audio dépose les notes entendues dans une file sans verrou ; l'interface les ajoute au clip, en une seule étape d'annulation.
 - **Hasard** : il dépend de la position dans le morceau. Rejouer le même passage donne les mêmes notes.
+- **Notes liées** : une liaison prolonge la note jusque dans le pas suivant, puis la relâche trois échantillons après son début, pour que la voix enchaîne sans nouvelle attaque.
+- **Répétitions** : comptées depuis le premier pas entendu, pas depuis le début du morceau.
+- **Vitesse en hertz** : les pas se suivent à la cadence du moment. Ils ne sont pas calés sur la grille du morceau, qui n'existe pas en hertz.
+- **Mesures** : leur début vient du DAW quand il le donne. Un morceau à 7/8 ou un changement de mesure ne décale donc pas les départs calés.
+- **Pédale** : elle tient les touches de l'arpégiateur, pas les notes qu'il joue. Les voix hors de sa zone sont tenues normalement.
 - **Sortie MIDI** : ce que jouent l'arpégiateur et les clips, avec le décalage exact de chaque note dans le bloc.
