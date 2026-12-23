@@ -87,6 +87,10 @@ MEASURES = [
     (11, "sequence_jumps", "<=", 1, "samples"),
     (11, "sequence_blocks", "<=", -100, "dB"),
     (11, "sequence_fuzz", "<=", 0, "faults"),
+    (12, "tuning_files", "<=", 1, "cents"),
+    (12, "mpe", "<=", 1, "cents"),
+    (12, "text_contrast", ">=", 4.5, ":1"),
+    (12, "accessible_controls", "<=", 0, "without"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)

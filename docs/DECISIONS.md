@@ -204,3 +204,13 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Sortie MIDI** : ce que jouent l'arpégiateur et les clips, avec le décalage exact de chaque note dans le bloc.
 - **N7, sauts** : l'arpégiateur et les clips ne reprennent pas une note en son milieu. Quand un saut tombe dans un pas déjà commencé, le scénario exige le silence jusqu'au pas suivant ; auparavant il attendait la fin d'une note jamais commencée.
 - **N10, clics** : la recherche porte sur le fondu réel du changement (12 ms) et plus sur 20 ms, où l'attaque d'un accord joué juste avant la demande passait pour un clic (9,7 dB, reproduit hors temps réel). Le seuil n'a pas changé. Contrôle sur 498 changements simulés : 2,1 dB au pire avec le fondu, 60 dB et 232 dépassements si le son est coupé net au même endroit.
+
+## Phase 12 : finition
+
+- **Accordage, La et MPE appartiennent au projet**, pas au preset : changer de son ne désaccorde pas un morceau.
+- **Formats d'accordage** : Scala (`.scl` et `.kbm`), SysEx MTS et MTS-ESP. Le format `.tun` n'est pas lu : il n'est pas demandé et sa définition est floue.
+- **MPE coupé par défaut**, car il change le sens des canaux MIDI. Un message de configuration MPE le met en marche tout seul.
+- **Mode « Steps »** : une octave divisée en pas égaux. Il réutilise les potentiomètres d'octave et de demi-ton, avec d'autres noms.
+- **Glisser vers le DAW** : la dernière minute jouée est gardée à partir du moment où une fenêtre a été ouverte, pour ne rien coûter à un projet qui ne s'en sert pas.
+- **Contenu calculé à la demande** : tables, bruits et salles ne sont fabriqués qu'à leur première utilisation, hors du thread audio.
+- **Texte des contrôles inactifs** : assez clair pour rester à 4,5:1. C'est le disque qui s'estompe, pas le nom.
