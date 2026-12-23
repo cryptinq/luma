@@ -29,6 +29,7 @@ struct Engine::Motion
     Envelope env[numEnvs];
     houle::Lfo lfo[numLfos];
     double glide = 1; // 0 -> 1
+    double age = 0;   // since the note began, seconds
     float fade = 1;   // stolen: goes down to 0 within a few milliseconds
     Glide pressure;
     Glide filterOn[numFilters], series, toFilters[numSources]; // switches, turned within a few milliseconds
@@ -48,7 +49,7 @@ struct Engine::Motion
     {
         std::copy (m.env, m.env + numEnvs, env);
         for (int l = 0; l < numLfos; ++l) if (lfos >> l & 1) lfo[l] = m.lfo[l];
-        glide = m.glide; fade = m.fade; pressure = m.pressure; series = m.series;
+        glide = m.glide; age = m.age; fade = m.fade; pressure = m.pressure; series = m.series;
         std::copy (m.filterOn, m.filterOn + numFilters, filterOn);
         std::copy (m.toFilters, m.toFilters + numSources, toFilters);
         std::copy (m.vary, m.vary + VaryTime, vary);
@@ -63,6 +64,26 @@ struct Engine::Shared
     bool turning = true;
 };
 
+// The recordings that one note plays in an oscillator. Those of the note before may still be on their way out.
+struct Engine::Reader
+{
+    struct Layer
+    {
+        RecordingOsc osc;
+        const Sample* sample = nullptr;            // null: free
+        const Zone* zone = nullptr;                // null: a recording alone
+        float from = 0, to = 1;                    // the part of it that is played
+        double born = 0;                           // age of the note when it began
+        float level = 1;                           // of the zone, velocity included
+        bool leaving = false, waits = true;        // waits: for its turn to begin
+    };
+    std::array<Layer, size_t (Instrument::layers) * 3> layers; // two notes on their way out, and this one
+    double released = -1;                          // age of the note when its key went up
+    bool on = false;                               // the oscillator was switched on
+    bool sounding() const noexcept { for (auto& l : layers) if (l.sample) return true; return false; }
+    void rest() noexcept { for (auto& l : layers) { l.sample = nullptr; l.osc.rest(); } }
+};
+
 struct Engine::Voice
 {
     Motion motion[2];            // where the step begins, where it ends: they change places after each step
@@ -71,6 +92,11 @@ struct Engine::Voice
     const Motion& at() const noexcept { return motion[now]; }
     Motion& end() noexcept { return motion[now ^ 1]; }
     WavetableOsc osc[numOscs], sub;
+    Reader reader[numOscs];
+    bool reads[numOscs] {};                    // recordings, instead of a wavetable
+    bool sounds (int o) const noexcept { return reads[o] ? reader[o].sounding() : osc[o].sounding(); }
+    bool closing (int o) const noexcept { if (! reads[o]) return osc[o].closing(); for (auto& l : reader[o].layers) if (l.sample && l.osc.closing()) return true; return false; }
+    int warpMode (int o, int slot) const noexcept { if (! reads[o]) return osc[o].warpMode (slot); for (auto& l : reader[o].layers) if (l.sample && ! l.waits) return l.osc.warpMode (slot); return 0; }
     SamplePlayer noise;
     bool noiseOn = false;                      // switched on during the note: it starts then
     UnisonSettings unison[numOscs];
@@ -81,6 +107,7 @@ struct Engine::Voice
     int channel = 0, key = -1, varyStep = 0;
     float pitchFrom = 60, pitchTo = 60;
     float velocity = 0, each = 0;
+    uint32_t turn = 0;                         // of the recordings that take turns
     bool active = false, held = false, sustained = false, stale = true;
     uint64_t born = 0, released = 0;
     float gain = 0, dgain = 0;   // amplitude of the voice
@@ -99,7 +126,7 @@ struct Engine::Voice
     // Steps since something moved that no route moves: the settings, the pitch, the switches. From the
     // third one, what depends on them alone is not computed again. With fast modulation, that is most of it.
     int still = 0;
-    float bend = 0, pitch = 60;
+    float bend = 0, pitch = 60, glided = 60;   // glided: the key alone
     uint32_t sounding = 0;
     UnisonLayout one = layoutUnison ({});
 };
@@ -153,12 +180,16 @@ void Engine::setPatch (const Patch& p)
     if (const auto now = drawnSlot.latest(); ! now || *now != p.drawn) drawnSlot.publish (std::make_shared<const DrawnSet> (p.drawn));
     if (noiseSlot.latest() != p.noise) noiseSlot.publish (p.noise);
     for (size_t i = 0; i < tableSlots.size(); ++i)
+    {
         if (tableSlots[i].latest() != p.tables[i]) tableSlots[i].publish (p.tables[i]);
+        if (const auto now = recordingSlots[i].latest(); ! now || ! (*now == p.recordings[i])) recordingSlots[i].publish (std::make_shared<const Recordings> (p.recordings[i]));
+    }
 }
 void Engine::collect()
 {
     planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect();
     for (auto& s : tableSlots) s.collect();
+    for (auto& s : recordingSlots) s.collect();
     for (auto& s : remapSlots) s.collect();
 }
 
@@ -180,16 +211,19 @@ void Engine::reset() noexcept
     {
         for (auto& e : v.at().env) e.kill();
         v.active = v.held = v.sustained = v.dying = false;
+        for (auto& r : v.reader) r.rest(); // what they read may be gone
     }
     shared[0] = Shared();
     shared[0].bend.jump (0.5f);
     shared[1] = shared[0];
     for (auto& d : dirty) d.store (~0ull);
     for (auto& s : tableSlots) s.adopt();
+    for (auto& s : recordingSlots) s.adopt();
     for (int i = 0; i < int (remapSlots.size()); ++i) adoptCurves (i);
     noiseSlot.adopt(); drawnSlot.adopt();
     for (int o = 0; o < numFades; ++o) { tableFade[o] = tableFadeAt[o] = 1; tableFadeSlope[o] = 0; }
     pickUpChanges (true);
+    for (int o = 0; o < numOscs; ++o) oscType[o] = int (base[osc (o, OscType)]);
     applyQuality();
     racks.reset();
     place (shared[0], 1); shared[1] = shared[0];
@@ -202,7 +236,7 @@ void Engine::reset() noexcept
     globalSources[Source::PitchBend] = 0.5f;
     stackSize = 0; last = nullptr;
     random.seed (1);
-    time = order = notes = 0; stepLeft = 0; numMoved = 0; quiet = false;
+    played.fill (0); time = order = notes = 0; stepLeft = 0; numMoved = 0; quiet = false;
     idle = 1ll << 40; // silent for long: the first values given by the host are taken as they are
     pedal = alternate = false; bend = 0;
     volume = real[MasterVolume]; volumeStep = 0;
@@ -225,6 +259,7 @@ void Engine::setOversampling (int factor) noexcept
     {
         v.still = 0;
         for (auto& o : v.osc) o.prepare (rate * factor);
+        for (auto& r : v.reader) for (auto& l : r.layers) l.osc.prepare (rate * factor, factor > 1);
         v.sub.prepare (rate * factor); v.noise.prepare (rate * factor, factor > 1);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
     }
@@ -497,6 +532,7 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
         std::fill (std::begin (v->lastOut), std::end (v->lastOut), 0.0f);
         for (int s = Source::OscA; s <= Source::Filter2; ++s) v->src[size_t (s)] = 0.5f;
         v->noise.rest();
+        for (auto& r : v->reader) r.rest();
         v->at().series.jump (base[FilterSeries]);
     }
 
@@ -543,6 +579,17 @@ void Engine::play (int channel, int key, float velocity, bool tied) noexcept
             Random fixed; fixed.seed (uint64_t (o) + 7);
             v->osc[o].start (q[OscPhase] / 360, q[OscPhaseRandom], memory == 2 ? fixed : random);
         }
+    // Each key takes its turns for itself: two keys in alternation do not always meet the same recording.
+    auto& turn = played[size_t (key & 127)];
+    v->turn = turn ? turn : uint32_t (notes);
+    turn = v->turn + 1;
+    for (int o = 0; o < numOscs; ++o)
+    {
+        v->reads[o] = oscType[o] != TypeWavetable;
+        v->reader[o].released = -1;
+        v->reader[o].on = base[osc (o, OscOn)] > 0.5f;
+        if (v->reads[o] && v->reader[o].on && (! keep || ! connected || ! v->reader[o].sounding())) startReader (*v, o, keep);
+    }
     if (! keep) v->sub.start (p[sub (SubPhase)] / 360, 0, random);
     // A recording starts again with each note, even when a voice goes from one to the next.
     float from01 = p[noise (NoiseStart)] + random.uni() * p[noise (NoiseStartRandom)];
@@ -563,6 +610,7 @@ void Engine::releaseVoice (Voice& v, float velocity) noexcept
     v.released = ++order;
     v.src[Source::ReleaseVelocity] = velocity;
     for (auto& e : v.at().env) e.release();
+    for (auto& r : v.reader) if (r.released < 0) r.released = v.at().age;
     prime (v);
 }
 
@@ -650,6 +698,7 @@ void Engine::moveOn (Voice& v, Motion& m, int n, int ahead) noexcept
     for (int l = 0; l < numLfos; ++l)
         if ((plan->lfosUsed >> l & 1) && ! sharedLfo (l)) advanceLfo (m.lfo[l], l, p, n, ahead);
     const float k = follow (n);
+    m.age += n / rate;
     m.pressure.move (k);
     if (v.still > 2) return;
     for (int i = 0; i < VaryTime; ++i) { m.vary[i].goal = p[vary (v.varyStep, i)]; m.vary[i].move (k); }
@@ -701,7 +750,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     if (v.stale) { v.v = base; v.stale = false; v.still = 0; applyRoutes (plan->voice, v.src.data(), p, v.each); }
     uint32_t sounding = 0;
     bool closing = false;
-    for (int o = 0; o < numOscs; ++o) { sounding |= uint32_t (v.osc[o].sounding()) << o; closing |= v.osc[o].closing(); }
+    for (int o = 0; o < numOscs; ++o) { sounding |= uint32_t (v.sounds (o)) << o; closing |= v.closing (o); }
     sounding |= uint32_t (v.sub.sounding()) << SourceSub | uint32_t (v.noise.sounding()) << SourceNoise;
     const bool calm = tablesStill && ! closing && ! (plan->touched & ModPlan::Other) && sounding == v.sounding && bend == v.bend && ! v.fresh && ! v.dying && (v.still > 2 || v.at().settled());
     v.still = calm ? std::min (v.still + 1, 4) : 0;
@@ -723,10 +772,12 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     const float bendRange = bend >= 0 ? p[BendUp] : p[BendDown];
     const float glided = v.end().glide >= 1 ? v.pitchTo : lerp (v.pitchFrom, v.pitchTo, Envelope::shape (float (v.end().glide), p[PortaCurve]));
     if (v.still <= 2) v.pitch = glided + bend * bendRange + p[MainTuning] + v.end().vary[VaryTune].value * 0.01f;
+    v.glided = glided;
     const float pitch = v.pitch;
 
     for (int o = 0; o < numOscs; ++o)
     {
+        if (v.reads[o]) { stepReader (v, o, pitch, n); continue; }
         if (v.still > 2 && ! (plan->touched >> o & 1) && (! (sounding >> o & 1) || v.osc[o].steady())) { v.osc[o].hold(); continue; }
         const float* q = p + osc (o, 0);
         const Wavetable* t = tableSlots[size_t (o)].get();
@@ -807,6 +858,113 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     v.dgain = (gain - v.gain) / float (n * oversampling);
 }
 
+// The recordings that a note plays: one, one of its slices, or the zones of an instrument.
+void Engine::startReader (Voice& v, int o, bool keep) noexcept
+{
+    auto& r = v.reader[o];
+    const auto* what = recordingSlots[size_t (o)].get();
+    const float* q = v.v.data() + osc (o, 0);
+    r.released = -1;
+    for (auto& l : r.layers) if (l.sample) l.leaving = true;
+    if (! what) return;
+    const auto add = [&] (const Sample& s, const Zone* zone, float from, float to, float level)
+    {
+        Reader::Layer* free = nullptr;
+        for (auto& l : r.layers) if (! l.sample) { free = &l; break; }
+        if (! free) for (auto& l : r.layers) if (l.leaving) { free = &l; break; }
+        if (! free) return;
+        auto& l = *free;
+        l.sample = &s; l.zone = zone; l.from = from; l.to = to; l.level = level; l.born = v.at().age; l.leaving = false; l.waits = true;
+        l.osc.start (0, q[RecRandom], random, keep);
+    };
+    if (oscType[o] == TypeSample)
+    {
+        if (! what->sample) return;
+        float from = 0, to = 1;
+        if (const int slicing = int (q[RecSlicing]); slicing != SliceOff && ! what->slices.empty())
+        {
+            const int count = int (what->slices.size()), i = slicing == SliceKeys ? v.key - int (q[RecSliceKey]) : std::min (count - 1, int (q[RecSlice] * float (count)));
+            if (i < 0 || i >= count) return;    // no slice on this key
+            from = what->slices[size_t (i)];
+            if (q[RecSliceToEnd] < 0.5f && i + 1 < count) to = what->slices[size_t (i + 1)];
+        }
+        add (*what->sample, nullptr, from, to, 1);
+        return;
+    }
+    if (! what->instrument) return;
+    const Zone* found[Instrument::layers];
+    const int velocity = clamp (int (std::lround (v.velocity * 127)), 1, 127), key = clamp (int (std::lround (float (v.key) + q[SetTimbre])), 0, 127);
+    const int n = what->instrument->find (key, velocity, random.uni(), v.turn, found);
+    for (int i = 0; i < n; ++i)
+    {
+        const float track = found[i]->velocity * q[SetVelocity], loud = track >= 0 ? v.velocity : 1 - v.velocity;
+        add (*found[i]->sample, found[i], found[i]->start, std::max (found[i]->start, found[i]->end), found[i]->gain * lerp (1.0f, loud * loud, std::fabs (track)));
+    }
+    if (n > 0) shownZones[size_t (o)].store (int (found[0] - what->instrument->zones.data()), std::memory_order_relaxed);
+}
+
+void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
+{
+    auto& r = v.reader[o];
+    const float* q = v.v.data() + osc (o, 0);
+    const bool on = q[OscOn] > 0.5f;
+    if (on != r.on) { r.on = on; if (on && ! r.sounding()) startReader (v, o, true); }
+    if (! r.sounding()) return;
+    const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
+    if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
+    const int tuning = int (q[OscTuning]);
+    const float interval = (tuning == 0 ? q[OscOctave] * 12 + q[OscSemi] : 12 * std::log2 (tuning == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
+    const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] == TypeSample && int (q[RecSlicing]) == SliceKeys;
+    const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]), pan = q[OscPan] + v.end().vary[VaryPan].value;
+    const double age = v.end().age;
+    RecordingTargets to;
+    for (int w = 0; w < 2; ++w) { to.warp.mode[w] = int (q[warp (w, WarpKind)]); to.warp.amount[w] = q[warp (w, WarpAmount)]; to.warp.var[w] = q[warp (w, WarpVar)]; }
+    to.warp.spread = q[OscWarpSpread];
+    to.frequency = 440 * semitones ((tracks ? pitch : 60.0f) + interval - 69);
+    float place = -1;
+    for (auto& l : r.layers)
+    {
+        if (! l.sample) continue;
+        if (! l.waits && ! l.osc.sounding()) { l.sample = nullptr; continue; } // it came to its end
+        const auto* z = l.zone;
+        float gain = l.level, side = pan;
+        to.on = on && ! l.leaving;
+        if (! z)
+        {
+            // A key that plays a slice plays it as it was recorded.
+            const float root = q[RecRoot], length = l.to - l.from;
+            to.speed = double (semitones ((slices ? root : tracks ? pitch : 60.0f) + interval - root));
+            to.start = l.from + q[RecStart] * length; to.end = l.from + q[RecEnd] * length;
+            to.loopStart = l.from + q[RecLoopStart] * length; to.loopEnd = l.from + q[RecLoopEnd] * length;
+            to.fade = q[RecFade]; to.mode = int (q[RecMode]); to.leave = q[RecLeave] > 0.5f && r.released >= 0;
+        }
+        else
+        {
+            const ZoneEnvelope own { q[SetDelay], q[SetAttack], q[SetHold], q[SetDecay], q[SetSustain], q[SetRelease] };
+            const auto& env = q[SetOwnEnv] > 0.5f ? own : z->env;
+            const double t = age - l.born, up = r.released < 0 || z->loop == Zone::OneShot ? -1.0 : std::max (0.0, r.released - l.born);
+            if (l.waits && t < double (env.delay)) { if (up >= 0) l.sample = nullptr; continue; }
+            gain *= env.at (t, up);
+            if (up >= 0 && t - up >= double (std::max (0.001f, env.release))) to.on = false;
+            side += z->pan;
+            // The zone says how much the keys matter; the settings and the wheel act in full.
+            const float keys = tracks ? v.glided : 60.0f;
+            to.speed = double (semitones (clamp ((keys - z->root) * z->track + z->tune + interval + (tracks ? pitch - keys : 0.0f), -240.0f, 240.0f)));
+            to.start = l.from; to.end = l.to; to.loopStart = z->loopStart; to.loopEnd = z->loopEnd; to.fade = 0;
+            to.mode = z->loops() ? int (ReadMode::Forward) : int (ReadMode::OneShot);
+            to.leave = z->loop == Zone::Sustain && up >= 0;
+        }
+        to.speed *= double (q[RecSpeed]);
+        side = clamp (side, -1.0f, 1.0f);
+        to.left = g * gain * std::min (1.0f, 1 - side); to.right = g * gain * std::min (1.0f, 1 + side);
+        l.osc.step (*l.sample, v.layout[o], to, n * oversampling);
+        l.waits = false;
+        if (! l.osc.sounding()) { l.sample = nullptr; continue; }
+        if (! l.leaving) place = l.osc.shownPlace (*l.sample);
+    }
+    if (&v == last) shownPlaces[size_t (o)].store (place, std::memory_order_relaxed);
+}
+
 void Engine::routeVoice (Voice& v, int n) noexcept
 {
     const float* p = v.v.data();
@@ -830,7 +988,7 @@ void Engine::routeVoice (Voice& v, int n) noexcept
     for (int o = 0; o < numSources; ++o)
     {
         // Silent and off: straight to where it should be, for when it comes back.
-        const bool rests = o < numOscs ? ! v.osc[o].sounding() : o == SourceSub ? ! v.sub.sounding() : ! v.noise.sounding();
+        const bool rests = o < numOscs ? ! v.sounds (o) : o == SourceSub ? ! v.sub.sounding() : ! v.noise.sounding();
         if (rests) { for (auto& r : v.send[o]) r = {}; for (auto& r : v.to[o]) r = {}; v.goes[o] = 0; v.away[o] = true; continue; }
         const bool snap = v.fresh || v.away[o] || v.still == 3;
         v.away[o] = false;
@@ -884,12 +1042,12 @@ void Engine::beginStep() noexcept
     for (int o = 0; o < numFades; ++o)
     {
         const bool table = o < numOscs;
-        bool other = ! swapping && (table ? tableSlots[size_t (o)].changed() : noiseSlot.changed()) && ! asked(); // in this order: what belongs to the next sound comes after its announcement
+        bool other = ! swapping && (table ? tableSlots[size_t (o)].changed() || recordingSlots[size_t (o)].changed() || int (base[osc (o, OscType)]) != oscType[o] : noiseSlot.changed()) && ! asked(); // in this order: what belongs to the next sound comes after its announcement
         for (int w = 0; w < 2 && table && ! swapping; ++w) // so is a drawn curve, when it is heard
             if (remapSlots[size_t (o * 2 + w)].changed())
             {
                 bool used = false;
-                for (auto& v : voices) used |= v.active && v.osc[o].sounding() && WarpMode::isRemap (v.osc[o].warpMode (w));
+                for (auto& v : voices) used |= v.active && v.sounds (o) && WarpMode::isRemap (v.warpMode (o, w));
                 if (used) other = true; else adoptCurves (o * 2 + w);
             }
         const float slope = float (1 / (rate * 0.005));
@@ -898,7 +1056,24 @@ void Engine::beginStep() noexcept
         f = clamp (f + tableFadeSlope[o] * float (n), 0.0f, 1.0f);
         if (tableFadeSlope[o] < 0 && (f == 0 || idle > 0))
         {
-            if (table) { tableSlots[size_t (o)].adopt(); adoptCurves (o * 2); adoptCurves (o * 2 + 1); }
+            if (table)
+            {
+                tableSlots[size_t (o)].adopt(); adoptCurves (o * 2); adoptCurves (o * 2 + 1);
+                const int type = int (base[osc (o, OscType)]);
+                const auto* before = recordingSlots[size_t (o)].get(); // compared after: another one may come at any time
+                recordingSlots[size_t (o)].adopt();
+                const bool turned = type != oscType[o], other2 = recordingSlots[size_t (o)].get() != before;
+                oscType[o] = type;
+                if (turned || other2)
+                    for (auto& v : voices)
+                    {
+                        const bool playing = v.active && v.reader[o].on;
+                        v.reader[o].rest();
+                        if (turned) { v.osc[o].rest(); if (type == TypeWavetable) v.osc[o].start (0, 0, random); }
+                        v.reads[o] = type != TypeWavetable; v.still = 0;
+                        if (playing && v.reads[o] && v.reader[o].released < 0) startReader (v, o, true); // the notes that are held hear the new one
+                    }
+            }
             else if (const auto* s = noiseSlot.adopt()) for (auto& v : voices) if (v.active && v.noise.sounding()) { v.noise.rest(); v.noise.start (*s, 0, true); }
             tableFadeAt[o] = f; tableFadeSlope[o] = 0;
         }
@@ -974,8 +1149,8 @@ void Engine::arrange (Voice& v) noexcept
     uint32_t needs[numNodes] {};
     v.heard = plan->audioRate ? (1u << numNodes) - 1 : 0;
     for (int o = 0; o < numOscs; ++o)
-        for (int w = 0; w < 2 && v.osc[o].sounding(); ++w)
-            if (const int from = WarpMode::source (v.osc[o].warpMode (w)); from >= 0 && from != o) { needs[o] |= 1u << from; v.heard |= 1u << from; }
+        for (int w = 0; w < 2 && v.sounds (o); ++w)
+            if (const int from = WarpMode::source (v.warpMode (o, w)); from >= 0 && from != o) { needs[o] |= 1u << from; v.heard |= 1u << from; }
     v.loops = false;
     if (v.heard == 0) { for (int i = 0; i < numNodes; ++i) v.order[i] = i; return; }
     for (int f = 0; f < numFilters; ++f)
@@ -1028,7 +1203,7 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
         {
             const Wavetable* t = part < NodeSub ? tableSlots[size_t (part)].get() : subTable.get();
             const Sample* s = noiseSlot.get();
-            if (part < NodeSub ? ! t || ! v.osc[part].sounding() : part == NodeSub ? ! v.sub.sounding() : ! s || ! v.noise.sounding()) continue;
+            if (part < NodeSub ? ! t || ! v.sounds (part) : part == NodeSub ? ! v.sub.sounding() : ! s || ! v.noise.sounding()) continue;
             float own[2][kMaxSegment];
             float *l = b.x[0][0] + from, *r = b.x[0][1] + from;
             // The usual case: all of it to the main mix, as it is.
@@ -1038,10 +1213,11 @@ void Engine::renderParts (Voice& v, Parts& b, int from, int n) noexcept
             {
                 std::array<const float*, 2> mod {};
                 for (int w = 0; w < 2; ++w)
-                    if (const int src = WarpMode::source (v.osc[part].warpMode (w)); src >= 0 && src != part)
+                    if (const int src = WarpMode::source (v.warpMode (part, w)); src >= 0 && src != part)
                         mod[size_t (w)] = done >> src & 1 ? b.node[src] + from : n == 1 ? &v.lastOut[src] : silence;
-                v.osc[part].render (*t, l, r, mono, n, mod);
-                if (&v == last) std::copy (v.osc[part].phase(), v.osc[part].phase() + kMaxUnison, lastPhases[part].begin());
+                if (v.reads[part]) { for (auto& a : v.reader[part].layers) if (a.sample && ! a.waits) a.osc.render (*a.sample, l, r, mono, n, mod); }
+                else v.osc[part].render (*t, l, r, mono, n, mod);
+                if (&v == last && ! v.reads[part]) std::copy (v.osc[part].phase(), v.osc[part].phase() + kMaxUnison, lastPhases[part].begin());
             }
             else if (part == NodeSub) v.sub.render (*t, l, r, mono, n);
             else v.noise.render (*s, l, r, mono, n);
@@ -1235,6 +1411,7 @@ void Engine::show() noexcept
 {
     if (! last || ! last->active) for (auto& c : shownCutoffs) c.store (0, std::memory_order_relaxed);
     const bool sounding = last && last->active;
+    if (! sounding) for (auto& x : shownPlaces) x.store (-1, std::memory_order_relaxed);
     for (auto& e : plan->voice) shownValues[size_t (e.dest)].store (sounding ? last->v[size_t (e.dest)] : base[size_t (e.dest)], std::memory_order_relaxed);
     for (auto& e : plan->global) shownValues[size_t (e.dest)].store (real[size_t (e.dest)], std::memory_order_relaxed);
     for (int s = 0; s < Source::Count; ++s) shownSources[size_t (s)].store (globalSources[size_t (s)], std::memory_order_relaxed);

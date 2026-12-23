@@ -37,6 +37,7 @@ private:
     void showModes();
     void editCurve();
     int osc, slot, mode = -1;
+    bool recordings = false;             // the oscillator reads some, instead of a wavetable
     Push name, curve;
     Floater amount, var;
 };

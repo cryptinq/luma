@@ -48,7 +48,7 @@ Copy copy (const Sound& s, int m)
     Copy c;
     c.from = m;
     for (int i = 0; i < size (m); ++i) c.values.push_back (s.values[size_t (first (m) + i)]);
-    if (m <= OscC) { c.table = patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) c.curves[s] = patch.remaps[size_t (m) * 2 + s]; }
+    if (m <= OscC) { c.recordings = patch.recordings[size_t (m)]; c.table = patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) c.curves[s] = patch.remaps[size_t (m) * 2 + s]; }
     if (m == Noise) c.noise = patch.noise;
     if (m == Filter1 || m == Filter2) c.drawn = patch.drawn[size_t (m - Filter1)];
     if (m >= Fx1) { c.effect = patch.fx.slots[size_t (m - Fx1)]; c.effect.lanes = {}; } // what a splitter holds is not its own
@@ -82,7 +82,7 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
     }
     p.edit ([&] (Patch& q)
     {
-        if (m <= OscC) { q.tables[size_t (m)] = c.table; for (size_t s = 0; s < 2; ++s) q.remaps[size_t (m) * 2 + s] = c.curves[s]; }
+        if (m <= OscC) { q.recordings[size_t (m)] = c.recordings; q.tables[size_t (m)] = c.table; for (size_t s = 0; s < 2; ++s) q.remaps[size_t (m) * 2 + s] = c.curves[s]; }
         if (m == Noise) q.noise = c.noise;
         if ((m == Filter1 || m == Filter2) && c.drawn) q.drawn[size_t (m - Filter1)] = c.drawn;
         if (m >= Fx1) { auto& slot = q.fx.slots[size_t (m - Fx1)]; auto lanes = std::move (slot.lanes); slot = c.effect; slot.lanes = std::move (lanes); }
@@ -116,7 +116,7 @@ void initialise (Processor& p, int m)
     const Patch fresh;
     p.edit ([&] (Patch& q)
     {
-        if (m <= OscC) { q.tables[size_t (m)] = fresh.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) q.remaps[size_t (m) * 2 + s] = fresh.remaps[0]; }
+        if (m <= OscC) { q.recordings[size_t (m)] = {}; q.tables[size_t (m)] = fresh.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) q.remaps[size_t (m) * 2 + s] = fresh.remaps[0]; }
         if (m == Noise) q.noise = fresh.noise;
         if (m == Filter1 || m == Filter2) q.drawn[size_t (m - Filter1)] = fresh.drawn[size_t (m - Filter1)];
         if (m >= Fx1) { auto& slot = q.fx.slots[size_t (m - Fx1)]; const FxPatch::Slot usual; slot.curves = usual.curves; slot.impulse = usual.impulse; slot.drawn = usual.drawn; }
@@ -142,7 +142,7 @@ void swapOscs (Processor& p, int a, int b)
     const auto other = [&] (int v, int base) { return v == base + a ? base + b : v == base + b ? base + a : v; };
     p.edit ([&] (Patch& q)
     {
-        std::swap (q.tables[size_t (a)], q.tables[size_t (b)]);
+        std::swap (q.tables[size_t (a)], q.tables[size_t (b)]); std::swap (q.recordings[size_t (a)], q.recordings[size_t (b)]);
         for (size_t s = 0; s < 2; ++s) std::swap (q.remaps[size_t (a) * 2 + s], q.remaps[size_t (b) * 2 + s]);
         for (auto& r : q.routes)
         {

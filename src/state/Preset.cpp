@@ -24,8 +24,9 @@ juce::Result savePreset (const juce::File& f, const Sound& s, bool embed)
 {
     juce::MemoryBlock b;
     Extras e;
-    e.embed = embed;
+    e.embed = e.complete = embed;
     write (s, e, b);
+    if (b.getSize() > size_t (1) << 30) return juce::Result::fail ("With its content inside, this preset would take more than 1 GB. Save it with its content named only.");
     if (! f.getParentDirectory().createDirectory()) return juce::Result::fail ("The folder " + f.getParentDirectory().getFullPathName() + " cannot be created.");
     // Through a temporary file: a full disk does not destroy what was there.
     if (! f.replaceWithData (b.getData(), b.getSize())) return juce::Result::fail ("The preset could not be written to " + f.getFullPathName() + ". Is the disk full, or protected?");

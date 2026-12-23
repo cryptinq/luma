@@ -8,7 +8,7 @@
 namespace houle
 {
 enum class Curve { Linear, Exponential, Power, Integer, Choice, Toggle };
-enum class Unit { None, Percent, Bipolar, Gain, Hertz, Seconds, Decibels, Semitones, Cents, Degrees, Octaves, Pan, Ratio, Bpm };
+enum class Unit { None, Percent, Bipolar, Gain, Hertz, Seconds, Decibels, Semitones, Cents, Degrees, Octaves, Pan, Ratio, Bpm, Key };
 enum class Scope { Voice, Global };
 
 struct ParamInfo

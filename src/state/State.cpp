@@ -1,5 +1,6 @@
 #include "state/State.h"
 #include "state/Factory.h"
+#include "state/InstrumentFile.h"
 #include "state/SampleFile.h"
 #include "state/TableFile.h"
 #include "plugin/Processor.h"
@@ -324,6 +325,32 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
         tables.add (v);
     }
     root->setProperty ("tables", tables);
+    // The recordings of the oscillators. An instrument that is large is only named.
+    std::array<bool, P::numOscs> carried {}, whole {};
+    juce::Array<var> recordings;
+    for (size_t i = 0; i < p.recordings.size(); ++i)
+    {
+        const auto& x = p.recordings[i];
+        if (! x.sample && ! x.instrument) continue;
+        auto* o = new Object(); var v (o);
+        o->setProperty ("osc", int (i));
+        if (x.sample)
+        {
+            const auto file = extras.embed ? juce::String() : fileOfSample ("Samples", *x.sample);
+            if (file.isNotEmpty()) o->setProperty ("file", file); else carried[i] = true;
+            juce::Array<var> slices; for (float s : x.slices) slices.add (double (s));
+            if (! slices.isEmpty()) o->setProperty ("slices", slices);
+        }
+        if (x.instrument)
+        {
+            whole[i] = ! x.instrument->zones.empty() && (x.instrument->file.empty() || (extras.embed && x.instrument->missing == 0 && (extras.complete || x.instrument->memory() <= largestEmbedded)));
+            o->setProperty ("instrumentName", utf8 (x.instrument->name));
+            if (! x.instrument->file.empty()) o->setProperty ("instrument", utf8 (x.instrument->file));
+            if (! x.instrument->folder.empty()) o->setProperty ("instrumentFolder", utf8 (x.instrument->folder));
+        }
+        recordings.add (v);
+    }
+    root->setProperty ("recordings", recordings);
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
@@ -343,6 +370,12 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
             for (float x : images) w.writeFloat (x);
             chunk (s, "WAVT", w.getData(), w.getDataSize());
         }
+    for (size_t i = 0; i < p.recordings.size(); ++i)
+    {
+        if (carried[i]) sampleChunk (s, "SAMP", int (i), *p.recordings[i].sample);
+        juce::MemoryBlock all;
+        if (whole[i] && encodeInstrument (*p.recordings[i].instrument, all)) { juce::MemoryOutputStream w; w.writeInt (int (i)); w.write (all.getData(), all.getSize()); chunk (s, "INST", w.getData(), w.getDataSize()); }
+    }
     if (p.noise && ! computed && noiseFile.isEmpty()) sampleChunk (s, "NOIS", -1, *p.noise);
     for (int i : impulses) sampleChunk (s, "IMPU", i, *p.fx.slots[size_t (i)].impulse);
 }
@@ -385,6 +418,24 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             const auto at = size_t (w.getPosition());
             if (auto noise = decodeSample (bytes + at, size_t (n) - at, name)) out.patch.noise = std::move (noise);
             else return false;
+        }
+        if (std::memcmp (tag, "SAMP", 4) == 0)
+        {
+            juce::MemoryInputStream w (bytes, size_t (n), false);
+            const int o = w.readInt();
+            const auto name = w.readString();
+            const auto at = size_t (w.getPosition());
+            auto x = decodeSample (bytes + at, size_t (n) - at, name);
+            if (! x) return false;
+            if (o >= 0 && o < P::numOscs) out.patch.recordings[size_t (o)].sample = std::move (x);
+        }
+        if (std::memcmp (tag, "INST", 4) == 0 && n > 4)
+        {
+            juce::MemoryInputStream w (bytes, size_t (n), false);
+            const int o = w.readInt();
+            auto x = decodeInstrument (bytes + 4, size_t (n) - 4);
+            if (! x) return false;
+            if (o >= 0 && o < P::numOscs) out.patch.recordings[size_t (o)].instrument = std::move (x);
         }
         if (std::memcmp (tag, "IMPU", 4) == 0)
         {
@@ -481,6 +532,37 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             const auto ours = v["factory"].toString(), file = v["file"].toString();
             auto t = ours.isNotEmpty() ? factory::table (ours.toStdString()) : loadTable (fileAt (file)).table;
             if (t) p.tables[size_t (o)] = std::move (t); else missing.add ("the wavetable " + (ours.isNotEmpty() ? ours + notInThisVersion : file));
+        }
+    if (const auto* a = root["recordings"].getArray())
+        for (auto& v : *a)
+        {
+            const int o = int (v.getProperty ("osc", -1));
+            if (o < 0 || o >= P::numOscs) continue;
+            auto& x = p.recordings[size_t (o)];
+            if (const auto file = v["file"].toString(); file.isNotEmpty())
+            {
+                juce::String error;
+                if (auto t = loadSample (fileAt (file), error, longestSample)) x.sample = t; else missing.add ("the recording " + file);
+            }
+            float last = 0;
+            if (const auto* s = v["slices"].getArray(); s && x.sample) for (auto& q : *s) if (x.slices.size() < 128) x.slices.push_back (last = number (q, last, 1, last));
+            if (! x.slices.empty()) x.slices[0] = 0;
+            if (const auto place = v["instrument"].toString(); place.isNotEmpty() && ! x.instrument)
+            {
+                const auto f = findInstrument (place);
+                const auto folder = v["instrumentFolder"].toString();
+                auto t = loadInstrument (f, findFolder (folder));
+                if (! t.missing.isEmpty()) missing.add (juce::String (t.missing.size()) + " recordings of " + f.getFileName());
+                else if (! t.instrument) missing.add ("the instrument " + place);
+                if (t.instrument) x.instrument = t.instrument;
+                else
+                {
+                    // Remembered, so that it can be looked for elsewhere and is not lost when the project is saved again.
+                    auto lost = std::make_shared<Instrument>();
+                    lost->name = v["instrumentName"].toString().substring (0, 200).toStdString(); lost->file = place.toStdString(); lost->folder = folder.toStdString();
+                    x.instrument = std::move (lost);
+                }
+            }
         }
     p.velocity = toShape (root["velocityCurve"], Route::straight());
     p.note = toShape (root["noteCurve"], Route::straight());

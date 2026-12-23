@@ -1,3 +1,4 @@
+#include "core/PostWarp.h"
 #include "ui/Sources.h"
 #include "core/Warp.h"
 #include "state/SampleFile.h"
@@ -37,11 +38,18 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
     menu.addSeparator();
     addPresets (ui, menu, state::moduleFolder (m, slot < 0 ? -1 : ui.patch().fx.slots[size_t (slot)].type), at, [&ui, m, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {
-        module::Copy part;
-        juce::StringArray missing;
-        const auto r = state::loadModule (f, part, missing);
-        if (r.wasOk() && module::takes (ui.p, m, part)) { module::paste (ui.p, m, part, false); if (missing.isEmpty()) return; }
-        if (c) tell (ui, r.failed() ? r.getErrorMessage() : missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + missing.joinIntoString (", "), *c);
+        // It may hold an instrument of a few hundred megabytes.
+        ui.inBackground ([&ui, m, c, f]() -> std::function<void()>
+        {
+            struct Read { module::Copy part; juce::StringArray missing; juce::Result result = juce::Result::ok(); };
+            auto r = std::make_shared<Read>();
+            r->result = state::loadModule (f, r->part, r->missing);
+            return [&ui, m, c, r]
+            {
+                if (r->result.wasOk() && module::takes (ui.p, m, r->part)) { module::paste (ui.p, m, r->part, false); if (r->missing.isEmpty()) return; }
+                if (c) tell (ui, r->result.failed() ? r->result.getErrorMessage() : r->missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + r->missing.joinIntoString (", "), *c);
+            };
+        }, [&ui, c] { if (c) tell (ui, "There is not enough memory for this preset", *c); });
     }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
     menu.addSeparator();
     addLock (ui, menu, slot < 0 ? m : int (module::Effects));
@@ -108,11 +116,13 @@ void WarpSlot::tick()
 {
     const auto& q = ui.p.parameter (P::osc (osc, P::warp (slot, P::WarpKind)));
     const int m = int (q.info().toReal (q.getValue()) + 0.5f);
-    if (m == mode) return;
-    mode = m;
+    const bool reads = ui.p.parameter (P::osc (osc, P::OscType)).getValue() > 0;
+    if (m == mode && reads == recordings) return;
+    mode = m; recordings = reads;
     const auto& i = warpInfo (m);
-    name.setButtonText (i.name);
-    amount.setEnabled (m != WarpMode::Off); amount.repaint();
+    const bool heard = m != WarpMode::Off && (! reads || PostWarp::fits (m)); // some only make sense on a cycle
+    name.setButtonText (heard || m == WarpMode::Off ? juce::String (i.name) : juce::String (i.name) + " (off)");
+    amount.setEnabled (heard); amount.repaint();
     var.setCaption (i.var);
     var.setVisible (*i.var != 0);
     curve.setVisible (WarpMode::isRemap (m));
@@ -136,10 +146,11 @@ void WarpSlot::showModes()
     for (auto& group : groups)
     {
         sub.clear();
+        const auto suits = [&] (int m) { return ! recordings || PostWarp::fits (m); };
         for (int m = 1; m < WarpMode::Count; ++m)
-            if (group == warpInfo (m).group && (WarpMode::source (m) != osc || group == "PD")) // only PD makes sense on oneself
+            if (suits (m) && group == warpInfo (m).group && (WarpMode::source (m) != osc || group == "PD")) // only PD makes sense on oneself
                 sub.addItem (warpInfo (m).name, true, m == mode, [this, m] { choose (m); });
-        menu.addSubMenu (group, sub, true, nullptr, mode > 0 && group == warpInfo (mode).group);
+        if (sub.getNumItems() > 0) menu.addSubMenu (group, sub, true, nullptr, mode > 0 && group == warpInfo (mode).group);
     }
     ui.showMenu (menu, name);
 }

@@ -3,6 +3,7 @@
 #include "core/Filter.h"
 #include "core/Halfband.h"
 #include "core/Oscillator.h"
+#include "core/Recording.h"
 #include "core/Sample.h"
 #include "core/Slot.h"
 #include "engine/Events.h"
@@ -50,6 +51,8 @@ public:
     // Level of each strip of the mixer since the last question: the sources, the filters, then the four mixes.
     void setMetering (bool on) noexcept { metering.store (on, std::memory_order_relaxed); }
     float shownStrip (int s) noexcept { return stripPeaks[size_t (s)].exchange (0, std::memory_order_relaxed); }
+    float shownPlace (int osc) const noexcept { return shownPlaces[size_t (osc)].load (std::memory_order_relaxed); } // in the recording it reads, -1: none
+    int shownZone (int osc) const noexcept { return shownZones[size_t (osc)].load (std::memory_order_relaxed); }       // the last one played, -1: none
     float shownPeak (int channel) noexcept { return peak[channel].exchange (0, std::memory_order_relaxed); }
     float shownCutoff (int f) const noexcept { return shownCutoffs[size_t (f)].load (std::memory_order_relaxed); } // key tracking included, 0: no voice
     float bpm() const noexcept { return shownBpm.load (std::memory_order_relaxed); }
@@ -85,6 +88,9 @@ private:
     void moveOn (Voice&, Motion&, int samples, int ahead) noexcept;
     void moveOn (Shared&, int samples, int ahead) noexcept;
     void stepVoice (Voice&, int samples) noexcept;
+    struct Reader;
+    void startReader (Voice&, int osc, bool keep) noexcept; // the recordings of a note
+    void stepReader (Voice&, int osc, float pitch, int samples) noexcept;
     void smoothParams (int samples) noexcept;
     void adoptCurves (int slot) noexcept;
     void setBase (size_t param, float value) noexcept;
@@ -125,6 +131,8 @@ private:
 
     Slot<ModPlan> planSlot;
     std::array<Slot<Wavetable>, P::numOscs> tableSlots;
+    std::array<Slot<Recordings>, P::numOscs> recordingSlots;
+    int oscType[P::numOscs] {};                    // what is heard: a change waits for silence
     const ModPlan* plan = nullptr;
     Slot<Sample> noiseSlot;
     using DrawnSet = std::array<std::shared_ptr<const DrawnFilter>, P::numFilters>;
@@ -155,6 +163,7 @@ private:
     int oversampling = 2;
     std::atomic<bool> offline { false };
     uint64_t time = 0, order = 0, notes = 0;
+    std::array<uint32_t, 128> played {};         // the turn of each key, 0: not played yet
     int stepLength = kTick, stepLeft = 0;
     int64_t idle = 0;
     float volume = 0, volumeStep = 0;
@@ -183,6 +192,8 @@ private:
     std::array<std::atomic<float>, kNumLfos> shownLfo {};
     std::array<std::array<std::atomic<float>, 2>, kNumLfos> shownOuts {};
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
+    std::array<std::atomic<float>, P::numOscs> shownPlaces { -1.0f, -1.0f, -1.0f };
+    std::array<std::atomic<int>, P::numOscs> shownZones {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};
     std::atomic<float> peak[2] {};
     std::atomic<bool> loud { false };

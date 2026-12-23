@@ -1,7 +1,29 @@
 #include "Helpers.h"
+#include "core/Recording.h"
 #include <catch2/catch_approx.hpp>
 #include <functional>
 using namespace houle;
+
+static void playRecording (Patch& p, int osc)
+{
+    static const auto sweep = [] (double from, double to)
+    {
+        std::vector<float> x (48000);
+        double phase = 0;
+        for (size_t i = 0; i < x.size(); ++i) { phase += from * std::pow (to / from, double (i) / 48000) / 48000; x[i] = float (0.5 * std::sin (6.283185307179586 * phase)); }
+        auto y = x;
+        return Sample::create ("sweep", 48000, std::move (x), std::move (y));
+    };
+    static const auto up = sweep (200, 1600), down = sweep (1900, 300);
+    static const auto instrument = []
+    {
+        auto i = std::make_shared<Instrument>();
+        for (int k = 0; k < 2; ++k) { Zone z; z.sample = k ? down : up; z.lowKey = k ? 61 : 0; z.highKey = k ? 127 : 60; z.env.attack = 0.1f; i->zones.push_back (z); }
+        return i;
+    }();
+    auto& r = p.recordings[size_t (osc)];
+    r.sample = up; r.instrument = instrument; r.slices = recording::grid (*up, 100);
+}
 
 // Plays a few notes in a setting where the parameter d matters. change: what is done to it.
 static std::vector<float> playAround (int d, int variant, const std::function<void (Engine&, Patch&)>& change)
@@ -25,7 +47,20 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         put (P::osc (o, P::OscUnison), 4);
         if (which >= P::OscTuning && which <= P::OscRatioDown) put (P::osc (o, P::OscTuning), which == P::OscHarmonic || which == P::OscTuning ? 1.0f : 2.0f);
         if (which == P::OscTuning) put (P::osc (o, P::OscHarmonic), 3);
-        if (which >= P::OscWarp) // each in turn: the first slot, the second, then the spread
+        if (which >= P::OscType) // a recording that changes all along, or two for the keys below and above 60
+        {
+            playRecording (p, o);
+            const auto rec = [&] (int k, float real) { put (P::osc (o, k), real); };
+            if (which != P::OscType) rec (P::OscType, float (which >= P::SetTimbre ? P::TypeMultisample : P::TypeSample));
+            rec (P::RecMode, float (which == P::RecEnd || which == P::RecMode ? ReadMode::OneShot : ReadMode::Forward));
+            rec (P::RecLoopStart, 0.05f); rec (P::RecLoopEnd, 0.2f);
+            if (which == P::RecEnd) rec (P::RecSpeed, 3); // the notes reach the end
+            if (which == P::RecSliceKey || which == P::RecSliceToEnd) rec (P::RecSlicing, P::SliceKeys);
+            if (which == P::RecSlice) rec (P::RecSlicing, P::SliceOne);
+            if (which >= P::SetDelay) { rec (P::SetOwnEnv, 1); rec (P::SetAttack, 0.05f); rec (P::SetHold, 0.05f); rec (P::SetDecay, 0.1f); rec (P::SetSustain, 0.4f); rec (P::SetRelease, 0.1f); }
+            put (P::env (0, P::EnvRelease), 0.5f);
+        }
+        else if (which >= P::OscWarp) // each in turn: the first slot, the second, then the spread
         {
             const int slot = which < P::OscWarp2 ? 0 : 1;
             put (P::osc (o, P::warp (slot, P::WarpKind)), P::warp (slot, P::WarpVar) == which ? float (WarpMode::LowPass) : float (WarpMode::Bend));

@@ -17,6 +17,23 @@ inline bool makeSound (houle::Processor& p, const juce::String& name)
     using namespace houle;
     const auto put = [&] (int i, float real) { p.setParam (i, registry()[size_t (i)].toNorm (real)); };
     if (name == "init") return true;
+    if (name == "samples") // a recording cut in slices, one that loops, and an instrument with zones
+    {
+        const auto strokes = [] (double hz, int count)
+        {
+            std::vector<float> x (96000);
+            for (size_t i = 0; i < x.size(); ++i) { const double t = double (i) / 48000, u = std::fmod (t * count / 2, 1.0), k = std::floor (t * count / 2); x[i] = float (0.7 * std::exp (-u * 4) * std::sin (2 * kPi * hz * (1 + 0.25 * k) * t)); }
+            auto y = x;
+            return Sample::create ("Strokes", 48000, std::move (x), std::move (y));
+        };
+        auto keys = std::make_shared<Instrument>(); keys->name = "Keys";
+        for (int i = 0; i < 6; ++i) { Zone z; z.sample = strokes (110 * std::exp2 (i / 2.0), 1); z.root = float (45 + 6 * i); z.lowKey = i ? 42 + 6 * i : 0; z.highKey = i < 5 ? 47 + 6 * i : 127; z.lowVelocity = 0; z.highVelocity = i % 2 ? 127 : 90; keys->zones.push_back (z); if (i % 2 == 0) { z.lowVelocity = 91; z.highVelocity = 127; keys->zones.push_back (z); } }
+        p.edit ([&] (Patch& x) { x.recordings[0].sample = strokes (220, 8); x.recordings[0].slices = recording::grid (*x.recordings[0].sample, 8); x.recordings[1].sample = strokes (110, 1); x.recordings[2].instrument = keys; });
+        for (int o = 0; o < 3; ++o) { put (P::osc (o, P::OscOn), 1); put (P::osc (o, P::OscType), o < 2 ? P::TypeSample : P::TypeMultisample); }
+        put (P::osc (0, P::RecSlicing), P::SliceKeys);
+        put (P::osc (1, P::RecMode), ReadMode::Forward); put (P::osc (1, P::RecLoopStart), 0.2f); put (P::osc (1, P::RecLoopEnd), 0.6f); put (P::osc (1, P::RecFade), 0.3f);
+        return true;
+    }
     if (name == "macro") // macro 1 is the only thing that opens the level
     {
         put (P::osc (0, P::OscLevel), 0);

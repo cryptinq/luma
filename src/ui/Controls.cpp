@@ -33,6 +33,7 @@ void Floater::tick()
 juce::Rectangle<float> Floater::disc() const
 {
     auto area = getLocalBounds().toFloat();
+    if (flat()) return area.withTrimmedTop (12).reduced (0.5f);
     area.removeFromBottom (caption.isEmpty() || compact() ? 12.0f : 24.0f);
     const float d = juce::jmin (area.getWidth(), area.getHeight()) - 8;
     return area.withSizeKeepingCentre (d, d);
@@ -46,8 +47,40 @@ float Floater::step (bool fine) const
 // Angle, from the top, at which the rim crosses a level.
 static float rimAngle (float level) { return std::acos (juce::jlimit (-1.0f, 1.0f, 2 * level - 1)); }
 
+void Floater::paintField (juce::Graphics& g)
+{
+    const auto d = disc();
+    const float v = param.getValue(), strength = isEnabled() && (! ui.dragging || param.info().modulatable) ? 1.0f : 0.35f;
+    g.setColour (theme::dim.withMultipliedAlpha (strength)); g.setFont (theme::label (10.5f));
+    g.drawText (caption, getLocalBounds().removeFromTop (12), juce::Justification::centred, false);
+    juce::Path shape; shape.addRoundedRectangle (d, 3);
+    g.setColour (theme::well); g.fillPath (shape);
+    {
+        const juce::Graphics::ScopedSaveState s (g);
+        g.reduceClipRegion (shape);
+        g.setColour (theme::wave.withAlpha (0.28f * strength)); g.fillRect (d.withWidth (d.getWidth() * v));
+        if (ui.isModulated (param.index)) { g.setColour (theme::text); g.fillRect (d.getX() + d.getWidth() * ui.now (param.index) - 0.75f, d.getY(), 1.5f, d.getHeight()); }
+        const auto lines = ui.routesTo (param.index);
+        const float each = d.getWidth() / float (std::max<size_t> (1, lines.size()));
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            const float amount = ui.p.parameter (P::matrix (lines[k])).info().toReal (ui.p.parameter (P::matrix (lines[k])).getValue());
+            const auto& r = ui.patch().routes[size_t (lines[k])];
+            g.setColour (sourceColour (r.source).withAlpha (r.on ? 1.0f : 0.3f));
+            g.fillRect (d.getX() + float (k) * each, d.getBottom() - (overRim ? 4.0f : 3.0f), std::max (3.0f, (each - 1) * std::min (1.0f, std::fabs (amount))), 4.0f);
+        }
+    }
+    const bool here = ui.dragging && ui.hovered == param.index, offered = ui.dragging && param.info().modulatable;
+    g.setColour (offered ? sourceColour (ui.dragging) : hasKeyboardFocus (false) || ui.p.learning() == param.index ? theme::action : isMouseOver (true) ? theme::dim : theme::line);
+    g.strokePath (shape, juce::PathStrokeType (here ? 2.5f : 1.0f));
+    g.setColour (theme::text.withMultipliedAlpha (strength)); g.setFont (theme::value (10));
+    auto text = line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0);
+    if (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) > d.getWidth() - 2) text = text.upToFirstOccurrenceOf (" ", false, false); // the unit goes first
+    g.drawText (text, d.toNearestInt(), juce::Justification::centred, false);
+}
 void Floater::paint (juce::Graphics& g)
 {
+    if (flat()) { paintField (g); return; }
     auto area = getLocalBounds().toFloat();
     const auto valueRow = area.removeFromBottom (12), captionRow = compact() ? valueRow : area.removeFromBottom (caption.isEmpty() ? 0.0f : 12.0f);
     const bool showValue = ! compact() || isMouseOver (true) || gesture || hasKeyboardFocus (false);
@@ -114,6 +147,12 @@ void Floater::paint (juce::Graphics& g)
 int Floater::lineAt (juce::Point<float> p)
 {
     const auto d = disc();
+    if (flat())
+    {
+        const auto lines = ui.routesTo (param.index);
+        if (lines.empty() || p.y < d.getBottom() - 5 || ! getLocalBounds().toFloat().contains (p)) return -1;
+        return lines[size_t (juce::jlimit (0, int (lines.size()) - 1, int ((p.x - d.getX()) / d.getWidth() * float (lines.size()))))];
+    }
     const auto c = p - d.getCentre();
     const float r = c.getDistanceFromOrigin() - d.getWidth() / 2;
     if (r < -1.5f || r > 9) return -1;

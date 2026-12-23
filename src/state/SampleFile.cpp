@@ -3,14 +3,19 @@
 
 namespace houle::state
 {
-static std::shared_ptr<const Sample> decode (std::unique_ptr<juce::InputStream> in, const juce::String& name, double longest, juce::int64 most, double rate, juce::String& error)
+static std::shared_ptr<const Sample> decode (std::unique_ptr<juce::InputStream> in, const juce::String& name, double longest, juce::int64 most, double rate, juce::String& error, sfz::Loop* said = nullptr)
 {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (std::move (in)));
     if (! r || r->lengthInSamples <= 0 || ! (r->sampleRate >= 100 && r->sampleRate <= 1e6) || r->numChannels == 0) { error = "This file cannot be read as audio."; return {}; }
-    if (r->lengthInSamples > most || double (r->lengthInSamples) > longest * r->sampleRate) { error = "This file is too long (" + juce::String (int (longest)) + " s at most)."; return {}; }
+    if (r->lengthInSamples > most || double (r->lengthInSamples) > longest * r->sampleRate) { error = "This file is too long (" + juce::String (int (std::min (longest, double (most) / r->sampleRate))) + " s at most at this rate)."; return {}; }
     const int n = int (r->lengthInSamples);
+    if (const auto& m = r->metadataValues; said)
+    {
+        if (m.getValue ("NumSampleLoops", "0").getIntValue() > 0) { said->start = m.getValue ("Loop0Start", "-1").getDoubleValue(); said->end = m.getValue ("Loop0End", "-1").getDoubleValue(); }
+        if (const int key = m.getValue ("MidiUnityNote", "-1").getIntValue(); key > 0 && key < 128) { said->root = key; said->tune = -100.0 * double (m.getValue ("MidiPitchFraction", "0").getLargeIntValue()) / 4294967296.0; }
+    }
     juce::AudioBuffer<float> b (2, n);
     b.clear();
     if (! r->read (&b, 0, n, 0, true, true)) { error = "This file is damaged."; return {}; }
@@ -23,11 +28,11 @@ static std::shared_ptr<const Sample> decode (std::unique_ptr<juce::InputStream> 
     return Sample::create (name.toStdString(), rate > 0 ? rate : r->sampleRate, std::move (side[0]), std::move (side[1]));
 }
 
-std::shared_ptr<const Sample> loadSample (const juce::File& f, juce::String& error, double longest)
+std::shared_ptr<const Sample> loadSample (const juce::File& f, juce::String& error, double longest, sfz::Loop* said)
 {
     auto in = f.createInputStream();
     if (! in) { error = "This file cannot be opened."; return {}; }
-    return decode (std::move (in), f.getFileNameWithoutExtension(), longest, mostSamples, 0, error);
+    return decode (std::move (in), f.getFileNameWithoutExtension(), longest, mostSamples, 0, error, said);
 }
 std::shared_ptr<const Sample> decodeSample (const void* data, size_t size, const juce::String& name)
 {

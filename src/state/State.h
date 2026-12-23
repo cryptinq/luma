@@ -8,6 +8,7 @@ namespace houle { struct Sound; struct About; }
 //   META  always the first one: name, category, tags, author, notes, in JSON
 //   JSON  structured data, parameters by identifier
 //   WAVT  one embedded wavetable: index of the oscillator, name, 32-bit samples
+//   SAMP  the recording of an oscillator, INST its instrument: index of the oscillator, then what it is made of
 //   NOIS  the noise, when it comes from a file: name, FLAC
 // Unknown chunks are skipped, so that an older version opens a newer file as well as it can.
 namespace houle::state
@@ -23,6 +24,7 @@ struct Extras // saved with the project, not with the sound
     std::array<int, 128> controllers;
     juce::StringArray locks;             // names of the locked modules
     bool embed = true;                   // writing: wavetables and noises that are files of the user's folder too
+    bool complete = false;               // writing: instruments too large for a project go inside as well
     juce::StringArray missing;           // reading: what the sound asks for and cannot be found
     Extras() { controllers.fill (-1); }
 };

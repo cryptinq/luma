@@ -24,6 +24,7 @@ public:
     int length() const noexcept { return levels[0].length; }
     int numLevels() const noexcept { return int (levels.size()); }
     int length (int level) const noexcept { return levels[size_t (level)].length; }
+    void read (int level, double at, float gain, float* leftRight) const noexcept; // adds what is heard at a place, in samples of the first level
     const float* channel (int c, int level = 0) const noexcept { return levels[size_t (level)].data[c].data() + margin; }
     bool circular() const noexcept { return round; }
 

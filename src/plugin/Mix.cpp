@@ -22,7 +22,7 @@ Sound blend (const Sound* const side[2], unsigned mask) // a bit for each part: 
     for (int i = 0; i < P::Count; ++i) if (! P::isMatrix (i)) s.values[size_t (i)] = side[from (partOf (i))]->values[size_t (i)];
     auto& p = s.patch;
     const auto& sources = side[from (Sources)]->patch;
-    p.tables = sources.tables; p.remaps = sources.remaps; p.noise = sources.noise;
+    p.tables = sources.tables; p.remaps = sources.remaps; p.noise = sources.noise; p.recordings = sources.recordings;
     p.fx = side[from (Effects)]->patch.fx;
     p.drawn = side[from (Filters)]->patch.drawn;
 

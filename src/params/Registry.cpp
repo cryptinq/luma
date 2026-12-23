@@ -1,4 +1,5 @@
 #include "params/Registry.h"
+#include "core/Number.h"
 #include "params/Params.h"
 #include "core/Filter.h"
 #include "core/Warp.h"
@@ -41,10 +42,9 @@ float ParamInfo::toNorm (float r) const noexcept
 
 static std::string format (const char* f, double v)
 {
-    char b[48];
-    std::snprintf (b, sizeof b, f, v);
+    const auto b = writeNumber (f, v);
     // "-0.0" reads as a mistake
-    if (b[0] == '-' && std::string_view (b).find_first_of ("123456789") == std::string_view::npos) return b + 1;
+    if (b[0] == '-' && b.find_first_of ("123456789") == std::string::npos) return b.substr (1);
     return b;
 }
 
@@ -72,6 +72,13 @@ std::string ParamInfo::text (float norm) const
         case Unit::Pan:       return std::fabs (v) < 0.005f ? "C" : v < 0 ? format ("%.0f L", -v * 100) : format ("%.0f R", v * 100);
         case Unit::Ratio:     return format ("%.2f:1", v);
         case Unit::Bpm:       return format ("%.1f BPM", v);
+        case Unit::Key:
+        {
+            static const char* const names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            const int k = int (std::floor (v + 0.5f)), cents = int (std::lround ((v - float (k)) * 100));
+            const auto n = std::string (names[(k % 12 + 12) % 12]) + std::to_string (int (std::floor (float (k) / 12)) - 2); // C3 is 60
+            return cents == 0 ? n : n + format (" %+.0f ct", float (cents));
+        }
         case Unit::None:      break;
     }
     return format (curve == Curve::Integer ? "%.0f" : "%.2f", v);
@@ -97,7 +104,19 @@ bool ParamInfo::parse (std::string_view in, float& norm, double bpm) const
     if ((unit == Unit::Decibels || unit == Unit::Gain) && s.rfind ("-inf", 0) == 0) { norm = 0; return true; }
 
     char* end = nullptr;
-    double v = std::strtod (s.c_str(), &end);
+    if (unit == Unit::Key && s[0] >= 'a' && s[0] <= 'g')
+    {
+        static constexpr int semis[] = { 9, 11, 0, 2, 4, 5, 7 };
+        size_t i = 1; int k = semis[s[0] - 'a'];
+        if (i < s.size() && (s[i] == '#' || s[i] == 'b')) k += s[i++] == '#' ? 1 : -1;
+        const char* rest = s.c_str() + i;
+        const long octave = std::strtol (rest, &end, 10);
+        if (end == rest || octave < -2 || octave > 8) return false;
+        const double cents = readNumber (end, nullptr);
+        norm = toNorm (float (k + 12 * (int (octave) + 2)) + float (std::isfinite (cents) ? cents / 100 : 0));
+        return true;
+    }
+    double v = readNumber (s.c_str(), &end);
     if (end == s.c_str() || ! std::isfinite (v)) return false;
     std::string u = end;
     u.erase (0, u.find_first_not_of (' ') == std::string::npos ? u.size() : u.find_first_not_of (' '));
@@ -107,7 +126,7 @@ bool ParamInfo::parse (std::string_view in, float& norm, double bpm) const
         if (u[0] == '/')
         {
             const char* rest = u.c_str() + 1;
-            const double under = std::strtod (rest, &end);
+            const double under = readNumber (rest, &end);
             if (end == rest || ! (under > 0)) return false;
             whole /= under;
             while (*end == ' ') ++end;
@@ -287,6 +306,31 @@ std::vector<ParamInfo> build()
             b.level (j + "_var", m + " Var", 0.2f);
         }
         b.level (i + "warp_spread", n + "Unison Warp Spread", 0);
+
+        b.choice (i + "type", n + "Type", { "Wavetable", "Sample", "Multisample" }, 0);
+        b.add (i + "speed", n + "Speed", -4, 4, 1, Unit::Bipolar);
+        b.level (i + "start", n + "Start", 0);
+        b.level (i + "end", n + "End", 1);
+        b.level (i + "loop_start", n + "Loop Start", 0);
+        b.level (i + "loop_end", n + "Loop End", 1);
+        b.level (i + "loop_fade", n + "Loop Crossfade", 0.1f);
+        b.choice (i + "loop", n + "Loop", { "One Shot", "Forward", "Backward", "Ping-Pong", "Tail" }, 0);
+        b.toggle (i + "loop_exit", n + "Exit Loop on Release", false);
+        b.add (i + "root", n + "Root Key", 0, 127, 60, Unit::Key);
+        b.level (i + "start_random", n + "Start Random", 0);
+        b.choice (i + "slicing", n + "Slicing", { "Off", "One per Key", "Single" }, 0);
+        b.integer (i + "slice_key", n + "First Slice Key", 0, 120, 48, Unit::Key);
+        b.toggle (i + "slice_to_end", n + "Play Slice to End", false);
+        b.level (i + "slice", n + "Slice", 0);
+        b.add (i + "timbre", n + "Timbre", -24, 24, 0, Unit::Semitones);
+        b.level (i + "set_velocity", n + "Velocity Tracking", 1);
+        b.toggle (i + "set_env", n + "Own Envelope", false);
+        b.add (i + "set_delay", n + "Set Delay", 0, 10, 0, Unit::Seconds, Curve::Power, 4);
+        b.add (i + "set_attack", n + "Set Attack", 0, 10, 0, Unit::Seconds, Curve::Power, 4);
+        b.add (i + "set_hold", n + "Set Hold", 0, 10, 0, Unit::Seconds, Curve::Power, 4);
+        b.add (i + "set_decay", n + "Set Decay", 0, 20, 1, Unit::Seconds, Curve::Power, 4);
+        b.level (i + "set_sustain", n + "Set Sustain", 1);
+        b.add (i + "set_release", n + "Set Release", 0, 20, 0.3f, Unit::Seconds, Curve::Power, 4);
     }
     assert (int (b.list.size()) == P::subBase);
 

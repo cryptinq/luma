@@ -22,7 +22,7 @@ void keepLocked (const Sound& now, const Locks& locks, Sound& next)
     for (int m = 0; m < Fx1; ++m)
     {
         if (! locks[size_t (m)]) continue;
-        if (m <= OscC) { p.tables[size_t (m)] = now.patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) p.remaps[size_t (m) * 2 + s] = now.patch.remaps[size_t (m) * 2 + s]; }
+        if (m <= OscC) { p.recordings[size_t (m)] = now.patch.recordings[size_t (m)]; p.tables[size_t (m)] = now.patch.tables[size_t (m)]; for (size_t s = 0; s < 2; ++s) p.remaps[size_t (m) * 2 + s] = now.patch.remaps[size_t (m) * 2 + s]; }
         if (m == Noise) p.noise = now.patch.noise;
         if (m == Filter1 || m == Filter2) p.drawn[size_t (m - Filter1)] = now.patch.drawn[size_t (m - Filter1)];
         if (m >= Lfo1) { p.lfos[size_t (m - Lfo1)] = now.patch.lfos[size_t (m - Lfo1)]; p.paths[size_t (m - Lfo1)] = now.patch.paths[size_t (m - Lfo1)]; }
