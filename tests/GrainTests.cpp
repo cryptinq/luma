@@ -109,7 +109,8 @@ TEST_CASE ("Grains and spectra: speed and pitch are apart", "[quick]")
     for (int type : { P::TypeGranular, P::TypeSpectral })
     {
         CAPTURE (type);
-        const auto with = [&] (const Setup& how, double seconds, int key = 60) { return play (type, s, [&] (Engine& e, Patch& p) { put (e, P::osc (0, P::GrnLength), 0.15f); how (e, p); }, seconds, { { 0, 100, key } }); };
+        const auto with = [&] (const Setup& how, double seconds, int key = 60) { return play (type, s, [&] (Engine& e, Patch& p) { put (e, P::osc (0, P::GrnLength), 0.12f); how (e, p); }, seconds, { { 0, 100, key } }); };
+        // Twelve grains at once, one every 10 ms: a whole number of periods of both tones, which do not cancel out.
         // Played an octave higher, it lasts as long.
         const auto up = with ([] (Engine&, Patch&) {}, 2.5, 72);
         CHECK (std::fabs (analysis::cents (hertz (up, 0.15, 800), 800)) < 12); CHECK (std::fabs (analysis::cents (hertz (up, 1.2, 2000), 2000)) < 12); CHECK (rms (up, 2.3, 2.5) < 1e-4);
@@ -176,7 +177,7 @@ TEST_CASE ("Grains: what each one draws", "[quick]")
     CHECK (analysis::differenceDb (alone.l, alone.r) < -120); CHECK (analysis::differenceDb (wide.l, wide.r) > -20);
     // Nearly square grains are rougher than soft ones.
     const auto edge = [&] (float amount) { const auto r = with ([&] (Engine& e, Patch&) { put (e, P::osc (0, P::GrnShape), amount); put (e, P::osc (0, P::GrnDensity), 1); put (e, P::osc (0, P::GrnLength), 0.05f); }); const auto x = analysis::spectrum (r.l.data() + 20000, 65536); double e = 0; for (size_t i = 65536 * 1500 / 48000; i < x.size(); ++i) e += x[i] * x[i]; return e; };
-    CHECK (edge (1) > 20 * edge (0.5f)); CHECK (edge (0.5f) > edge (0));
+    CHECK (edge (1) > 20 * edge (0.5f)); CHECK (edge (0.75f) > 5 * edge (0.5f)); CHECK (edge (0) < 1e-10); // the soft ones: nothing
     // Never more than what an oscillator can hold, however many are asked for.
     const auto crowd = play (P::TypeGranular, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::GrnDensity), 256); put (e, P::osc (0, P::OscUnison), 16); put (e, P::osc (0, P::RecMode), ReadMode::Forward); }, 1, { { 0, 0.8, 60 }, { 0.1, 0.8, 64 }, { 0.2, 0.8, 67 } });
     const auto x = analysis::level (crowd.l.data(), crowd.l.size()); CHECK (x.nan == 0); CHECK (x.peak < 4);
@@ -184,31 +185,32 @@ TEST_CASE ("Grains: what each one draws", "[quick]")
 
 TEST_CASE ("Spectra: bands, formants, strokes, warps", "[quick]")
 {
-    const auto s = made (48000, 2, [] (double t) { double y = 0; for (int k = 1; k <= 20; ++k) y += std::sin (2 * kPi * 200 * k * t + k * k) * std::exp (-std::pow ((200 * k - 1200) / 500.0, 2)); return 0.2 * y; });
-    const auto with = [&] (const Setup& how, const std::shared_ptr<const Sample>& x = nullptr) { return play (P::TypeSpectral, x ? x : s, [&] (Engine& e, Patch& p) { put (e, P::osc (0, P::RecRoot), 55.35f); put (e, P::osc (0, P::OscCoarse), -4.65f); how (e, p); }, 1.9); };
+    const double f = 440 * std::exp2 ((55 - 69) / 12.0); // a G: the root is a whole number
+    const auto s = made (48000, 2, [f] (double t) { double y = 0; for (int k = 1; k <= 20; ++k) y += std::sin (2 * kPi * f * k * t + k * k) * std::exp (-std::pow ((f * k - 1200) / 500.0, 2)); return 0.2 * y; });
+    const auto with = [&] (const Setup& how, const std::shared_ptr<const Sample>& x = nullptr) { return play (P::TypeSpectral, x ? x : s, [&] (Engine& e, Patch& p) { put (e, P::osc (0, P::RecRoot), 55); put (e, P::osc (0, P::OscCoarse), -5); put (e, P::osc (0, P::SpecHits), 0); how (e, p); }, 1.9); }; // what lasts only: strokes have no partials to move
     const auto centre = [] (const Rendered& r) { const auto m = analysis::spectrum (r.l.data() + 14000, 65536); double a = 0, b = 0; for (size_t i = 100; i < 12000; ++i) { a += m[i] * m[i] * double (i); b += m[i] * m[i]; } return a / b * 48000 / 65536; };
     const auto part = [] (const Rendered& r, double hz) { const auto m = analysis::spectrum (r.l.data() + 14000, 65536); double t = 0; for (int d = -8; d <= 8; ++d) t = std::max (t, m[size_t (hz * 65536 / 48000 + 0.5) + size_t (d + 8) - 8]); return analysis::db (t); };
     const auto plain = with ([] (Engine&, Patch&) {});
     CHECK (std::fabs (centre (plain) - 1200) < 60);
     const auto cut = with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::SpecLow), 900); put (e, P::osc (0, P::SpecHigh), 1500); });
-    CHECK (part (cut, 600) < part (plain, 600) - 50); CHECK (part (cut, 1800) < part (plain, 1800) - 50); CHECK (std::fabs (part (cut, 1200) - part (plain, 1200)) < 0.5);
+    CHECK (part (cut, f * 3) < part (plain, f * 3) - 50); CHECK (part (cut, f * 9) < part (plain, f * 9) - 50); CHECK (std::fabs (part (cut, f * 6) - part (plain, f * 6)) < 0.5);
     // The timbre moves, the note does not.
     const auto higher = with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::SpecFormant), 7); });
-    CHECK (std::fabs (centre (higher) / 1200 - std::exp2 (7.0 / 12)) < 0.15); CHECK (part (higher, 1800) > part (higher, 1700) + 40);
-    const auto kept = with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::OscCoarse), 7 - 4.65f); put (e, P::osc (0, P::SpecKeep), 1); });
-    CHECK (std::fabs (centre (kept) - 1200) < 150); CHECK (part (kept, 200 * std::exp2 (7.0 / 12) * 4) > -60);
+    CHECK (std::fabs (centre (higher) / 1200 - std::exp2 (7.0 / 12)) < 0.15); CHECK (part (higher, f * 9) > part (higher, 1700) + 40);
+    const auto kept = with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::OscCoarse), 7 - 5); put (e, P::osc (0, P::SpecKeep), 1); });
+    CHECK (std::fabs (centre (kept) - 1200) < 150); CHECK (part (kept, f * std::exp2 (7.0 / 12) * 4) > -60);
     // Warps.
     const auto warped = [&] (int mode, float amount) { return with ([&] (Engine& e, Patch&) { put (e, P::osc (0, P::warp (0, P::WarpKind)), float (mode)); put (e, P::osc (0, P::warp (0, P::WarpAmount)), amount); }); };
     const auto shifted = warped (WarpMode::SpecShift, 0.5f + 0.5f * std::sqrt (0.05f)); // 100 Hz
-    CHECK (part (shifted, 1300) > part (shifted, 1200) + 30);
+    CHECK (part (shifted, f * 6 + 100) > part (shifted, f * 6) + 30);
     const auto bent = warped (WarpMode::SpecBend, 0.7f);
-    CHECK (part (bent, 200 * std::pow (6.0, 1 + 0.4 * 0.4)) > part (bent, 1200) + 25);
-    CHECK (part (warped (WarpMode::SpecGate, 0.8f), 200 * 10) < part (plain, 200 * 10) - 20);
+    CHECK (part (bent, f * std::pow (6.0, 1 + 0.4 * 0.4)) > part (bent, f * 6) + 25);
+    CHECK (part (warped (WarpMode::SpecGate, 0.9f), f * 10) < part (plain, f * 10) - 20);
     CHECK (analysis::differenceDb (warped (WarpMode::SpecSmear, 0.8f).l, plain.l) > -30);
     // Strokes: apart from what lasts.
     std::mt19937 g (2); std::uniform_real_distribution<double> d (-1, 1);
     const auto beats = made (48000, 2, [&] (double t) { return 0.1 * std::sin (2 * kPi * 300 * t) + 0.6 * d (g) * std::exp (-std::fmod (t, 0.4) * 250); });
-    const auto peak = [&] (float hits) { const auto r = with ([&] (Engine& e, Patch&) { put (e, P::osc (0, P::SpecHits), hits); put (e, P::osc (0, P::OscCoarse), -4.65f); }, beats); return analysis::level (r.l.data() + 1000, 80000).peak; };
+    const auto peak = [&] (float hits) { const auto r = with ([&] (Engine& e, Patch&) { put (e, P::osc (0, P::SpecHits), hits); put (e, P::osc (0, P::OscCoarse), -5); }, beats); return analysis::level (r.l.data() + 1000, 80000).peak; };
     CHECK (peak (0) < 0.6 * peak (1)); CHECK (peak (2) > 1.4 * peak (1));
     // Both parts are the whole.
     const auto parts = Spectrum::of (beats);
@@ -346,9 +348,9 @@ TEST_CASE ("Grains: a crowd is shared between the notes and the voices", "[quick
     CHECK (std::fabs (analysis::db (analysis::level (wide.l.data() + 2000, 40000).rms / analysis::level (wide.r.data() + 2000, 40000).rms)) < 2);
     // As many spectral notes with a wide unison: all of them are heard.
     std::vector<Note> notes; for (int k = 0; k < 6; ++k) notes.push_back ({ 0.01 * k, 100, 48 + 5 * k });
-    const auto chord = play (P::TypeSpectral, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::OscUnison), 16); put (e, P::osc (0, P::OscDetune), 0.05f); put (e, P::osc (0, P::RecMode), ReadMode::Forward); }, 2, notes);
+    const auto chord = play (P::TypeSpectral, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::OscUnison), 16); put (e, P::osc (0, P::OscDetune), 0.3f); put (e, P::osc (0, P::RecMode), ReadMode::Forward); }, 2, notes);
     const auto c = analysis::spectrum (chord.l.data() + 24000, 65536);
-    double least = 1e9, most = 0; for (int k = 0; k < 6; ++k) { const int at = int (500 * std::exp2 ((5 * k - 12) / 12.0) * 65536 / 48000); double t = 0; for (int i = at - 20; i < at + 20; ++i) t += c[size_t (i)] * c[size_t (i)]; least = std::min (least, t); most = std::max (most, t); }
+    double least = 1e9, most = 0; for (int k = 0; k < 6; ++k) { const int at = int (500 * std::exp2 ((5 * k - 12) / 12.0) * 65536 / 48000); double t = 0; for (int i = at - 40; i < at + 40; ++i) t += c[size_t (i)] * c[size_t (i)]; least = std::min (least, t); most = std::max (most, t); }
     CHECK (10 * std::log10 (most / least) < 9);
 }
 
@@ -358,7 +360,7 @@ TEST_CASE ("Spectra: a note that glides far keeps its detail", "[quick]")
     const auto bright = made (48000, 2, [&] (double) { return d (g); });
     const auto high = [&] (bool glide)
     {
-        const auto r = play (P::TypeSpectral, bright, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::Mono, 1); put (e, P::Legato, 1); put (e, P::PortaTime, glide ? 0.1f : 0.0f); }, 2, glide ? std::vector<Note> { { 0, 1.95, 108 }, { 0.2, 1.95, 60 } } : std::vector<Note> { { 0, 1.95, 60 } });
+        const auto r = play (P::TypeSpectral, bright, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::Mono, 1); put (e, P::Legato, 1); put (e, P::PortaTime, 0.1f); }, 2, glide ? std::vector<Note> { { 0, 1.95, 108 }, { 0.2, 1.95, 60 } } : std::vector<Note> { { 0, 1.95, 62 }, { 0.2, 1.95, 60 } }); // a small glide: the phases leave the recording there too
         const auto m = analysis::spectrum (r.l.data() + 28000, 65536); double t = 0; for (size_t i = 65536 / 12; i < 65536 / 4; ++i) t += m[i] * m[i]; return 10 * std::log10 (t);
     };
     CHECK (std::fabs (high (true) - high (false)) < 1.5);

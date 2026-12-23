@@ -53,6 +53,9 @@ static std::shared_ptr<const Spectrum> make (const std::shared_ptr<const Sample>
     std::vector<float> tone[2] { hits[0], hits[1] };
     for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) tone[c][size_t (i)] = s->channel (c)[i] - hits[c][size_t (i)];
     for (float at : recording::slices (*s, 0.15f)) r->onsets.push_back (at * float (n));
+    float top[2] {};
+    for (int i = 0; i < std::min (n, int (s->rate() * 0.005)); ++i) for (int c = 0; c < 2; ++c) { top[0] = std::max (top[0], std::fabs (hits[c][size_t (i)])); top[1] = std::max (top[1], std::fabs (tone[c][size_t (i)])); }
+    r->struck = top[0] > top[1];
     r->tone = Sample::create (s->name(), s->rate(), std::move (tone[0]), std::move (tone[1]));
     r->hits = Sample::create (s->name(), s->rate(), std::move (hits[0]), std::move (hits[1]));
     return r;
@@ -193,10 +196,25 @@ void SpectralPool::frame (SpectralLane& v, const Sample& s, double centre, const
     const bool formants = std::fabs (to.timbre - 1) > 1e-4f;
     if (formants)
     {
-        // The outline of the magnitudes: it falls from each peak on both sides, slower than the harmonics are apart.
-        const float down = std::exp (-0.7f * perBin / std::max (20.0f, to.root));
-        float e = 0; for (int k = 0; k <= half; ++k) body[size_t (k)] = e = std::max (std::sqrt (power[size_t (k)]), e * down);
-        e = 0; for (int k = half; k >= 0; --k) body[size_t (k)] = std::max (body[size_t (k)], e = std::max (std::sqrt (power[size_t (k)]), e * down));
+        // The outline of the magnitudes: the strongest within half a harmonic on each side, exact on every peak, then smoothed
+        // without leaving that neighbourhood. In blocks, so that its cost does not depend on the note.
+        const int r = clamp (int (0.5f * to.root / perBin), 1, half / 4), width = 2 * r + 1, soft = r / 2;
+        float *up = outRe.data(), *down = outIm.data();
+        for (int k = 0; k <= half; ++k) { const float m = std::sqrt (power[size_t (k)]); up[k] = k % width ? std::max (up[k - 1], m) : m; down[k] = m; }
+        for (int k = half - 1; k >= 0; --k) if (k % width != width - 1) down[k] = std::max (down[k], down[k + 1]);
+        const auto strongest = [&] (int k)
+        {
+            const int a = std::max (0, k - r), b = std::min (half, k + r);
+            return a / width == b / width ? (a % width == 0 ? up[b] : down[a]) : std::max (down[a], up[b]); // in one block, at an end only
+        };
+        double sum = 0; int count = 0;
+        for (int k = 0; k < soft; ++k) { sum += double (strongest (k)); ++count; }
+        for (int k = 0; k <= half; ++k)
+        {
+            if (k + soft <= half) { sum += double (strongest (k + soft)); ++count; }
+            if (k - soft - 1 >= 0) { sum -= double (strongest (k - soft - 1)); --count; }
+            body[size_t (k)] = float (std::max (0.0, sum / count));
+        }
     }
     const float top = std::min (to.high >= 19900 ? 1e9f : to.high, float (0.45 * rate)), low = to.low <= 21 ? 0.0f : to.low; // at both ends, everything
     float loudest = 0; if (to.gate > 0) for (int k = 1; k < half; ++k) loudest = std::max (loudest, power[size_t (k)]);
@@ -435,23 +453,25 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
         const double speed = clamp (to.speed * perSample, 0.001, 64.0);
         const auto next = [&] (double from) { const auto& o = parts->onsets; const auto i = std::upper_bound (o.begin(), o.end(), float (from)); return i == o.end() ? size : double (*i); };
         const double early = 0.002 * whole.rate();
-        // At the very beginning of the recording there is nothing before it to come from.
-        const auto jump = [&] (double at2) { strokes[1] = strokes[0]; strokes[1].goal = 0; strokes[0] = { at2, (begins && silent) || at2 <= 0 ? 1.0f : 0.0f, 1 }; };
-        if (begins) jump (head.at);
+        // A stroke at the very beginning of the recording is not faded in: nothing comes before it.
+        const auto jump = [&] (double at2, double due) { strokes[1] = strokes[0]; strokes[1].goal = 0; strokes[0] = { at2, (begins && silent) || (at2 <= 0 && parts->struck) ? 1.0f : 0.0f, 1, due }; };
+        double scout = head.at;
+        if (begins) jump (head.at, head.at);
         else if (pace != 0)
         {
             // Looked for a little ahead of the head, round the loop if it goes round: each stroke starts just before it is due.
             auto h = head; h.move (size, to.bounds, pace > 0 ? early : -early);
             const double from = h.at, far = std::fabs (ahead); const int way = h.way;
             h.move (size, to.bounds, ahead);
+            scout = h.at;
             const bool forward = pace * h.way > 0, round = h.way == way && std::fabs (h.at - from) > far * 1.5 + 1;
             const double a = ! round ? std::min (from, h.at) : forward ? h.at - far : h.at, b = ! round ? std::max (from, h.at) : forward ? h.at : h.at + far;
             bool met = false;
-            for (float o : parts->onsets) if (double (o) >= a && double (o) < b && (round || std::fabs (strokes[0].at + early - double (o)) > early + far)) { jump (std::max (0.0, double (o) - early)); met = true; break; }
-            if (round && forward && ! met) jump (std::max (0.0, h.at - early)); // what was ringing there rings again
+            for (float o : parts->onsets) if (double (o) >= a && double (o) < b && (round || std::fabs (strokes[0].at + early - double (o)) > early + far)) { jump (std::max (0.0, double (o) - early), double (o)); met = true; break; }
+            if (round && forward && ! met) jump (std::max (0.0, h.at - early), h.at); // what was ringing there rings again
         }
         // It does not go into the next stroke before the head does.
-        if (const double n = next (strokes[0].at - early * 0.5); std::fabs (strokes[0].at - head.at) > early * 2 && strokes[0].at + early * 1.5 > n && strokes[0].at < n) strokes[0].goal = 0;
+        if (const double n = next (std::max (strokes[0].at - early * 0.5, strokes[0].due)); std::min (std::fabs (strokes[0].at - head.at), std::fabs (strokes[0].at + early - scout)) > early * 2 && strokes[0].at + early * 1.5 > n && strokes[0].at < n) strokes[0].goal = 0;
         hitStep = begins && silent ? speed : hitStep; dhitStep = (speed - hitStep) * double (k); hitLevel = parts->hits->levelFor (speed, 1.4);
         if (begins && silent) hitMono = to.hits;
         dhitMono = (to.hits - hitMono) * k;

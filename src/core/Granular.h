@@ -7,7 +7,7 @@ struct GrainWindow
 {
     enum : int { Hann, Welch, Gauss, Blackman, Triangle, Trapezoid, Fall, Rise, Count };
     static constexpr int points = 256, amounts = 65;
-    float y[points + 1] {};
+    float y[points + 3] {};                  // from one point before the beginning to one after the end
     float mean = 1, power = 1;               // of the window, and of its square
     // amount: 0 very soft, 0.5 the shape itself, 1 nearly square.
     static const GrainWindow& of (int shape, float amount) noexcept;
@@ -34,7 +34,7 @@ struct GrainTargets
 struct Grain
 {
     double at = 0, ratio = 1;                // place in the recording, its own part of the pitch
-    float window = 0, dwindow = 0;           // 0 to 1 along the grain
+    double window = 0, dwindow = 0;          // 0 to 1 along the grain
     float left = 1, right = 1, gain = 1, bias = 0; // bias: of its warps
     const GrainWindow* shape = nullptr;
     int wait = 0;                            // samples before it begins

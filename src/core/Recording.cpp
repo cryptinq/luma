@@ -244,6 +244,7 @@ double ReadingHead::inside (double size, const Bounds& to, double where, double 
     if (mode == ReadMode::OneShot || (to.leave && mode != ReadMode::Tail)) return clamp (where, a, std::max (at, std::max (a, b - span)));
     const double wide = std::max (1.0, lb - la), lo = inLoop ? la : std::min (a, la);
     if (where >= lo && where < lb) return where;
+    if (! inLoop && where < lo) return lo;    // before the beginning there is nothing: the loop has not been met yet
     const double r = std::fmod (where - la, wide);
     return la + (r < 0 ? r + wide : r);
 }

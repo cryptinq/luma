@@ -31,8 +31,9 @@ static std::array<std::array<GrainWindow, GrainWindow::amounts>, GrainWindow::Co
                     }
                     y = std::pow (clamp (y, 0.0, 1.0), power);
                     if (i == 0 || i == GrainWindow::points) y = 0; // even a nearly square one enters over 1/256 of its length
-                    t.y[i] = float (y); sum += y; squares += y * y;
+                    t.y[i + 1] = float (y); sum += y; squares += y * y;
                 }
+                t.y[0] = t.y[2]; t.y[GrainWindow::points + 2] = t.y[GrainWindow::points];
                 t.mean = float (sum / GrainWindow::points); t.power = float (squares / GrainWindow::points);
             }
         return w;
@@ -108,7 +109,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         for (int i = 0; i < count; ++i) if (auto& g = pool.grains[mine[i]]; g.dfade >= 0 && ++stay > budget) g.dfade = leaves;
     }
     double la = 0, lb = 0;
-    const bool turns = ReadingHead::loop (size, to.bounds, la, lb) && head.inLoop;
+    const bool turns = ReadingHead::loop (size, to.bounds, la, lb); // forwards even before the head is in the loop: a grain may be ahead of it
     const double before = rate * 0.002;
     for (int i = 0, all = count; i < all; ++i)
     {
@@ -116,7 +117,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         const double v = double (speeds[g.lane]) * g.ratio * g.way, reach = std::fabs (v) * (before + samples);
         g.was = g.level; g.level = s.levelFor (v, fastest);
         // A grain that comes to the end of the loop goes on from its beginning, as the head does.
-        if (turns && g.wait == 0 && g.dfade >= 0 && lb - la > reach * 2 && (v > 0 ? g.at < lb && g.at + reach >= lb : g.at >= la && g.at - reach < la))
+        if (turns && g.wait == 0 && g.dfade >= 0 && lb - la > reach * 2 && (v > 0 ? g.at < lb && g.at + reach >= lb : head.inLoop && g.at >= la && g.at - reach < la))
             if (const int id = pool.take(); id >= 0)
             {
                 auto& next = pool.grains[id];
@@ -147,7 +148,13 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         g.at = (away == 0 ? head.at : head.inside (size, to.bounds, head.at + away, mineLong * std::fabs (speed))) + pace * head.way * (when - ago);
         if (g.way < 0) g.at += mineLong * speed;
         g.at += ago * speed * g.way;
-        g.window = float (done); g.dwindow = float (1 / mineLong);
+        // Too near the end of the loop to pass from one side to the other: it begins on the other side.
+        if (const double v = speed * g.way, reach = std::fabs (v) * (before + 2 * samples); turns && lb - la > reach * 2)
+        {
+            if (v > 0 && g.at < lb + reach && g.at + reach >= lb) g.at -= lb - la;
+            if (v < 0 && head.inLoop && g.at > la - reach && g.at - reach < la) g.at += lb - la;
+        }
+        g.window = done; g.dwindow = 1 / mineLong;
         const float p = pan * to.randomPan;
         g.left = std::min (1.0f, 1 - p); g.right = std::min (1.0f, 1 + p); g.bias = bias;
         g.shape = &window; g.wait = int (when); g.lane = lane; g.fade = 1; g.dfade = 0; g.level = g.was = s.levelFor (speed, fastest);
@@ -164,7 +171,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
             if (begins) for (double ago = period - shift; ago < length; ago += period) born (lane, 0, ago / length); // the cloud is full from the start
         }
         if (head.ended) continue;
-        next[lane] = std::min (next[lane], period);                          // denser now: the next one does not wait as long
+        next[lane] = clamp (next[lane], 0.0, period);                        // denser now: the next one does not wait as long. Late when nothing came for a while: at once
         for (; next[lane] < samples; next[lane] += period) born (lane, next[lane], 0);
     }
     voices = std::max (u.voices, 0);
@@ -181,12 +188,13 @@ void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* rig
     const bool warps = modes[0] || modes[1];
     bool self = false, moves = false;
     for (int w = 0; w < 2; ++w) { self |= WarpMode::source (modes[w]) >= 0 && ! mod[size_t (w)]; moves |= modes[w] >= WarpMode::Fm && modes[w] < WarpMode::Am; }
-    for (int i = 0; i < count;)
+    int kept = 0;
+    for (int i = 0; i < count; ++i)
     {
         auto& g = pool.grains[mine[i]];
         const int skip = std::min (g.wait, n), room = n - skip;
         g.wait -= skip;
-        const int len = std::min (room, int (std::ceil (std::max (0.0f, 1 - g.window) / g.dwindow)));
+        const int len = std::min (room, int (std::ceil (std::max (0.0, 1 - g.window) / g.dwindow)));
         const int v = g.lane;
         const double ratio = g.ratio * g.way, dspeed = double (dspeeds[v]) * ratio;
         double speed = (double (speeds[v]) + double (dspeeds[v]) * skip) * ratio;
@@ -199,9 +207,9 @@ void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* rig
             {
                 g.warp.before (faster, ahead, m, mm);
                 // What FM adds to the speed adds up along the way.
-                const float cycle = float (perCycle * std::fabs (speed) / std::max (1e-9, s.rate() / rate));
+                const double cycle = perCycle * std::fabs (speed) / std::max (1e-9, s.rate() / rate), dcycle = perCycle * (speed < 0 ? -dspeed : dspeed) / std::max (1e-9, s.rate() / rate);
                 double more = 0;
-                for (int j = 0; j < m; ++j) { ahead[j] = ahead[j] * cycle + float (more); more += (speed + dspeed * j) * double (faster[j] - 1); }
+                for (int j = 0; j < m; ++j) { ahead[j] = ahead[j] * float (cycle + dcycle * j) + float (more); more += (speed + dspeed * j) * double (faster[j] - 1); }
                 s.readLevel (g.level, g.at, speed, dspeed, ahead, 1, l, r, m);
                 if (g.was != g.level) s.readLevel (g.was, g.at, speed, dspeed, ahead, 1, other[0], other[1], m);
                 g.at += more;
@@ -218,13 +226,18 @@ void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* rig
             from += m;
         }
         const float* y = g.shape->y;
-        const float w0 = g.window * GrainWindow::points, dw = g.dwindow * GrainWindow::points;
+        const double w0 = g.window * GrainWindow::points, dw = g.dwindow * GrainWindow::points;
         float w[kMaxSegment];
-        for (int j = 0; j < len; ++j)
+        // A curve through four points, each stretch at once: straight lines between them would be heard above a narrow window.
+        for (int j = 0; j < len;)
         {
-            const float p = std::min (w0 + dw * float (j), float (GrainWindow::points) - 0.001f);
-            const int q = int (p);
-            w[j] = (y[q] + (y[q + 1] - y[q]) * (p - float (q))) * open[skip + j];
+            const double p = std::min (w0 + dw * j, GrainWindow::points - 0.001);
+            const int q = int (p), m = std::min (len - j, std::max (1, int (std::ceil (double (q + 1 - p) / dw))));
+            const float a = y[q], b = y[q + 1], c = y[q + 2], d = y[q + 3];
+            const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2 * c - 0.5f * d, c3 = 1.5f * (b - c) + 0.5f * (d - a), t0 = float (p - q), dt = float (dw);
+            const float* o = open + skip + j; float* to = w + j;
+            for (int k = 0; k < m; ++k) { const float t = std::min (1.0f, t0 + dt * float (k)), v = b + t * (c1 + t * (c2 + t * c3)); to[k] = std::min (1.0f, std::max (0.0f, v)) * o[k]; }
+            j += m;
         }
         if (g.dfade != 0)
         {
@@ -234,10 +247,11 @@ void GrainOsc::render (const Sample& s, GrainPool& pool, float* left, float* rig
         const float l0 = g.left * (gl[v] + dl[v] * float (skip)), r0 = g.right * (gr[v] + dr[v] * float (skip)), l1 = g.left * dl[v], r1 = g.right * dr[v];
         for (int j = 0; j < len; ++j) { out[0][skip + j] += x[0][j] * w[j] * (l0 + l1 * float (j)); out[1][skip + j] += x[1][j] * w[j] * (r0 + r1 * float (j)); }
         if (mono) for (int j = 0; j < len; ++j) mono[skip + j] += (x[0][j] + x[1][j]) * w[j] * 0.5f * (gm[v] + dm[v] * float (skip + j));
-        g.window += g.dwindow * float (len);
-        if (len < room || g.window >= 1 || (g.fade <= 0 && g.dfade < 0)) { pool.give (mine[i]); mine[i] = mine[--count]; } // it is over
-        else ++i;
+        g.window += g.dwindow * len;
+        if (len < room || g.window >= 1 || (g.fade <= 0 && g.dfade < 0)) pool.give (mine[i]); // it is over
+        else mine[kept++] = mine[i];
     }
+    count = kept; // in the order they were born, wherever the block ends
     for (int j = 0; j < n; ++j) { left[j] += out[0][j]; right[j] += out[1][j]; }
     for (int v = 0; v < kMaxUnison; ++v) { gl[v] += dl[v] * float (n); gr[v] += dr[v] * float (n); gm[v] += dm[v] * float (n); speeds[v] += dspeeds[v] * float (n); }
     for (int v = 0; v < voices; ++v) next[v] -= n;

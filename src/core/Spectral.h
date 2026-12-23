@@ -14,6 +14,7 @@ public:
     static std::shared_ptr<const Spectrum> ready (const std::shared_ptr<const Sample>&); // only if it was prepared already
     std::shared_ptr<const Sample> tone, hits;
     std::vector<float> onsets;               // samples, where the strokes begin
+    bool struck = false;                     // it begins with a stroke rather than with something that lasts
 };
 
 // The magnitudes of a recording for the display: columns from left to right, rows from low to high, 0 to 1.
@@ -94,7 +95,7 @@ public:
     float shownPlace (const Sample& s) const noexcept { return alive ? float (head.at / std::max (1, s.length())) : -1.0f; }
 
 private:
-    struct Stroke { double at = 0; float level = 0, goal = 0; };
+    struct Stroke { double at = 0; float level = 0, goal = 0; double due = 0; }; // due: where the stroke it was started for begins
     double rate = 96000;
     ReadingHead head;
     ReadingHead::Bounds bounds;
