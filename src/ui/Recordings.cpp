@@ -396,17 +396,19 @@ void RecordingView::sliceAtThreshold()
     if (attacksOf == seenSample) { slices = recording::slices (*seenSample, *attacks, threshold); return; }
     if (attacksAsked == seenSample) return;
     attacksAsked = seenSample;
-    ui.inBackground ([s = seenSample, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s = seenSample, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         auto found = std::make_shared<const recording::Attacks> (recording::attacks (*s));
         return [=]
         {
-            if (self == nullptr || self->seenSample != s) return;
-            self->attacks = found; self->attacksOf = s; self->attacksAsked = nullptr;
+            if (self == nullptr) return;
+            if (self->attacksAsked == s) self->attacksAsked = nullptr; // it may be asked again
+            if (self->seenSample != s || self->ui.patch().recordings[size_t (self->osc)].sample != s) return;
+            self->attacks = found; self->attacksOf = s;
             self->sliceAtThreshold(); self->repaint();
             if (self->held != Threshold) { self->setSlices (self->slices); self->automatic = true; } // already let go
         };
-    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; });
+    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; });
 }
 // --- What changes the recording. The file is never touched, and undo brings the old one back.
 void RecordingView::apply (std::shared_ptr<const Sample> s, bool keepMarks)
@@ -422,7 +424,7 @@ void RecordingView::change (Change c)
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
     const float a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd));
-    ui.forThisSound ([s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto made = c == Change::Trim ? recording::cut (*s, a, b) : c == Change::Normalise ? recording::normalise (*s) : c == Change::Reverse ? recording::reverse (*s) : recording::fadeEdges (*s, 0.01);
         return [=] { if (self != nullptr && id == self->working && self->ui.patch().recordings[size_t (self->osc)].sample == s) self->apply (made, c == Change::Normalise || c == Change::FadeEdges); };
@@ -432,7 +434,7 @@ void RecordingView::loopItself()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.forThisSound ([s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto l = recording::findLoop (*s, std::min (a, b), std::max (a, b));
         return [=]
@@ -450,7 +452,7 @@ void RecordingView::slice (int parts)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.forThisSound ([s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto v = parts > 0 ? recording::grid (*s, parts) : recording::slices (*s, t);
         return [=]
@@ -469,7 +471,7 @@ void RecordingView::findRoot()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.forThisSound ([s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const double hz = recording::pitchOf (*s);
         return [=]
@@ -485,7 +487,7 @@ void RecordingView::toWavetable (table::Import how)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.forThisSound ([s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const int n = s->length(), i0 = clamp (int (std::min (a, b) * float (n)), 0, n - 1), i1 = clamp (int (std::max (a, b) * float (n)), i0 + 1, n);
         // Both sides, or the louder one where they cancel each other.
@@ -733,7 +735,7 @@ void RecordingPart::load (const juce::File& f)
     const bool many = f.hasFileExtension ("sfz");
     loading = "Loading " + f.getFileNameWithoutExtension() + "...";
     struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; std::shared_ptr<const Spectrum> ready; };
-    ui.forThisSound ([f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
     {
         auto r = std::make_shared<Read>();
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }

@@ -5,6 +5,7 @@
 #include "params/Registry.h"
 #include "plugin/Locks.h"
 #include "plugin/Preview.h"
+#include <map>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
@@ -78,7 +79,10 @@ public:
     std::array<std::atomic<bool>, module::NumLocks> locks {};
     void setLock (int which, bool on) { locks[size_t (which)] = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } // the project has changed
     module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
-    int soundNumber() const noexcept { return sounds.load(); } // moves when another whole sound comes: preset, project, undo of one
+    // Moves when another whole sound comes: preset, project, undo of one. That of a module moves too when the module is
+    // replaced: initialised, pasted, swapped, removed. What is loading for the old one then has no place any more.
+    int soundNumber (int module = -1) const { const auto it = replacedModules.find (module); return sounds.load() + (it == replacedModules.end() ? 0 : it->second); }
+    void replaced (int module) { ++replacedModules[module]; } // message thread
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
     // Changes made between the two are one step of undo. Calls may be nested. A step holds only what
     // the user has changed: automation and MIDI controllers are left alone.
@@ -127,6 +131,7 @@ private:
     mutable juce::CriticalSection lock;                    // never taken by the audio thread
     Patch current;
     std::atomic<int> changes { 0 }, sounds { 0 };
+    std::map<int, int> replacedModules;
     int depth = 0;
     bool whole = false;
     struct Step

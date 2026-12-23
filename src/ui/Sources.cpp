@@ -12,6 +12,24 @@ using juce::Justification;
 // --- Modules
 static module::Copy& clipboard() { static module::Copy c; return c; } // shared by the instances. Message thread only.
 
+void loadModulePreset (Ui& ui, int m, const juce::File& f, juce::Component& at)
+{
+    const juce::Component::SafePointer<juce::Component> c (&at);
+    // It may hold an instrument of a few hundred megabytes.
+    ui.p.replaced (m); // the last one that is asked for wins
+    ui.forThisSound (m, [&ui, m, c, f]() -> std::function<void()>
+    {
+        struct Read { module::Copy part; juce::StringArray missing; juce::Result result = juce::Result::ok(); };
+        auto r = std::make_shared<Read>();
+        r->result = state::loadModule (f, r->part, r->missing);
+        return [&ui, m, c, r]
+        {
+            if (r->result.wasOk() && module::takes (ui.p, m, r->part)) { module::paste (ui.p, m, r->part, false); if (r->missing.isEmpty()) return; }
+            if (c) tell (ui, r->result.failed() ? r->result.getErrorMessage() : r->missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + r->missing.joinIntoString (", "), *c);
+        };
+    }, [&ui, c] { if (c) tell (ui, "There is not enough memory for this preset", *c); });
+}
+
 void moduleMenu (Ui& ui, int m, juce::Component& at)
 {
     juce::PopupMenu menu;
@@ -38,18 +56,7 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
     menu.addSeparator();
     addPresets (ui, menu, state::moduleFolder (m, slot < 0 ? -1 : ui.patch().fx.slots[size_t (slot)].type), at, [&ui, m, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {
-        // It may hold an instrument of a few hundred megabytes.
-        ui.forThisSound ([&ui, m, c, f]() -> std::function<void()>
-        {
-            struct Read { module::Copy part; juce::StringArray missing; juce::Result result = juce::Result::ok(); };
-            auto r = std::make_shared<Read>();
-            r->result = state::loadModule (f, r->part, r->missing);
-            return [&ui, m, c, r]
-            {
-                if (r->result.wasOk() && module::takes (ui.p, m, r->part)) { module::paste (ui.p, m, r->part, false); if (r->missing.isEmpty()) return; }
-                if (c) tell (ui, r->result.failed() ? r->result.getErrorMessage() : r->missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + r->missing.joinIntoString (", "), *c);
-            };
-        }, [&ui, c] { if (c) tell (ui, "There is not enough memory for this preset", *c); });
+        if (c) loadModulePreset (ui, m, f, *c);
     }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
     menu.addSeparator();
     addLock (ui, menu, module::lockOfModule (m));
@@ -223,7 +230,7 @@ void NoisePanel::showNoises()
     for (int i = 0; i < int (names.size()); ++i)
     {
         if (i > 0 && i % 10 == 0) m.addColumnBreak();
-        m.addItem (names[size_t (i)], true, shown && shown->name() == names[size_t (i)], [this, i] { ++loading; ui.p.edit ([&] (Patch& p) { p.noise = Sample::noise (i); }); });
+        m.addItem (names[size_t (i)], true, shown && shown->name() == names[size_t (i)], [this, i] { useNoise (i); });
     }
     auto files = noiseFolder().findChildFiles (juce::File::findFiles, true, audioFiles);
     files.sort();
@@ -237,10 +244,15 @@ void NoisePanel::showNoises()
     });
     ui.showMenu (m, name);
 }
+void NoisePanel::useNoise (int i)
+{
+    ++loading; shown = nullptr; // also when it was there already: the name is written again
+    ui.p.edit ([&] (Patch& p) { p.noise = Sample::noise (i); });
+}
 void NoisePanel::load (const juce::File& f)
 {
     name.setButtonText ("Loading...");
-    ui.forThisSound ([f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
+    ui.forThisSound (module::Noise, [f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);

@@ -228,7 +228,7 @@ void Browser::make (std::function<Sound (juce::String&)> work, const juce::Strin
 {
     ++working;
     say ("Working...");
-    ui.inBackground ([work, after, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ui.forThisSound (-1, [work, after, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         juce::String word;
         auto s = std::make_shared<Sound> (work (word));
@@ -243,7 +243,9 @@ void Browser::make (std::function<Sound (juce::String&)> work, const juce::Strin
             self->restartPreview();
             self->say (word.isNotEmpty() ? word : after);
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
+    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } },
+    // Another sound came by another way: INIT, undo, the project. It stays.
+    [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->current = {}; self->say ({}); } });
 }
 void Browser::load (const juce::String& id)
 {
@@ -264,7 +266,7 @@ void Browser::load (const juce::String& id)
     }
     const auto old = std::exchange (current, id);
     ++working;
-    ui.inBackground ([e = *it, old, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ui.forThisSound (-1, [e = *it, old, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         auto s = std::make_shared<Sound>();
         juce::StringArray missing;
@@ -280,7 +282,9 @@ void Browser::load (const juce::String& id)
             self->restartPreview();
             self->say (without (e.name, missing));
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
+    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } },
+    // Another sound came by another way: INIT, undo, the project. It stays.
+    [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->current = {}; self->say ({}); } });
     const juce::ScopedValueSetter<bool> q (quiet, true);
     if (const int r = currentRow(); r >= 0) list.selectRow (r);
 }

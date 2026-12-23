@@ -405,7 +405,7 @@ void EffectPanel::impulseMenu()
 {
     juce::PopupMenu m;
     for (int i = 0; i < int (Sample::roomNames().size()); ++i)
-        m.addItem (Sample::roomNames()[size_t (i)], true, response && response->name() == Sample::roomNames()[size_t (i)], [this, i] { ++loading; setImpulse (Sample::room (i)); });
+        m.addItem (Sample::roomNames()[size_t (i)], true, response && response->name() == Sample::roomNames()[size_t (i)], [this, i] { useRoom (i); });
     auto files = impulseFolder().findChildFiles (juce::File::findFiles, true, audioFiles);
     files.sort();
     if (! files.isEmpty()) m.addSeparator();
@@ -419,11 +419,12 @@ void EffectPanel::impulseMenu()
     ui.showMenu (m, *curves[0]);
 }
 void EffectPanel::setImpulse (std::shared_ptr<const Sample> s) { ui.p.edit ([&] (Patch& p) { p.fx.slots[size_t (slot)].impulse = s; }); }
+void EffectPanel::useRoom (int i) { ++loading; response = nullptr; setImpulse (Sample::room (i)); } // also when it was there already: the name is written again
 void EffectPanel::loadImpulse (const juce::File& f)
 {
     curves[0]->setButtonText ("Loading...");
     juce::Component::SafePointer<EffectPanel> self (this);
-    ui.forThisSound ([f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
+    ui.forThisSound (module::Fx1 + slot, [f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);

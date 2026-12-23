@@ -112,11 +112,11 @@ void Ui::inBackground (std::function<std::function<void()>()> work, std::functio
     };
     try { job.thread = std::thread (run); } catch (...) { jobs.pop_back(); failed(); }
 }
-void Ui::forThisSound (std::function<std::function<void()>()> work, std::function<void()> failed, std::function<void()> gone)
+void Ui::forThisSound (int module, std::function<std::function<void()>()> work, std::function<void()> failed, std::function<void()> gone)
 {
-    inBackground ([this, work = std::move (work), gone = std::move (gone), at = p.soundNumber()]() -> std::function<void()>
+    inBackground ([this, work = std::move (work), gone = std::move (gone), module, at = p.soundNumber (module)]() -> std::function<void()>
     {
-        return [this, f = work(), gone, at] { if (p.soundNumber() != at) { if (gone) gone(); } else if (f) f(); };
+        return [this, f = work(), gone, module, at] { if (p.soundNumber (module) != at) { if (gone) gone(); } else if (f) f(); };
     }, std::move (failed));
 }
 

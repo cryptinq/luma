@@ -861,6 +861,7 @@ void ClipPage::record (bool on)
 {
     auto& p = ui.p.engine.player();
     if (on == (recording != 0)) return;
+    const bool elsewhere = ! on && ui.p.soundNumber() != recordedFor; // another sound has come: it keeps its clips, and does not start
     if (! on)
     {
         read();
@@ -870,17 +871,18 @@ void ClipPage::record (bool on)
         keep();
     }
     down.clear();
+    if (on) recordedFor = ui.p.soundNumber();
     recording = ! on ? int (Player::NotRecording) : extends ? int (Player::Extend) : int (Player::Overdub);
     p.record (recording);
     if (on) { Player::Taken old[64]; while (p.take (old, 64) == 64) {} roll().recorded.clear(); p.launchClip (slot); }
-    else if (p.shownClip() == slot) p.launchClip (slot); // from its beginning, as a loop
+    else if (! elsewhere && p.shownClip() == slot) p.launchClip (slot); // from its beginning, as a loop
     rec.selected = on; rec.setButtonText (on ? "STOP" : "REC"); rec.repaint();
 }
 void ClipPage::keep()
 {
     auto notes = std::exchange (roll().recorded, {});
     roll().repaint();
-    if (notes.empty()) return;
+    if (notes.empty() || ui.p.soundNumber() != recordedFor) return;
     ui.p.edit ([&] (Patch& p)
     {
         auto c = *p.score.clips[size_t (slot)];
@@ -894,6 +896,7 @@ void ClipPage::keep()
 void ClipPage::tick()
 {
     const int s = juce::roundToInt (ui.p.parameter (ClipSlot).getValue() * (numClips - 1));
+    if (recording && ui.p.soundNumber() != recordedFor) record (false);
     if (s != slot)
     {
         if (recording) record (false);

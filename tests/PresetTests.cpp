@@ -647,6 +647,36 @@ TEST_CASE ("The arrows work before the browser was ever opened", "[quick]")
     CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
 }
 
+TEST_CASE ("The last thing asked for wins, whatever takes longer to load", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& ui = e.content.ui; auto& b = e.content.presets();
+    const auto end = [&] { CHECK (ui.working()); REQUIRE (wait (e, [&] { return ! ui.working() && ! b.busy(); })); e.frame(); };
+    e.content.browse (true); REQUIRE (wait (e, [&] { return b.count() > 10; }));
+
+    // A preset on its way, then INIT, the project of the host, or undo.
+    b.load (b.entry (3).id); p.initialise(); const auto empty = p.sound(); end(); CHECK (p.sound().values == empty.values); CHECK (p.patch() == empty.patch);
+    const Sound other = factory::preset (7); b.load (b.entry (3).id); p.setSound (other); end(); CHECK (p.patch() == other.patch);
+    b.random(); p.setSound (other); end(); CHECK (p.patch() == other.patch);
+    b.load (b.entry (3).id); end(); CHECK (p.patch().name == b.entry (3).name.toStdString()); // and otherwise it comes
+    const auto third = p.sound(); b.load (b.entry (4).id); end(); b.load (b.entry (5).id); REQUIRE (p.undo()); end(); CHECK (p.sound().values == third.values);
+
+    // Presets of a module: the large one first, then a small one.
+    std::vector<float> noise (48000 * 60); Random r; r.seed (3); for (auto& x : noise) x = 0.5f * r.uni();
+    Sound large = plain ("L"), small = plain ("S");
+    large.patch.recordings[0].sample = Sample::create ("Large", 48000, noise, noise); small.patch.recordings[0].sample = Sample::create ("Small", 48000, std::vector<float> (4800, 0.1f), {});
+    const auto f = home.at.getChildFile ("Large.houle"), g = home.at.getChildFile ("Small.houle");
+    REQUIRE (state::saveModule (f, large, module::OscA).wasOk()); REQUIRE (state::saveModule (g, small, module::OscA).wasOk());
+    const auto name = [&] { const auto s = p.patch().recordings[0].sample; return s ? s->name() : std::string ("none"); };
+    loadModulePreset (ui, module::OscA, f, e); loadModulePreset (ui, module::OscA, g, e); end(); CHECK (name() == "Small");
+    loadModulePreset (ui, module::OscA, g, e); loadModulePreset (ui, module::OscA, f, e); end(); CHECK (name() == "Large");
+    loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscA); end(); CHECK (name() == "none");
+    loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscB); end(); CHECK (name() == "Small"); // another module: it comes
+}
+
 TEST_CASE ("The browser", "[quick]")
 {
     const Home home;

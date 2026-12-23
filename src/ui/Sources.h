@@ -6,6 +6,7 @@ namespace houle
 {
 // Initialise, copy, paste, swap: the same menu for every module.
 void moduleMenu (Ui&, int module, juce::Component& at);
+void loadModulePreset (Ui&, int module, const juce::File&, juce::Component& at);
 
 // Opens that menu. Dragged onto another module of the same kind, it copies this one there.
 class ModuleButton final : public juce::Button
@@ -62,6 +63,7 @@ class NoisePanel final : public juce::Component, public ModuleTarget, public juc
 {
 public:
     explicit NoisePanel (Ui&);
+    void useNoise (int);
     void paint (juce::Graphics&) override;
     void resized() override;
     int module() const override { return module::Noise; }

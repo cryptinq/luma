@@ -552,6 +552,27 @@ TEST_CASE ("A picture dropped on an oscillator that plays recordings becomes its
     }
 }
 
+TEST_CASE ("Loading does not stay written when what was there is chosen again", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100);
+    Open o; o.editor.content.editTable (-1);
+    o.p.edit ([] (Patch& q) { q.fx.slots[0].type = FxKind::Convolution; q.fx.racks[0] = { 0 }; q.fx.slots[0].impulse = Sample::room (2); q.noise = Sample::noise (0); });
+    int seen = 0;
+    const std::function<void (juce::Component&)> count = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b && b->getButtonText() == "Loading...") ++seen; for (auto* k : c.getChildren()) count (*k); };
+    const auto written = [&] { seen = 0; count (o.editor.content); return seen; };
+    const auto end = [&] { REQUIRE (wait (o, [&] { return ! o.editor.content.ui.working(); })); o.editor.frame(); };
+    o.editor.content.showPage ("osc"); o.editor.frame();
+    auto* noise = part<NoisePanel> (o.editor.content, ""); REQUIRE (noise != nullptr);
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); CHECK (written() == 1);
+    noise->useNoise (0); end(); CHECK (written() == 0); CHECK (o.p.patch().noise == Sample::noise (0));
+    o.editor.content.showPage ("fx"); o.editor.frame();
+    EffectPanel* fx = nullptr; const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* x = dynamic_cast<EffectPanel*> (&c)) fx = x; for (auto* k : c.getChildren()) look (*k); };
+    look (o.editor.content); REQUIRE (fx != nullptr);
+    fx->loadImpulse (folder["long.wav"]); CHECK (written() == 1);
+    fx->useRoom (2); end(); CHECK (written() == 0); CHECK (o.p.patch().fx.slots[0].impulse == Sample::room (2));
+}
+
 TEST_CASE ("What was still loading when a preset came does not change it", "[quick]")
 {
     const Folder folder;

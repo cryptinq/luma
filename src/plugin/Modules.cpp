@@ -75,6 +75,7 @@ bool takes (const Processor& p, int m, const Copy& c)
 void paste (Processor& p, int m, const Copy& c, bool withModulations)
 {
     if (! takes (p, m, c)) return;
+    p.replaced (m);
     p.beginEdit();
     const EffectsHeld held (p);
     if (m >= Fx1) // the lanes that go take what they hold with them
@@ -120,6 +121,7 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
 
 void initialise (Processor& p, int m)
 {
+    p.replaced (m);
     p.beginEdit();
     const auto old = p.patch();
     for (int i = 0; i < P::numRoutes; ++i) if (old.routes[size_t (i)].used() && within (m, old.routes[size_t (i)].dest)) p.removeRoute (i);
@@ -143,6 +145,7 @@ void initialise (Processor& p, int m)
 void swapOscs (Processor& p, int a, int b)
 {
     if (a == b || ! alike (a, b) || a > OscC) return;
+    p.replaced (a); p.replaced (b);
     p.beginEdit();
     const auto x = copy (p, a), y = copy (p, b);
     for (int i = 0; i < P::OscParams; ++i) { p.setParam (P::osc (a, i), y.values[size_t (i)]); p.setParam (P::osc (b, i), x.values[size_t (i)]); }
@@ -230,6 +233,7 @@ int addEffect (Processor& p, const Place& place, int type, int at)
 }
 void removeEffect (Processor& p, int slot)
 {
+    p.replaced (Fx1 + slot);
     p.beginEdit();
     const auto old = p.patch();
     for (auto& lane : old.fx.slots[size_t (slot)].lanes) for (int child : lane) removeEffect (p, child);

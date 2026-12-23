@@ -128,7 +128,7 @@ private:
     struct Midi;
     void tick() override;
     void laneMenu();
-    int slot = -1, recording = 0;
+    int slot = -1, recording = 0, recordedFor = 0; // the last: Processor::soundNumber()
     juce::OwnedArray<Slot> slots;
     Choice octave, out;
     Push bank, rec, how, keepIt, drop;

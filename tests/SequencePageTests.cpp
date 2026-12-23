@@ -140,6 +140,29 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     CHECK (p.engine.player().shownClip() == 1); CHECK (most <= p.patch().score.clips[1]->length); CHECK (p.engine.player().recordingMode() == Player::NotRecording);
 }
 
+TEST_CASE ("Recording in a clip stops when another sound comes, which stays as it is", "[quick]")
+{
+    for (int with : { 0, 1 }) // a preset on the same clip, or on another
+    {
+        CAPTURE (with);
+        Processor p; p.prepareToPlay (48000, 480);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& editor = dynamic_cast<Editor&> (*e);
+        auto preset = p.sound(); preset.patch.name = "New"; preset.values[size_t (P::ClipSlot)] = with ? 0.0f : 2.0f / 11;
+        editor.content.showPage ("clip"); p.setParam (P::ClipSlot, 2.0f / 11); editor.frame();
+        auto* page = find<ClipPage> (editor.content); REQUIRE (page != nullptr);
+        page->record (true);
+        play (p, 5); play (p, 20, { juce::MidiMessage::noteOn (1, 64, 0.5f) }); play (p, 5, { juce::MidiMessage::noteOff (1, 64) }); editor.frame();
+        CHECK (find<PianoRoll> (*page)->recorded.size() == 1);
+        p.load (preset); editor.frame(); play (p, 2); editor.frame();
+        CHECK (p.patch() == preset.patch); CHECK (p.engine.player().recordingMode() == Player::NotRecording);
+        REQUIRE (p.undo()); CHECK (p.patch().name != "New"); // the preset was the last step
+        // And one records again.
+        editor.frame(); page->record (true); play (p, 5); play (p, 20, { juce::MidiMessage::noteOn (1, 64, 0.5f) }); play (p, 5, { juce::MidiMessage::noteOff (1, 64) });
+        page->record (false); CHECK (p.patch().score.clips[2]->notes.size() == 1);
+    }
+}
+
 TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
 {
     Processor p; std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());

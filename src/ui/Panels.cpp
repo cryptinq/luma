@@ -207,7 +207,7 @@ void OscPanel::tick()
         return;
     }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
-    if (fetching && ui.p.soundNumber() != fetchingFor) { fetching = false; tableName = {}; ++loading; } // another sound came: its name at once
+    if (fetching && ui.p.soundNumber (osc) != fetchingFor) { fetching = false; tableName = {}; ++loading; } // another sound came: its name at once
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && ! fetching && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
@@ -283,11 +283,11 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
 }
 void OscPanel::fetch (std::function<state::LoadedTable()> work)
 {
-    table.setButtonText ("Loading..."); fetching = true; fetchingFor = ui.p.soundNumber(); // until then the name stays away
+    table.setButtonText ("Loading..."); fetching = true; fetchingFor = ui.p.soundNumber (osc); // until then the name stays away
     askedIn = ui.p.patch().tables[size_t (osc)];
     const int asking = ++loading;
     const std::function<void()> over = [asking, self = juce::Component::SafePointer<OscPanel> (this)] { if (self && self->loading == asking) { self->fetching = false; self->tableName = {}; } };
-    ui.forThisSound ([work = std::move (work), id = asking, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [work = std::move (work), id = asking, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
         auto r = work();
         return [r, id, self]

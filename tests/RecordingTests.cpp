@@ -556,3 +556,33 @@ TEST_CASE ("On screen: slices that are asked for, an instrument whose recordings
     view.mouseDown (juce::MouseEvent (mouse, { x, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier), 0, 0, 0, 0, 0, &view, &view, juce::Time(), { x, y }, juce::Time(), 1, false));
     const auto cut = p.patch().recordings[0].slices; REQUIRE (cut.size() == 2); CHECK (cut[0] == 0); CHECK (std::fabs (cut[1] - 0.4f) < 0.05f);
 }
+
+TEST_CASE ("The threshold of the slices acts again on a recording that went and came back", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    const auto end = [&] { for (int i = 0; i < 2000 && e.content.ui.working(); ++i) { std::this_thread::sleep_for (std::chrono::milliseconds (5)); e.frame(); } CHECK (! e.content.ui.working()); e.frame(); };
+    RecordingPart* part = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* o = dynamic_cast<RecordingPart*> (&c); o && ! part) part = o; for (auto* k : c.getChildren()) look (*k); };
+    look (e.content); REQUIRE (part); auto& view = part->view;
+    const auto a = made ("strokes", 48000, 8, [] (double t) { const double k = std::floor (t * 2), u = t * 2 - k; return (int (k) % 2 ? 0.8 : 0.08) * std::exp (-u * 12) * std::sin (2 * kPi * 300 * u); });
+    const auto b = made ("other", 48000, 1, sine (440));
+    const auto put = [&] (std::shared_ptr<const Sample> s) { p.edit ([&] (Patch& x) { x.recordings[0].sample = s; x.recordings[0].slices.clear(); }); };
+    p.setParam (P::osc (0, P::OscType), p.parameter (P::osc (0, P::OscType)).info().toNorm (float (P::TypeSample)));
+    put (a); e.frame(); end();
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+    const auto event = [&] (juce::Point<float> at, juce::Point<float> from) { return juce::MouseEvent (mouse, at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &view, &view, juce::Time(), from, juce::Time(), 1, true); };
+    const auto drag = [&] (float to) // of the line of the threshold, 0 to 1
+    {
+        const float h = float (view.getHeight()), x = 6 + 0.031f * float (view.getWidth() - 12); // between two slices
+        const juce::Point<float> from { x, h - 6 - view.threshold * (h - 12) }, there { x, h - 6 - to * (h - 12) };
+        view.mouseDown (event (from, from)); view.mouseDrag (event (there, from)); view.mouseUp (event (there, from));
+    };
+    const auto slices = [&] { return p.patch().recordings[0].slices.size(); };
+    view.slice (0); end(); REQUIRE (slices() > 1);
+    drag (0.95f); CHECK (e.content.ui.working()); put (b); end(); CHECK (slices() == 0); // analysed too late: the other recording is left alone
+    put (a); e.frame(); view.slice (0); end();
+    drag (0.95f); end(); const auto few = slices(); drag (0.02f); end(); CHECK (slices() != few);
+}

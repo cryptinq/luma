@@ -33,6 +33,7 @@ public:
     void slice (int parts);                        // 0: where the attacks are, otherwise as many equal parts
     void findRoot();
     void toWavetable (table::Import);
+    float threshold = 0.25f;                       // of the automatic slices
     bool snap = true;                              // marks go to where the sound crosses zero
 
 private:
@@ -73,7 +74,7 @@ private:
     Mark hover = None, held = None;
     int heldSlice = -1;
     double grabbed = 0, viewFrom = 0, viewTo = 1;
-    float loopA = 0, loopB = 1, threshold = 0.25f;
+    float loopA = 0, loopB = 1;
     bool automatic = false;                        // the slices come from the threshold, whose line is shown
     int working = 0;
     std::shared_ptr<const recording::Attacks> attacks; // of attacksOf, for the threshold
