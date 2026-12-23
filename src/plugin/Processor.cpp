@@ -2,6 +2,7 @@
 #include "state/Factory.h"
 #include "state/State.h"
 #include "ui/Editor.h"
+#include <map>
 
 namespace houle
 {
@@ -500,11 +501,35 @@ void Processor::bakeMacro (int m)
     const auto& amounts = registry()[size_t (P::matrix (0))]; // all the lines have the same range
     std::vector<int> left;
     for (int i = 0; i < P::numRoutes; ++i) if (const auto r = patch().routes[size_t (i)]; r.used() && (r.source == source || r.aux == source)) left.push_back (i);
+    std::map<int, float> sums; // what goes to each parameter: added up first, as the engine does, then bounded and rounded once
+    const auto write = [&] (bool all)
+    {
+        const auto r = patch().routes;
+        for (auto s = sums.begin(); s != sums.end();)
+            if (all || (P::isMatrix (s->first) && std::none_of (left.begin(), left.end(), [&] (int i) { return r[size_t (i)].dest == s->first; }))) // an amount is read when its turn comes
+            {
+                setParam (s->first, parameter (s->first).getValue() + s->second);
+                s = sums.erase (s);
+            }
+            else ++s;
+    };
     while (! left.empty())
     {
+        write (false);
         const auto now = patch();
-        // Those that drive the amount of another one first.
-        auto next = std::find_if (left.begin(), left.end(), [&] (int i) { return std::none_of (left.begin(), left.end(), [&] (int j) { return j != i && now.routes[size_t (j)].dest == P::matrix (i); }); });
+        // Those that drive the amount of another one first, even through a line in between.
+        const auto drives = [&] (int j, int i)
+        {
+            for (int steps = 0; steps < P::numRoutes; ++steps)
+            {
+                const auto& d = now.routes[size_t (j)];
+                if (! d.used() || ! P::isMatrix (d.dest)) return false;
+                j = d.dest - P::matrix (0);
+                if (j == i) return true;
+            }
+            return false;
+        };
+        auto next = std::find_if (left.begin(), left.end(), [&] (int i) { return std::none_of (left.begin(), left.end(), [&] (int j) { return j != i && drives (j, i); }); });
         if (next == left.end()) next = left.begin();
         const int i = *next;
         left.erase (next);
@@ -547,7 +572,7 @@ void Processor::bakeMacro (int m)
             }
         if (goes)
         {
-            if (r.on) setParam (r.dest, parameter (r.dest).getValue() + amount);
+            if (r.on) sums[r.dest] += amount;
             removeRoute (i);
             continue;
         }
@@ -564,6 +589,7 @@ void Processor::bakeMacro (int m)
         });
         setParam (P::matrix (i), amounts.toNorm (amount));
     }
+    write (true);
     endEdit();
 }
 

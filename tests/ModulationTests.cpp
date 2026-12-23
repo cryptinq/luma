@@ -404,6 +404,32 @@ TEST_CASE ("What drives the amount of a line goes where that line goes", "[quick
         CHECK (used (p) == 4);
         CHECK (analysis::differenceDb (before, listen (p)) < -90);
     }
+    // Two lines of the same macro to one setting: added up, then bounded and rounded once. And through a line in between.
+    for (int way : { 0, 1, 2 })
+    {
+        CAPTURE (way);
+        Processor p;
+        const int m = Source::Macro1 + 2, to = way == 1 ? P::osc (0, P::OscOctave) : position;
+        p.setParam (P::macro (2), 1); p.setParam (P::osc (0, P::OscPhaseRandom), 0);
+        if (way == 0) p.setParam (position, 0.9f);
+        if (way < 2)
+        {
+            p.edit ([&] (Patch& s) { for (size_t i : { 0, 1 }) { s.routes[i].source = m; s.routes[i].dest = to; } });
+            const float a = way ? 0.05f : 0.5f, b = way ? 0.05f : -0.4f;
+            p.setParam (P::matrix (0), 0.5f + a / 2); p.setParam (P::matrix (1), 0.5f + b / 2);
+        }
+        else
+        {
+            p.setParam (P::macro (2), 0.5f);
+            p.addRoute (m, position, 0.2f); p.addRoute (Source::Velocity, P::matrix (0), 0.1f); p.addRoute (m, P::matrix (1), 0.05f); // the last one drives the second
+        }
+        const auto before = listen (p);
+        p.bakeMacro (2);
+        for (auto& r : p.patch().routes) CHECK (r.source != m);
+        CHECK (analysis::differenceDb (before, listen (p)) < -90);
+        if (way == 0) CHECK (p.parameter (position).getValue() == Catch::Approx (1.0f));
+        if (way == 1) CHECK (p.parameter (to).getValue() > 0.55f);
+    }
     // The same with amounts that reach their limit, on each side of the line.
     for (float drive : { 0.3f, 0.6f, 1.0f, -0.8f })
         for (int way : { 0, 1, 2, 3 })
