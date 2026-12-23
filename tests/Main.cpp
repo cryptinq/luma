@@ -1,5 +1,7 @@
+#include "AudioThread.h"
 #include "UserFolder.h"
 #include <catch2/catch_session.hpp>
+#include <cstdio>
 #include <juce_events/juce_events.h>
 int main (int argc, char* argv[])
 {
@@ -12,5 +14,11 @@ int main (int argc, char* argv[])
         failed = Catch::Session().run (argc, argv);
     }
     home.deleteRecursively();
+    // Whichever test met it first: the others cannot see it any more.
+    if (const int late = AudioThreadScope::madeLate(); late > 0)
+    {
+        std::printf ("FAILED: %d static(s) made on first use by the audio thread\n", late);
+        if (failed == 0) failed = 1;
+    }
     return failed;
 }

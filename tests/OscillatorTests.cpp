@@ -108,6 +108,7 @@ TEST_CASE ("The audio thread neither allocates, frees nor locks", "[quick]")
         const int then = AudioThreadScope::violations();
         { const AudioThreadScope s; static const int once = std::rand(); volatile int x = once; (void) x; }
         REQUIRE (AudioThreadScope::violations() > then);
+        REQUIRE (AudioThreadScope::madeLate()-- > 0); // this one was on purpose
        #endif
     }
     const int before = AudioThreadScope::violations();
