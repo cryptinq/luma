@@ -164,6 +164,34 @@ TEST_CASE ("Notes start and stop on their sample", "[quick]")
     }
 }
 
+TEST_CASE ("The quality changes in the middle of a step: nothing glides past its goal", "[quick]")
+{
+    // The step was prepared for one sample per sample: with four, its gains and its pitch went on four times too far.
+    const auto loudest = [] (bool change)
+    {
+        Engine e;
+        saw (e);
+        set (e, "quality", 0); set (e, "env1_attack", 0);
+        e.prepare (48000);
+        std::vector<float> l (64), r (64);
+        const MidiEvent on { 0, 0x90, 93, 127 };
+        float top = 0;
+        e.process (l.data(), r.data(), 64, nullptr, 0, {});
+        for (int k = 0; k < 40; ++k)
+        {
+            e.process (l.data(), r.data(), k == 0 ? 2 : 15, &on, k == 0 ? 1 : 0, {});
+            if (k == 0 && change) set (e, "quality", 2);
+            for (int i = 0; i < 15; ++i) top = std::max (top, std::fabs (l[size_t (i)]));
+            std::fill (l.begin(), l.end(), 0.0f);
+        }
+        return top;
+    };
+    const float still = loudest (false), changed = loudest (true);
+    CAPTURE (still, changed);
+    CHECK (still > 0.01f);
+    CHECK (changed < still * 1.5f);
+}
+
 TEST_CASE ("Held at every rate and size, changed on the fly: in tune and never stuck")
 {
     Engine e;

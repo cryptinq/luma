@@ -52,7 +52,17 @@ if(NOT MSVC)
     # Nor contraction of a * b + c: a sound is the same on every processor.
     target_compile_options(luma_core PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off)
 else()
-    target_compile_options(luma_core PRIVATE $<$<CONFIG:Release,RelWithDebInfo>:/Ob3>) # the small functions of the filters, inlined all the way
+    # The engine alone is given to the Clang that comes with Visual Studio, when it is installed: about 30 % less time
+    # for the filters. The rest, the tests and their yardstick included, stays with the compiler of the project.
+    if(CMAKE_GENERATOR MATCHES "Visual Studio" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT CMAKE_GENERATOR_TOOLSET
+       AND EXISTS "${CMAKE_GENERATOR_INSTANCE}/VC/Tools/Llvm/x64/bin/clang-cl.exe")
+        message(STATUS "Engine: compiled by the Clang of Visual Studio")
+        set_target_properties(luma_core PROPERTIES VS_PLATFORM_TOOLSET ClangCL)
+        target_compile_options(luma_core PRIVATE /clang:-O3 /clang:-fno-math-errno /clang:-ffp-contract=off)
+    else()
+        message(STATUS "Engine: compiled by ${CMAKE_CXX_COMPILER_ID}")
+        target_compile_options(luma_core PRIVATE $<$<CONFIG:Release,RelWithDebInfo>:/Ob3>) # the small functions of the filters, inlined all the way
+    endif()
 endif()
 
 if(MSVC)

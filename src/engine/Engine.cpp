@@ -284,7 +284,7 @@ void Engine::reset() noexcept
     keys.settle();
     for (int o = 0; o < numOscs; ++o) oscType[o] = int (base[osc (o, OscType)]);
     for (int o = 0; o < numOscs; ++o) { grains[size_t (o)]->clear(); spectra[size_t (o)]->clear(); }
-    applyQuality();
+    stepLeft = 0; applyQuality(); // no step to close: everything begins again
     racks.reset();
     place (shared[0], 1); shared[1] = shared[0];
     for (int m = 0; m < numMixes; ++m) { for (int c = 0; c < 2; ++c) { down2[m][c].reset(); down4[m][c].reset(); } since[m] = 1 << 20; }
@@ -308,7 +308,11 @@ void Engine::applyQuality() noexcept
 {
     const int off = int (base[OfflineQuality]);
     const int q = offline.load (std::memory_order_relaxed) && off > 0 ? off - 1 : int (base[Quality]);
-    if (const int factor = 1 << q; factor != oversampling) setOversampling (factor);
+    if (const int factor = 1 << q; factor != oversampling)
+    {
+        if (stepLeft > 0) cutStep(); // it was prepared for another number of samples: its ramps would go past their goals
+        setOversampling (factor);
+    }
 }
 
 void Engine::setOversampling (int factor) noexcept
