@@ -10,7 +10,7 @@ Written by `tools/licences.py`. What Luma contains and was not written for it.
 | Signalsmith Stretch | MIT |
 | Surge tuning-library | MIT |
 | MTS-ESP client | 0BSD |
-| B612 and B612 Mono fonts | SIL Open Font License |
+| Inter fonts | SIL Open Font License |
 | zlib, in JUCE | zlib |
 | FLAC, in JUCE | BSD |
 | Ogg, in JUCE | BSD |
@@ -151,10 +151,10 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFOR
 SOFTWARE.
 ```
 
-## B612 and B612 Mono fonts
+## Inter fonts
 
 ```
-Copyright 2012 The B612 Project Authors (https://github.com/polarsys/b612)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

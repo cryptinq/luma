@@ -8,6 +8,7 @@
 - LFOs as paths, chaos and sample & hold. A filter that you draw.
 - MPE, Scala tunings, MTS-ESP, MIDI Tuning Standard, A4, tuning of an oscillator along the scale.
 - Zones for each oscillator, scale, transposition and swing of the keyboard.
+- A new look: larger controls, one colour for each module and each modulator.
 - Preferences shared by all instances. What was just played can be dragged out as a WAV file.
 - Content: 200 presets, 80 wavetables, 30 noises, 20 impulse responses, 60 shapes, 20 arpeggios.
 

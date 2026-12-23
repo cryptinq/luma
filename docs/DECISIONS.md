@@ -32,7 +32,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 | Signalsmith Stretch | 1.4.0 | MIT | étirement |
 | tuning-library | 1.1.0 | MIT | Scala |
 | MTS-ESP | 2.00b1 | 0BSD | accordage partagé |
-| B612 | Google Fonts | OFL | polices |
+| Inter | 4 (Medium et SemiBold) | OFL | polices |
 
 ## Phases 1 et 2
 
@@ -223,3 +223,10 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Projets de la 0.5** : `tests/fixtures/0.5` contient sept états enregistrés par la vraie version 0.5, et leur rendu par cette version. La 1.0 en redonne six à −140 dB près. Le septième, « Night Watch », n'est comparé que réglage par réglage : au septième tour d'un LFO libre qui tombe juste sur une frontière entre deux pas, l'arrondi change le pas, soit 0,33 ms une fois en 1,5 s.
 - **Contenu calculé** (tables, bruits, salles, échantillons d'usine) : gardé seulement tant qu'un son s'en sert. Tout garder prenait 70 à 140 Mo de plus après une promenade dans les presets, ce que N10 a montré. Les étapes d'annulation n'en gardent que le nom et le recalculent à l'identique (au pire 0,12 s pour une table) ; les quatre dernières restent entières, pour que l'annulation soit immédiate.
 - **Chargements en retard** : tout ce qui se charge en arrière-plan pour le son en cours est abandonné si un autre son est arrivé entre-temps (preset, projet, INIT, annulation d'un preset), ou si le module visé a été remplacé. La dernière demande gagne. Un enregistrement de clip en cours s'arrête aussi, et ses notes ne vont pas dans le nouveau son.
+
+## Nom et apparence, à la demande de l'utilisateur
+
+- **Le projet s'appelle Luma.** `SPEC.md` disait « Houle », nom provisoire, et n'est pas modifié : c'est la règle de l'objectif. Partout ailleurs le nom a changé, identifiants VST3 compris (rien n'avait été publié). Les fichiers écrits sous le premier nom, d'en-tête `HOUL`, se lisent toujours ; les nouveaux portent `LUMA`.
+- **La section 8.3 de `SPEC.md` (palette, police B612, bouton « flotteur ») est remplacée** par une apparence inspirée de Nova : fond presque noir, panneaux sans contour, un seul accent, boutons à arc avec le nom et la valeur à côté, interrupteurs en pastille, police Inter, une couleur par module et par modulateur. Le reste de 8.3 et tout 8.1, 8.2 et 8.4 restent valables : gestes, contraste d'au moins 4,5:1, animations réductibles, pas de faux métal.
+- **Contour réservé au clavier** : il montre où est le focus, et l'oscillateur en cours d'édition. Ce qui est en marche se lit à une teinte et à un texte de sa couleur.
+- **Ce qui est éteint perd sa couleur** : les boutons d'un module coupé passent au gris, sans descendre sous 4,5:1.

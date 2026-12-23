@@ -22,17 +22,17 @@
 
 A disc is full when its value is at its highest. The small mark on the rim is where the value really is, now, with its modulations.
 
-## OSC: the sources
+## Osc: the sources
 
 Click the header of an oscillator to give it room. Its **type** is chosen next to its name:
 
-- **Wavetable.** POS goes through the images of the table. EDIT opens the editor. Drop an audio file on the display to make a table of it.
+- **Wavetable.** Pos goes through the images of the table. Edit opens the editor. Drop an audio file on the display to make a table of it.
 - **Sample.** Drop a recording. Loops, slices and pitch are under its waveform, where the markers can be dragged. Slices can be played one per key.
 - **Multisample.** Opens an SFZ instrument.
-- **Granular.** DENSITY grains at once, each LENGTH long, taken around the place that is playing. SPEED at zero freezes it.
-- **Spectral.** Time and pitch are independent. FORMANT moves the timbre without the note.
+- **Granular.** Density grains at once, each Length long, taken around the place that is playing. Speed at zero freezes it.
+- **Spectral.** Time and pitch are independent. Formant moves the timbre without the note.
 
-**UNISON** stacks up to sixteen voices. **WARP 1 and 2** bend the wave; those of the *FM* family take another oscillator, the sub, the noise or a filter as their source. The coloured line shows which filter each source goes through.
+**Unison** stacks up to sixteen voices. **Warp 1 and 2** bend the wave; those of the *FM* family take another oscillator, the sub, the noise or a filter as their source. The coloured line shows which filter each source goes through.
 
 ## Filters
 
@@ -42,19 +42,19 @@ Two filters, in parallel or one into the other. Drag the curve itself: sideways 
 
 - **Envelope 1** is always the volume. The others are free.
 - **LFOs** are drawn: double-click adds or removes a point, the small rings bend a segment. *Envelope* plays the shape once per note. *Path*, *Lorenz*, *Rossler* and *Sample & Hold* are other types; the first three also give a second value, Y.
-- **MATRIX** lists every modulation. Each line has a curve and a second source that multiplies it: vibrato that waits for the mod wheel is *LFO → tuning*, with *Mod Wheel* as second source.
+- **Matrix** lists every modulation. Each line has a curve and a second source that multiplies it: vibrato that waits for the mod wheel is *LFO → tuning*, with *Mod Wheel* as second source.
 
-## MIX and FX
+## Mix and FX
 
-By default everything goes to the main rack. In MIX, each source may go to another bus with its own rack, or straight to the direct output. In FX, drag a module to change the order. *Low / High*, *Low / Mid / High* and *Mid / Side* split the sound in lanes, each with its own effects.
+By default everything goes to the main rack. In Mix, each source may go to another bus with its own rack, or straight to the direct output. In FX, drag a module to change the order. *Low / High*, *Low / Mid / High* and *Mid / Side* split the sound in lanes, each with its own effects.
 
-## ARP and CLIP
+## Arp and Clip
 
-Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to choose among them while you play. In an arpeggio whose shape is *Pattern*, each step chooses a note of your chord. BANK holds twenty ready-made patterns. A clip is drawn, recorded, or dropped as a MIDI file; with *Played by Notes*, one key plays the whole clip in its own key. To send the notes to another track, set MIDI OUTPUT on the CLIP page, then choose Luma as the MIDI input of that track, if your host allows it.
+Twelve arpeggios and twelve clips. An octave of the keyboard can be reserved to choose among them while you play. In an arpeggio whose shape is *Pattern*, each step chooses a note of your chord. Bank holds twenty ready-made patterns. A clip is drawn, recorded, or dropped as a MIDI file; with *Played by Notes*, one key plays the whole clip in its own key. To send the notes to another track, set MIDI OUTPUT on the Clip page, then choose Luma as the MIDI input of that track, if your host allows it.
 
-## GLOBAL
+## Global
 
-- **MPE**: each note has its own bend, pressure and vertical axis (*MPE X*, *Y* and *Z* in the matrix). BEND must match your controller: 48 semitones for most of them. Most controllers say by themselves how many channels they use, and the switch follows. Your music software must pass the channels through:
+- **MPE**: each note has its own bend, pressure and vertical axis (*MPE X*, *Y* and *Z* in the matrix). Bend must match your controller: 48 semitones for most of them. Most controllers say by themselves how many channels they use, and the switch follows. Your music software must pass the channels through:
   (tried with Nova and with the test hosts of this project; the lines below follow the documentation of each program and have not been tried)
   - *Bitwig Studio*: the plug-in is recognised, or tick *Use MPE* in the device.
   - *Ableton Live 11 or later*: right-click the title of the device, *Enable MPE Mode*.

@@ -1,6 +1,6 @@
 # Luma
 
-[English](README.md)
+[English](README.md) · [Guide](docs/GUIDE.md) · [Journal des changements](CHANGELOG.md)
 
 Un synthétiseur hybride libre et gratuit : un plug-in VST3 et une application autonome pour Windows, macOS et Linux. Toutes les fonctions sont ouvertes. Ni compte, ni télémétrie, ni accès au réseau.
 
@@ -17,9 +17,19 @@ Un synthétiseur hybride libre et gratuit : un plug-in VST3 et une application a
 - **MPE et accordages** : fichiers Scala, MTS-ESP, MIDI Tuning Standard, la de 380 à 500 Hz.
 - **Contenu** : 200 presets, 80 tables d'ondes, 30 bruits, 20 réponses impulsionnelles, 60 formes de LFO et 20 arpèges, tous sous CC0.
 
+| Mixeur | Effets |
+|:---:|:---:|
+| ![Mixeur](docs/images/mix.png) | ![Effets](docs/images/fx.png) |
+| **Arpégiateur** | **Clips** |
+| ![Arpégiateur](docs/images/arp.png) | ![Clips](docs/images/clip.png) |
+| **Matrice** | **Éditeur de tables d'ondes** |
+| ![Matrice](docs/images/matrix.png) | ![Éditeur de tables d'ondes](docs/images/table.png) |
+
 L'interface et le [guide](docs/GUIDE.md) sont en anglais. Les changements sont dans le [journal](CHANGELOG.md).
 
 ## Installer
+
+**Aucune version n'est encore publiée.** D'ici là, compile Luma, ou prends les installateurs que chaque passage réussi de la CI sur `main` joint en *artifacts*.
 
 Les fichiers se vérifient avec les sommes de `SHA256SUMS-*.txt`. Rien n'est signé pour l'instant.
 
@@ -37,7 +47,7 @@ Demande ensuite à ton logiciel de musique de chercher les nouveaux plug-ins.
 - Il ne lit pas les presets d'autres synthétiseurs, mais lit leurs tables d'ondes quand ce sont des fichiers WAV.
 - Les accordages sont ceux de Scala (`.scl` et `.kbm`), pas `.tun`.
 - Enregistrer la sortie MIDI dépend de l'hôte : certains ne prennent pas le MIDI d'un plug-in.
-- Les types granulaire et spectral sont les plus lourds. *GLOBAL → Oversampling* à 1x divise par deux le coût de tout le reste.
+- Les types granulaire et spectral sont les plus lourds. *Global → Oversampling* à 1x divise par deux le coût de tout le reste.
 
 ## Compiler
 
