@@ -51,7 +51,7 @@ void RecordingOsc::step (const Sample& s, const UnisonLayout& u, const Recording
     const float k = 1.0f / float (samples);
     size = double (s.length());
     a = clamp (double (std::min (to.start, to.end)), 0.0, 1.0) * size; b = clamp (double (std::max (to.start, to.end)), 0.0, 1.0) * size;
-    if (b - a < 16) b = std::min (size, a + 16);
+    if (b - a < 16) { b = std::min (size, a + 16); a = std::max (0.0, b - 16); } // from the very end too: a loop is never empty
     // The loop stays within what is read. Its ends the wrong way round: it is read backwards.
     la = clamp (double (std::min (to.loopStart, to.loopEnd)), 0.0, 1.0) * size; lb = clamp (double (std::max (to.loopStart, to.loopEnd)), 0.0, 1.0) * size;
     la = clamp (la, a, b); lb = clamp (lb, a, b);

@@ -119,6 +119,25 @@ TEST_CASE ("A recording: pitch, root, tape stop, exit of the loop", "[quick]")
     CHECK (std::fabs (hz (goes, 1.0, 1600) - 1600) < 2);
 }
 
+// Nothing left to read, nothing left to loop: the last 16 samples are what is read. The place in an empty loop was not a
+// number: silence on a PC, not a number either at the output on a Mac.
+TEST_CASE ("A recording read from its very end is still heard", "[quick]")
+{
+    const auto s = made ("buzz", 48000, 0.5, [] (double t) { return 0.5 * std::sin (2 * kPi * 3000 * t); }); // one cycle: 16 samples
+    for (const int mode : { ReadMode::Forward, ReadMode::Backward, ReadMode::PingPong, ReadMode::Tail })
+        for (const float speed : { 1.0f, -1.0f })
+        {
+            const auto r = play ([&] (Engine& e, Patch& p)
+            {
+                p.recordings[0].sample = s;
+                put (e, P::osc (0, P::RecStart), 1); put (e, P::osc (0, P::RecEnd), 1); put (e, P::osc (0, P::RecMode), float (mode)); put (e, P::osc (0, P::RecSpeed), speed);
+            }, 0.5, { { 0, 0.4, 60 } });
+            bool sound = true; for (const auto* side : { &r.l, &r.r }) for (const float x : *side) sound &= std::isfinite (x);
+            INFO ("mode " << mode << ", speed " << speed);
+            CHECK (sound); CHECK (level (r, 0.1, 0.3) > 0.01);
+        }
+}
+
 TEST_CASE ("Slices: where the attacks are, one for each key", "[quick]")
 {
     // Eight strokes of noise, each followed by a tone of its own.
