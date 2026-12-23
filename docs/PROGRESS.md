@@ -9,7 +9,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.1 Modulation par voix vers destination globale : dernière voix | fait | modulation_depth, « Macros and amounts are destinations too » |
 | 7.2 On/off, octave, demi-ton, fin, coarse, niveau, panoramique, clavier | fait | tuning, modulation_depth |
 | 7.2 Modes d'accord harmoniques et ratio | fait | « Tuning by harmonics and by ratio… », « Oscillator page: warps, tuning… » |
-| 7.2 Mode d'accord par pas | à faire | phase 12, avec les accordages |
+| 7.2 Mode d'accord par pas | fait | `tuning_files` |
 | 7.2 Phase, aléa, mémoire de phase | fait | block_invariance, state_roundtrip |
 | 7.2 Suivi du pitch bend clavier coupé | fait | « Without key tracking, the pitch wheel acts when it is asked to », `param_has_effect` |
 | 7.2 Menu de module : init, copier, coller, échanger, glisser | fait | « Modules: copy, paste, initialise and swap… », « Oscillator page… » |
@@ -42,7 +42,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.14 Bibliothèque de formes, copie entre LFO | fait | « Curve editor » |
 | 7.15 Sources MIDI, aléas, macros, constante | fait | « MIDI sources reach the matrix » |
 | 7.15 Sources audio | fait | « Audio sources of the matrix are heard » |
-| 7.15 Axes MPE, pistes d'expression | à faire | |
+| 7.15 Axes MPE, pistes d'expression | fait | `mpe`, `tests/SequenceTests.cpp` |
 | 7.15 Macros : nom, MIDI, appliquer puis supprimer | fait | « Applying a macro », « A MIDI controller moves » |
 | 7.15 Matrice de 64 lignes | fait | modulation_depth, « Matrix lines can be moved and sorted » |
 | 7.16 Polyphonie, vol de voix, mono, legato, une voix par hauteur, portamento | fait | click_voice_stealing, block_invariance |
@@ -53,11 +53,11 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 (perdu par Nova, passe dans `houle-host`) |
 | 7.18 Clips | fait | `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, `tests/SequencePageTests.cpp`, captures |
 | 7.19 Éditeur de wavetables | fait | `tests/TableTests.cpp`, `tests/TableFileTests.cpp`, « Wavetable editor: drawn, chosen… », « Capture… », « Undo has no end… » |
-| 7.20 MPE | à faire | |
-| 7.20 Accordage Scala, MTS-ESP, A4 | à faire | |
+| 7.20 MPE | fait | `mpe`, `param_has_effect`, N12 |
+| 7.20 Accordage Scala, MTS-ESP, A4 | fait | `tuning_files`, tests de `tests/TuningTests.cpp`, `param_has_effect` |
 | 7.20 Suréchantillonnage et rendu hors ligne | fait | alias_wavetable, N3 |
-| 7.20 Préférences communes | à faire | |
-| 7.20 Glisser vers le DAW | à faire | |
+| 7.20 Préférences communes | fait | « Preferences: the same for every instance… » |
+| 7.20 Glisser vers le DAW | fait | « What was just played comes out as a WAV file » |
 | 7.21 Format, navigateur, packs, aléatoire, hybride, verrous | fait | `preset_change`, `tests/PresetTests.cpp`, N10 |
 | 8.1 Pages OSC, FX, MATRIX, GLOBAL, bandeau commun | fait | « Editor: every page opens », « Effects page… » |
 | 8.1 Éditeur de tables | fait | « Wavetable editor… », captures |
@@ -68,9 +68,9 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, 
 | 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |
 | 8.3 Direction visuelle, animations réductibles | fait | captures de `houle-shot`, « Reduce animations » (page GLOBAL), une planche ouverte à chaque phase |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |
-| 8.4 Accessibilité, clavier, contraste | à faire | |
+| 8.4 Accessibilité, clavier, contraste | fait | `accessible_controls`, `text_contrast` |
 | 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Houle » |
-| 9 Contenu pour la 1.0 : 80 tables, 30 bruits, 20 réponses, 60 formes et motifs, 200 presets | à faire | phase 12 |
+| 9 Contenu pour la 1.0 : 80 tables, 30 bruits, 20 réponses, 60 formes et motifs, 200 presets | fait | `factory_content`, `factory_presets`, `tools/factory/` |
 | 12 Installateurs provisoires | fait | `tools/package.py`, CI |
-| 12 Livraison : documentation, licences, installateurs définitifs | à faire | phase 12 |
+| 12 Livraison : documentation, licences, installateurs définitifs | fait | `README.md`, `README.fr.md`, `docs/GUIDE.md`, `CHANGELOG.md`, `licences`, `tools/package.py` |
 | 5.2 `fuzz` : dix minutes de paramètres, MIDI et presets au hasard | fait | `fuzz` |
