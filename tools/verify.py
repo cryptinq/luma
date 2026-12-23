@@ -198,6 +198,9 @@ def build(b):
     t = time.time()
     gen = [] if (b / "CMakeCache.txt").exists() or SYSTEM == "Windows" else ["-G", "Ninja"]
     code, out = run(heavy(["cmake", "-S", ROOT, "-B", b, *gen]))
+    for line in out.splitlines():
+        if "Engine: compiled" in line:
+            print("      | " + line.strip())
     if not code:
         code, out = run(heavy(["cmake", "--build", b, "--config", "Release"]))
     row("build", f"{time.time() - t:.0f} s", "exit code 0", code == 0)
