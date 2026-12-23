@@ -164,20 +164,23 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
         const int count = clamp (int (n / r.period), 1, kMaxFrames);
         r.frames.assign (size_t (count) * N, 0.0f);
         double local = r.period;
+        std::vector<double> seen;
         for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double centre = count > 1 ? n * k / (count - 1) : n / 2;
             if (const double p = periodAt (x, int (centre), rate); p > 0 && std::fabs (p / r.period - 1) < 0.4) local = p;
             const int w = std::min (int (local * 4), int (n)), from = clamp (int (centre) - w / 2, 0, int (n) - w);
             Spectrum s { std::vector<float> (N / 2 + 1, 0.0f), std::vector<float> (N / 2 + 1, 0.0f) };
-            double base = 0;
+            double base = 0, weight = 0;
+            seen.resize (size_t (w)); // through a window, the same for every harmonic
+            for (int i = 0; i < w; ++i) { const double g = 0.5 - 0.5 * std::cos (2 * kPi * (i + 0.5) / w); seen[size_t (i)] = g * x[size_t (from + i)]; weight += g; }
             for (int h = 1; h < std::min (N / 2, int (local / 2)); ++h)
             {
                 const double turn = 2 * kPi * h / local;
-                const Fft::C step = std::polar (1.0, -turn);
-                Fft::C e = 1, sum = 0;
-                double weight = 0;
-                for (int i = 0; i < w; ++i) { const double g = 0.5 - 0.5 * std::cos (2 * kPi * (i + 0.5) / w); sum += e * (g * x[size_t (from + i)]); weight += g; e *= step; }
+                const double c = std::cos (-turn), d = std::sin (-turn);
+                double er = 1, ei = 0, re = 0, im = 0; // written out: the product of std::complex looks for infinities each time
+                for (const double v : seen) { re += er * v; im += ei * v; const double t = er * c - ei * d; ei = er * d + ei * c; er = t; }
+                const Fft::C sum (re, im);
                 const double phase = std::arg (sum) + kPi / 2;
                 if (h == 1) base = phase;
                 s.amplitude[size_t (h)] = float (2 * std::abs (sum) / weight);

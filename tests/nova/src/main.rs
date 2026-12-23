@@ -257,9 +257,9 @@ fn n6(folder: &Path, work: &Path) -> Res<String> {
     poll_for(&mut r, Duration::from_millis(300));
     let w = beside(&mut r, "xdotool", &["search", "--name", "Luma"])?.lines().next().ok_or("no window")?.to_string();
     let mut c = Command::new("xdotool");
-    c.args(["mousemove", "--window", &w, "42", "537", "mousedown", "1"]);
+    c.args(["mousemove", "--window", &w, "44", "605", "mousedown", "1"]);
     for i in 1..=30 {
-        c.args(["sleep", "0.02", "mousemove", "--window", &w, "42", &(537 - i * 4).to_string()]);
+        c.args(["sleep", "0.02", "mousemove", "--window", &w, "44", &(605 - i * 4).to_string()]);
     }
     let mut hand = c.args(["mouseup", "1"]).spawn().map_err(|e| e.to_string())?;
     let (start, mut points, mut begun, mut ended) = (Instant::now(), vec![], false, false);
@@ -565,7 +565,7 @@ fn n10(folder: &Path, work: &Path) -> Res<String> {
             break;
         }
         clicks.push(played.load(Ordering::Relaxed));
-        beside(&mut r, "xdotool", &["mousemove", "--window", &w, "721", "24", "click", "1"])?;
+        beside(&mut r, "xdotool", &["mousemove", "--window", &w, "778", "24", "click", "1"])?;
         poll_for(&mut r, Duration::from_millis(250));
         names.insert(sound_name(&r, &s).unwrap_or_default());
         kb.push(memory() - played.load(Ordering::Relaxed) as f64 * 8.0 / 1024.0); // without the recording itself
