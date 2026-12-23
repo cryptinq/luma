@@ -347,7 +347,7 @@ fn n11(folder: &Path, work: &Path) -> Res<String> {
     let device = edit::insert_device(&mut s.project, other, 0, DeviceKind::Plugin(Box::new(Plugin::new(e.id.clone(), e.instrument)))).unwrap();
     let bytes = std::fs::read(work.join("short.houle")).map_err(|e| e.to_string())?;
     edit::device_mut(&mut s.project, device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
-    let t = s.project.tracks.iter_mut().find(|t| t.id == other).ok_or("no second track")?;
+    let t = std::sync::Arc::make_mut(s.project.tracks.iter_mut().find(|t| t.id == other).ok_or("no second track")?);
     t.midi.input = MidiSource::Track(s.track);
     t.routing.monitor = Monitor::In;
     let r = load(&s, &cat, 48_000, true)?;

@@ -59,7 +59,7 @@ int main (int argc, char** argv)
         if (song.sample == 0) midi.addEvent (juce::MidiMessage::noteOn (1, int (args.num ("--note", 60)), 1.0f), 0);
         audio.clear(); two[0]->processBlock (audio, midi); // `midi` is now what it sent
         audio.clear(); two[1]->processBlock (audio, midi);
-        for (int i = 0; i < block; ++i) for (int c = 0; c < 2; ++c) out.writeFloat (audio.getSample (c, i));
+        for (int i = 0; i < block && song.sample + i < end; ++i) for (int c = 0; c < 2; ++c) out.writeFloat (audio.getSample (c, i));
     }
     for (auto& p : two) { p->releaseResources(); p.reset(); }
     return 0;
