@@ -276,11 +276,12 @@ class Nova:
 
         def heard(x):
             """How far each second is from what was played: in cents, and in dB for what should not be there."""
-            def tone(second, hz, side):
-                y = x[int((second + .3) * 48000):int((second + .9) * 48000), side] * np.hanning(28800)
+            def tone(second, hz, side, around=.5):
+                start = second * 48000 + 14400
+                y = x[start:start + 28800, side] * np.hanning(28800)
                 spectrum = np.abs(np.fft.rfft(y, 1 << 20)) / 7200
-                a, b = (int(hz * 2 ** (c / 12) * (1 << 20) / 48000) for c in (-.5, .5))
-                k = a + int(np.argmax(spectrum[a:b]))
+                a, b = (int(hz * 2 ** (c / 12) * (1 << 20) / 48000) for c in (-around / 100, around / 100))
+                k = a + int(np.argmax(spectrum[a:b + 1]))
                 return float(spectrum[k]), k * 48000 / (1 << 20)
             low, bent, high = 220, 220 * 2 ** (341 / 8191 * 48 / 12), 440
             here = [(0, low, 0), (0, high, 0), (1, bent, 0), (1, high, 0), (2, bent, 0), (3, bent, 1)]
@@ -288,7 +289,7 @@ class Nova:
             level = min(tone(*t)[0] for t in here)
             if level < .02:
                 raise RuntimeError(f"a note is missing ({db(level):.0f} dB)")
-            return max(abs(1200 * np.log2(tone(s, hz, side)[1] / hz)) for s, hz, side in here), max(db(tone(*t)[0] / level) for t in gone)
+            return max(abs(1200 * np.log2(tone(s, hz, side, 40)[1] / hz)) for s, hz, side in here), max(db(tone(*t)[0] / level) for t in gone)
         try:
             self.play("N12")
             cents, rest = heard(stereo(self.work / "n12.f32"))

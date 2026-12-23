@@ -365,7 +365,7 @@ fn n12(folder: &Path, work: &Path) -> Res<String> {
     let mut s = song(&e, 120.0, &[]);
     give(&mut s, &work.join("mpe.houle"))?;
     edit::device_mut(&mut s.project, s.device).unwrap().plugin_mut().unwrap().mpe = true;
-    let t = s.project.tracks.iter_mut().find(|t| t.id == s.track).ok_or("no track")?;
+    let t = std::sync::Arc::make_mut(s.project.tracks.iter_mut().find(|t| t.id == s.track).ok_or("no track")?);
     t.mixer.arm = true;
     t.routing.monitor = Monitor::In;
     let r = load(&s, &cat, 48_000, true)?;
