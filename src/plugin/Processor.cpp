@@ -589,6 +589,9 @@ void Processor::bakeMacro (int m)
         });
         setParam (P::matrix (i), amounts.toNorm (amount));
     }
+    // A line that is gone has no amount any more.
+    const auto after = patch().routes;
+    for (int i = 0; i < P::numRoutes; ++i) if (! after[size_t (i)].used()) sums.erase (P::matrix (i));
     write (true);
     endEdit();
 }

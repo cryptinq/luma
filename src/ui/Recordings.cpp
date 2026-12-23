@@ -667,7 +667,7 @@ void RecordingPart::paint (juce::Graphics&) {}
 juce::String RecordingPart::title() const
 {
     if (loading.isNotEmpty()) return loading;
-    const auto& r = ui.p.patch().recordings[size_t (osc)];
+    const auto r = ui.p.patch().recordings[size_t (osc)]; // a copy: the patch is one too, gone at the end of the line
     if (type == TypeMultisample) return r.instrument ? utf8 (r.instrument->name) : "Choose an instrument";
     return r.sample ? utf8 (r.sample->name()) : "Choose a sound";
 }

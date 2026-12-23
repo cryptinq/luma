@@ -430,6 +430,13 @@ TEST_CASE ("What drives the amount of a line goes where that line goes", "[quick
         if (way == 0) CHECK (p.parameter (position).getValue() == Catch::Approx (1.0f));
         if (way == 1) CHECK (p.parameter (to).getValue() > 0.55f);
     }
+    { // One that drives its own amount leaves nothing behind.
+        Processor p;
+        p.setParam (P::macro (2), 1);
+        p.edit ([] (Patch& s) { s.routes[0].source = Source::Macro1 + 2; s.routes[0].dest = P::matrix (0); });
+        p.setParam (P::matrix (0), 0.7f); p.bakeMacro (2);
+        CHECK (used (p) == 0); CHECK (real (p, 0) == 0);
+    }
     // The same with amounts that reach their limit, on each side of the line.
     for (float drive : { 0.3f, 0.6f, 1.0f, -0.8f })
         for (int way : { 0, 1, 2, 3 })
