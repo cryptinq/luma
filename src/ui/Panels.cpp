@@ -647,7 +647,9 @@ void PathView::paint (juce::Graphics& g)
     const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
     {
         if (on (P::strip (strip, P::StripMute))) return;
-        for (auto [p, to] : { std::pair { int (P::StripBus1), int (P::ToBus1) }, { int (P::StripBus2), int (P::ToBus2) }, { int (P::StripDirect), int (P::ToDirect) } }) if (ui.p.parameter (P::strip (strip, p)).getValue() > 0) { reached[to] = true; wire (right (from), left (7 + to), c.withMultipliedAlpha (0.5f)); }
+        static constexpr int sends[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } }; // a list of pairs crashes the compiler of Microsoft
+        for (const auto& send : sends)
+            if (ui.p.parameter (P::strip (strip, send[0])).getValue() > 0) { reached[send[1]] = true; wire (right (from), left (7 + send[1]), c.withMultipliedAlpha (0.5f)); }
     };
     const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
     {
