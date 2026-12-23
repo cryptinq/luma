@@ -16,7 +16,7 @@ PARTS = [
     ("Signalsmith Stretch", "MIT", "external/signalsmith-stretch/LICENSE.txt"),
     ("Surge tuning-library", "MIT", "external/tuning-library/LICENSE.md"),
     ("MTS-ESP client", "0BSD", "external/MTS-ESP/LICENSE"),
-    ("B612 and B612 Mono fonts", "SIL Open Font License", "assets/fonts/OFL.txt"),
+    ("Inter fonts", "SIL Open Font License", "assets/fonts/OFL.txt"),
     ("zlib, in JUCE", "zlib", J + "juce_core/zip/zlib/LICENSE"),
     ("FLAC, in JUCE", "BSD", J + "juce_audio_formats/codecs/flac/Flac Licence.txt"),
     ("Ogg, in JUCE", "BSD", J + "juce_audio_formats/codecs/ogg/COPYING"),
@@ -32,7 +32,7 @@ PARTS = [
     ("SheenBidi, in JUCE", "Apache 2.0", J + "juce_graphics/unicode/sheenbidi/LICENSE"),
 ]
 
-# What JUCE.spdx.json lists: the part above that holds it, or why Houle does not contain it.
+# What JUCE.spdx.json lists: the part above that holds it, or why Luma does not contain it.
 KNOWN = {"zlib": "zlib", "HarfBuzz": "HarfBuzz", "SheenBidi": "SheenBidi", "LunaSVG": "LunaSVG", "PlutoVG": "LunaSVG", "libpng": "libpng", "jpeglib": "jpeglib",
          "libwebp": "libwebp", "FLAC": "FLAC", "libogg": "Ogg", "libvorbis": "Vorbis", "Opus": "Opus", "opusfile": "opusfile", "libopusenc": "libopusenc", "VST3 SDK": "Steinberg"}
 ABSENT = {"Chromium cubic_bezier": "juce_animation is not used", "Oboe": "Android", "ASIO SDK": "JUCE_ASIO is off", "LV2": "no LV2", "lilv": "no LV2", "serd": "no LV2", "sord": "no LV2",
@@ -49,7 +49,7 @@ def unknown():
 
 
 def text():
-    out = ["# Third-party software", "", "Written by `tools/licences.py`. What Houle contains and was not written for it.", "", "| Part | Licence |", "|---|---|"]
+    out = ["# Third-party software", "", "Written by `tools/licences.py`. What Luma contains and was not written for it.", "", "| Part | Licence |", "|---|---|"]
     out += [f"| {name} | {kind} |" for name, kind, _ in PARTS]
     out += ["", "JUCE is used under the GNU Affero General Public License, version 3, whose text is in `LICENSE`. This software is based in part on the work of the Independent JPEG Group. The complete inventory of what JUCE contains is its file `JUCE.spdx.json`."]
     for name, _, path in PARTS:

@@ -2,8 +2,9 @@
 #include "state/Factory.h"
 #include "state/State.h"
 #include "ui/Editor.h"
+#include <map>
 
-namespace houle
+namespace luma
 {
 Parameter::Parameter (Processor& p, Engine& e, int i)
     : AudioProcessorParameterWithID ({ registry()[size_t (i)].id, 1 }, registry()[size_t (i)].name,
@@ -213,6 +214,7 @@ namespace { struct SoundHeld { explicit SoundHeld (Engine& x) : e (x) { e.hold (
 
 void Processor::setSound (const Sound& s)
 {
+    ++sounds;
     const SoundHeld out (engine);
     const EffectsHeld held (*this);
     FxPatch old;
@@ -242,6 +244,7 @@ void Processor::loadPreset (Sound s)
 
 void Processor::load (const Sound& s)
 {
+    ++sounds;
     const SoundHeld out (engine);
     const EffectsHeld held (*this);
     beginEdit();
@@ -311,7 +314,7 @@ void Processor::setParam (int index, float norm)
     endEdit();
 }
 
-// The curves that are as Houle gives them, and the lines of the matrix that do nothing, are most of a patch.
+// The curves that are as Luma gives them, and the lines of the matrix that do nothing, are most of a patch.
 // A step that waits keeps them empty.
 template <class F> static void usualCurves (Patch& p, F&& each)
 {
@@ -362,7 +365,7 @@ void Processor::pack (Step& s, const Step* previous)
 void Processor::go (const Step& s, bool back)
 {
     std::unique_ptr<SoundHeld> out;
-    if (s.whole) out = std::make_unique<SoundHeld> (engine);
+    if (s.whole) { out = std::make_unique<SoundHeld> (engine); ++sounds; }
     const EffectsHeld held (*this);
     if (s.from)
     {
@@ -407,24 +410,27 @@ bool Processor::redo()
 int Processor::addRoute (int source, int dest, float amount)
 {
     const auto now = patch();
-    int line = -1;
     for (int i = 0; i < int (now.routes.size()); ++i)
-    {
-        const auto& r = now.routes[size_t (i)];
-        if (r.source == source && r.dest == dest && r.aux == Source::None) return i; // it is already there
-        if (! r.used() && line < 0) line = i;
-    }
+        if (const auto& r = now.routes[size_t (i)]; r.source == source && r.dest == dest && r.aux == Source::None) return i; // it is already there
+    Route r;
+    r.source = source; r.dest = dest;
+    // These sources rest in the middle of their range.
+    r.bipolar = source == Source::PitchBend || source == Source::MpeX || sourceInfo (source).audio;
+    return addRoute (r, registry()[size_t (P::matrix (0))].toNorm (amount));
+}
+int Processor::addRoute (const Route& r, float norm)
+{
+    const auto now = patch();
+    // A free line whose amount something still drives comes last, and without what drives it.
+    int line = -1;
+    for (bool driven : { false, true })
+        for (int i = 0; i < P::numRoutes && line < 0; ++i)
+            if (! now.routes[size_t (i)].used() && (driven || std::none_of (now.routes.begin(), now.routes.end(), [&] (const Route& o) { return o.used() && o.dest == P::matrix (i); }))) line = i;
     if (line < 0) return -1;
     beginEdit();
-    edit ([&] (Patch& p)
-    {
-        Route r;
-        r.source = source; r.dest = dest;
-        // These sources rest in the middle of their range.
-        r.bipolar = source == Source::PitchBend || source == Source::MpeX || sourceInfo (source).audio;
-        p.routes[size_t (line)] = r;
-    });
-    setParam (P::matrix (line), registry()[size_t (P::matrix (line))].toNorm (amount));
+    removeRoute (line);
+    edit ([&] (Patch& p) { p.routes[size_t (line)] = r; });
+    setParam (P::matrix (line), norm);
     endEdit();
     return line;
 }
@@ -434,6 +440,8 @@ void Processor::removeRoute (int line)
     beginEdit();
     edit ([&] (Patch& p) { p.routes[size_t (line)] = Route(); });
     setParam (P::matrix (line), registry()[size_t (P::matrix (line))].defaultNorm());
+    // What drove its amount goes with it: it would drive that of the next one to come here.
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto r = patch().routes[size_t (i)]; r.used() && r.dest == P::matrix (line)) removeRoute (i);
     endEdit();
 }
 
@@ -487,22 +495,84 @@ void Processor::sortRoutes (RouteOrder by)
 
 void Processor::bakeMacro (int m)
 {
-    const auto now = patch();
     const float value = parameter (P::macro (m)).getValue();
     beginEdit();
     const int source = Source::Macro1 + m;
     const auto& amounts = registry()[size_t (P::matrix (0))]; // all the lines have the same range
-    for (int i = 0; i < P::numRoutes; ++i)
+    std::vector<int> left;
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto r = patch().routes[size_t (i)]; r.used() && (r.source == source || r.aux == source)) left.push_back (i);
+    std::map<int, float> sums; // what goes to each parameter: added up first, as the engine does, then bounded and rounded once
+    const auto write = [&] (bool all)
     {
-        const auto& r = now.routes[size_t (i)];
-        if (! r.used() || (r.source != source && r.aux != source)) continue;
-        float amount = amounts.toReal (parameter (P::matrix (i)).getValue());
-        const bool alone = r.aux == Source::None || r.aux == source;
-        if (r.aux == source) { const float a = r.auxCurve.at (value); amount *= r.invert ? 1 - a : a; }
-        if (r.source == source) amount *= r.curve.at (value) - (r.bipolar ? 0.5f : 0.0f);
-        if (r.source == source && alone)
+        const auto r = patch().routes;
+        for (auto s = sums.begin(); s != sums.end();)
+            if (all || (P::isMatrix (s->first) && std::none_of (left.begin(), left.end(), [&] (int i) { return r[size_t (i)].dest == s->first; }))) // an amount is read when its turn comes
+            {
+                setParam (s->first, parameter (s->first).getValue() + s->second);
+                s = sums.erase (s);
+            }
+            else ++s;
+    };
+    while (! left.empty())
+    {
+        write (false);
+        const auto now = patch();
+        // Those that drive the amount of another one first, even through a line in between.
+        const auto drives = [&] (int j, int i)
         {
-            if (r.on) setParam (r.dest, parameter (r.dest).getValue() + amount);
+            for (int steps = 0; steps < P::numRoutes; ++steps)
+            {
+                const auto& d = now.routes[size_t (j)];
+                if (! d.used() || ! P::isMatrix (d.dest)) return false;
+                j = d.dest - P::matrix (0);
+                if (j == i) return true;
+            }
+            return false;
+        };
+        auto next = std::find_if (left.begin(), left.end(), [&] (int i) { return std::none_of (left.begin(), left.end(), [&] (int j) { return j != i && drives (j, i); }); });
+        if (next == left.end()) next = left.begin();
+        const int i = *next;
+        left.erase (next);
+        const auto r = now.routes[size_t (i)];
+        const auto real = [&] (int line) { return amounts.toReal (parameter (P::matrix (line)).getValue()); };
+        const float set = real (i);
+        // What drives its amount may push it to its limit of 100 %. Then only the macro is replaced, by a curve that stays at its value.
+        float most = std::fabs (set);
+        int other = Source::None;
+        for (int j = 0; j < P::numRoutes; ++j)
+            if (const auto& d = now.routes[size_t (j)]; j != i && d.used() && d.dest == P::matrix (i))
+            {
+                const bool driven = std::any_of (now.routes.begin(), now.routes.end(), [&] (const Route& o) { return o.used() && o.dest == P::matrix (j); });
+                most += 2 * (driven ? 1.0f : std::fabs (real (j))); // an amount goes from -1 to 1, a value from 0 to 1
+                if (d.source != source) other = d.source;
+            }
+        if (most > 1 && other != Source::None && r.on)
+        {
+            edit ([&] (Patch& p)
+            {
+                auto& q = p.routes[size_t (i)];
+                const auto still = [&] (Shape& s) { const float y = s.at (value); s = Route::straight(); for (auto& t : s.points) t.y = y; };
+                if (r.source == source) { q.source = other; still (q.curve); }
+                if (r.aux == source) { q.aux = other; still (q.auxCurve); }
+            });
+            continue;
+        }
+        float share = 1; // of its amount that is left once the macro is counted
+        const bool alone = r.aux == Source::None || r.aux == source;
+        if (r.aux == source) { const float a = r.auxCurve.at (value); share *= r.invert ? 1 - a : a; }
+        if (r.source == source) share *= r.curve.at (value) - (r.bipolar ? 0.5f : 0.0f);
+        const float amount = set * share;
+        // What drives its amount goes on: on the destination itself when the line goes.
+        const bool goes = r.source == source && alone;
+        for (int j = 0; j < P::numRoutes; ++j)
+            if (const auto& d = now.routes[size_t (j)]; j != i && d.used() && d.dest == P::matrix (i) && (r.on || ! goes))
+            {
+                if (goes) edit ([&] (Patch& p) { p.routes[size_t (j)].dest = r.dest; });
+                setParam (P::matrix (j), amounts.toNorm (juce::jlimit (-1.0f, 1.0f, real (j) * share * (goes ? 2.0f : 1.0f)))); // an amount goes from -1 to 1, a value from 0 to 1
+            }
+        if (goes)
+        {
+            if (r.on) sums[r.dest] += amount;
             removeRoute (i);
             continue;
         }
@@ -519,6 +589,10 @@ void Processor::bakeMacro (int m)
         });
         setParam (P::matrix (i), amounts.toNorm (amount));
     }
+    // A line that is gone has no amount any more.
+    const auto after = patch().routes;
+    for (int i = 0; i < P::numRoutes; ++i) if (! after[size_t (i)].used()) sums.erase (P::matrix (i));
+    write (true);
     endEdit();
 }
 
@@ -542,4 +616,4 @@ void Processor::initialise()
 }
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new houle::Processor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new luma::Processor(); }

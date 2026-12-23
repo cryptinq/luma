@@ -2,7 +2,7 @@
 #include "core/Fft.h"
 #include <mutex>
 
-namespace houle
+namespace luma
 {
 SplitFft::SplitFft (int size) : n (size), bits (0), order (size_t (size)), wr (size_t (size)), wi (size_t (size))
 {

@@ -3,7 +3,7 @@
 #include "core/Wavetable.h"
 #include <cstdint>
 
-namespace houle::table
+namespace luma::table
 {
 // The images of a wavetable one after the other: a multiple of 2048 samples, from 1 to 256 images.
 // Everything here belongs to the editor: never on the audio thread.

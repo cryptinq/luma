@@ -4,7 +4,7 @@
 #include "state/Factory.h"
 #include "state/State.h"
 
-namespace houle::state
+namespace luma::state
 {
 static juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 static void finish (Entry& e, const juce::StringArray& liked)
@@ -23,13 +23,13 @@ std::vector<Entry> scan()
     {
         const auto& p = factory::presets()[i];
         Entry e;
-        e.factory = int (i); e.name = text (p.name); e.id = "factory/" + e.name; e.folder = HOULE_NAME;
-        e.about.category = p.category; e.about.notes = p.note; e.about.tags = p.tags; e.about.author = HOULE_NAME;
+        e.factory = int (i); e.name = text (p.name); e.id = "factory/" + e.name; e.folder = LUMA_NAME;
+        e.about.category = p.category; e.about.notes = p.note; e.about.tags = p.tags; e.about.author = LUMA_NAME;
         finish (e, liked);
         v.push_back (std::move (e));
     }
     const auto root = presetFolder();
-    auto files = root.findChildFiles (juce::File::findFiles, true, "*." HOULE_PRESET_EXTENSION);
+    auto files = root.findChildFiles (juce::File::findFiles, true, presetFiles);
     files.sort();
     for (auto& f : files)
     {
@@ -87,7 +87,7 @@ bool setFavourite (const juce::String& id, bool on)
 
 // --- Packs
 static const char* const contents = "wav;aif;aiff;flac;ogg;mp3;png;sfz";
-// Where a file of a pack goes; nothing when it has no place in Houle's folder.
+// Where a file of a pack goes; nothing when it has no place in Luma's folder.
 static juce::File placeOf (const juce::String& entry, const juce::String& pack)
 {
     auto parts = juce::StringArray::fromTokens (entry.replaceCharacter ('\\', '/'), "/", "");
@@ -95,9 +95,9 @@ static juce::File placeOf (const juce::String& entry, const juce::String& pack)
     if (parts.isEmpty() || entry.startsWithChar ('/') || entry.containsChar (':')) return {};
     for (auto& p : parts) if (p == ".." || p == "." || p.startsWithChar ('.') || p == "__MACOSX") return {};
     for (auto& p : parts) p = juce::File::createLegalFileName (p).trimCharactersAtEnd (". ");
-    if (parts.size() > 2 && parts[0].equalsIgnoreCase (HOULE_NAME)) parts.remove (0); // our whole folder, zipped by hand
+    if (parts.size() > 2 && parts[0].equalsIgnoreCase (LUMA_NAME)) parts.remove (0); // our whole folder, zipped by hand
     const juce::String name = parts[parts.size() - 1];
-    const bool preset = name.endsWithIgnoreCase ("." HOULE_PRESET_EXTENSION);
+    const bool preset = isPreset (name);
     if (! preset && ! juce::File::createFileWithoutCheckingPath ("/" + name).hasFileExtension (contents)) return {};
     // One of ours says where things go. In any other, presets and sounds go under the name of the pack.
     const bool ours = parts.size() > 1 && (preset ? parts[0] == "Presets" || parts[0] == "Modules" : parts[0] == "Wavetables" || parts[0] == "Noises" || parts[0] == "Impulses" || parts[0] == "Samples" || parts[0] == "Multisamples");
@@ -123,7 +123,7 @@ Imported importPack (const juce::File& file)
     int useful = 0;
     const auto pack = juce::File::createLegalFileName (file.getFileNameWithoutExtension());
     for (int i = 0; i < zip.getNumEntries(); ++i) if (const auto* e = zip.getEntry (i); placeOf (e->filename, pack) != juce::File()) { total += std::max<juce::int64> (0, e->uncompressedSize); ++useful; }
-    if (useful == 0) { r.error = file.getFileName() + " holds no preset of " HOULE_NAME "."; return r; }
+    if (useful == 0) { r.error = file.getFileName() + " holds no preset of " LUMA_NAME "."; return r; }
     constexpr juce::int64 most = juce::int64 (4) << 30;
     if (total > most) { r.error = file.getFileName() + " is too large (4 GB at most)."; return r; }
     for (int i = 0; i < zip.getNumEntries() && ! stopAsked(); ++i)
@@ -165,7 +165,7 @@ juce::Result exportPack (const juce::File& file, const std::vector<Entry>& entri
         if (b.getSize() > size_t (1) << 30) return juce::Result::fail ("\"" + e.name + "\" would take more than 1 GB with its recordings inside: it cannot go into a pack.");
         const auto path = "Presets/" + juce::File::createLegalFileName (name) + "/" + (e.id.contains ("/") && e.folder != name ? e.id.fromFirstOccurrenceOf ("/", false, false) : e.file.getFileName());
         auto unique = path;
-        for (int k = 2; names.contains (unique, true); ++k) unique = path.dropLastCharacters (int (std::strlen ("." HOULE_PRESET_EXTENSION))) + " " + juce::String (k) + "." HOULE_PRESET_EXTENSION;
+        for (int k = 2; names.contains (unique, true); ++k) unique = path.upToLastOccurrenceOf (".", false, false) + " " + juce::String (k) + "." LUMA_PRESET_EXTENSION;
         names.add (unique);
         zip.addEntry (new juce::MemoryInputStream (b, true), 6, unique, juce::Time::getCurrentTime());
     }

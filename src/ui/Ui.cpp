@@ -2,7 +2,7 @@
 #include "state/ModuleFile.h"
 #include "core/Stop.h"
 
-namespace houle
+namespace luma
 {
 Live::Live (Ui& u) : ui (u) { u.live.push_back (this); }
 Live::~Live() { ui.live.erase (std::remove (ui.live.begin(), ui.live.end(), this), ui.live.end()); }
@@ -112,6 +112,13 @@ void Ui::inBackground (std::function<std::function<void()>()> work, std::functio
     };
     try { job.thread = std::thread (run); } catch (...) { jobs.pop_back(); failed(); }
 }
+void Ui::forThisSound (int module, std::function<std::function<void()>()> work, std::function<void()> failed, std::function<void()> gone)
+{
+    inBackground ([this, work = std::move (work), gone = std::move (gone), module, at = p.soundNumber (module)]() -> std::function<void()>
+    {
+        return [this, f = work(), gone, module, at] { if (p.soundNumber (module) != at) { if (gone) gone(); } else if (f) f(); };
+    }, std::move (failed));
+}
 
 void Ui::showMenu (juce::PopupMenu& m, juce::Component& at)
 {
@@ -128,7 +135,7 @@ struct Ghost final : juce::Component
     void paint (juce::Graphics& g) override
     {
         g.setColour (sourceColour (source));
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 12);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner);
         g.setColour (theme::background);
         g.setFont (theme::label (12, true));
         g.drawText (sourceInfo (source).name, getLocalBounds(), juce::Justification::centred);
@@ -163,16 +170,22 @@ void Ui::dragEnd (juce::Point<int> at)
     root.repaint();
 }
 
+// All of the same lightness, so that none shouts louder than another.
 juce::Colour sourceColour (int s)
 {
     using namespace Source;
-    static const juce::uint32 env[] = { 0xffffb84d, 0xffffd976, 0xffe8a87c, 0xfff2c14e };
-    static const juce::uint32 lfos[] = { 0xff5cc8ff, 0xff7fe0d4, 0xff9db4ff, 0xffc6a5ff, 0xff6fdc8c, 0xfff598c8, 0xff56b3b4, 0xff8fd3ff, 0xffb3e06f, 0xffd8b4f0 };
+    static const juce::uint32 env[] = { 0xffffa552, 0xffff8a7a, 0xffe6c14e, 0xffec9a6c };
+    static const juce::uint32 lfos[] = { 0xff5cb4ff, 0xff4fd0a8, 0xffb79bff, 0xffff93c9, 0xff8fd05e, 0xff7fa6ff, 0xff45cfd6, 0xffd79af5, 0xffb9c95a, 0xffff9aa5 };
     if (s >= Env1 && s <= Env4) return juce::Colour (env[s - Env1]);
     if (s >= Lfo1 && s <= LfoY10) return juce::Colour (lfos[(s - Lfo1) % kNumLfos]);
-    if (s >= Macro1 && s <= Macro8) return juce::Colour (0xffff9d7a);
-    if (sourceInfo (s).audio) return juce::Colour (0xffcfe8b5);
-    return juce::Colour (0xffdcd3a2);
+    if (s >= Macro1 && s <= Macro8) return juce::Colour (0xfff589a3);
+    if (sourceInfo (s).audio) return juce::Colour (0xff7fd3b8);
+    return juce::Colour (0xffc3c6d2);
+}
+juce::Colour moduleColour (int strip)
+{
+    static const juce::uint32 c[] = { 0xff2bc8dc, 0xfff98db4, 0xffc9bd4d, 0xff7cc576, 0xffb9bdca, 0xff93a1ff, 0xffc49bff };
+    return juce::isPositiveAndBelow (strip, int (std::size (c))) ? juce::Colour (c[strip]) : theme::accent;
 }
 
 void addLock (Ui& ui, juce::PopupMenu& m, int lock)
@@ -209,7 +222,7 @@ void addPresets (Ui& ui, juce::PopupMenu& m, const juce::File& folder, juce::Com
             const auto n = juce::File::createLegalFileName (ui.question->getTextEditorContents ("name").trim()).trimCharactersAtEnd (". ");
             ui.question->setVisible (false);
             if (answer == 0 || n.isEmpty() || c == nullptr) return;
-            const auto f = folder.getChildFile (n + "." HOULE_PRESET_EXTENSION);
+            const auto f = folder.getChildFile (n + "." LUMA_PRESET_EXTENSION);
             if (f.exists()) { tell (ui, "\"" + n + "\" is already there: choose another name", *c); return; }
             if (const auto r = save (f); r.failed()) tell (ui, r.getErrorMessage(), *c);
         }), false);

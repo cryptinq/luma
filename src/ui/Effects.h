@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/Panels.h"
 
-namespace houle
+namespace luma
 {
 // One effect: its switch, its choices, its display and its knobs. What has no use for the present
 // choices is hidden.
@@ -15,6 +15,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     const int slot, type;
+    void useRoom (int);
+    void loadImpulse (const juce::File&);    // read in the background
 
 private:
     void tick() override;
@@ -23,7 +25,6 @@ private:
     void editCurve (int which);
     void impulseMenu();
     void setImpulse (std::shared_ptr<const Sample>);
-    void loadImpulse (const juce::File&);    // read in the background
     int real (int k) const;
     bool useful (int k) const;
     Switch on;

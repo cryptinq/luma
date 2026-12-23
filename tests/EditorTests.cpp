@@ -6,7 +6,7 @@
 #include "ui/Movement.h"
 #include "state/TableFile.h"
 #include "UserFolder.h"
-using namespace houle;
+using namespace luma;
 
 TEST_CASE ("Editor: opens at its normal size, then remembers the one that was chosen", "[quick]")
 {
@@ -336,7 +336,7 @@ TEST_CASE ("A drawn curve being edited closes with its effect", "[quick]")
     editor.frame();
     p.setParam (P::fx (0, P::FxFirst + int (FxP::DriveShape)), 1);
     editor.frame();
-    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "CURVE 2"; });
+    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "Curve 2"; });
     REQUIRE (b != nullptr);
     b->onClick(); editor.frame();
     const auto open = [&] { return findPart<juce::CallOutBox> (editor.content, [] (juce::CallOutBox&) { return true; }) != nullptr; };
@@ -425,10 +425,10 @@ TEST_CASE ("Mixer page: every control moves its own parameter, and racks open fr
     REQUIRE (module::addEffect (p, 1, FxKind::SplitLowHigh) == 0);
     REQUIRE (module::addEffect (p, { 1, 0, 1 }, FxKind::Reverb) == 1);
     editor.frame();
-    auto* bus = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle() == "BUS 1"; });
+    auto* bus = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle() == "Bus 1"; });
     REQUIRE (bus != nullptr);
     for (int t : { int (FxKind::SplitLowHigh), int (FxKind::Reverb) }) CHECK (findPart<Switch> (*bus, [&] (Switch& x) { return x.getButtonText() == fxTypes()[size_t (t)].name; }) != nullptr);
-    findPart<Push> (*bus, [] (Push& b) { return b.getButtonText() == "EFFECTS"; })->onClick();
+    findPart<Push> (*bus, [] (Push& b) { return b.getButtonText() == "Effects"; })->onClick();
     editor.frame();
     auto* fx = findPart<FxPage> (editor.content, [] (FxPage&) { return true; });
     REQUIRE (fx != nullptr); CHECK (fx->isShowing() == e->isShowing()); CHECK (fx->isVisible());
@@ -514,6 +514,26 @@ TEST_CASE ("The square of an LFO: points, freehand, keys", "[quick]")
     for (int kind = LfoKind::Path; kind < LfoKind::Count; ++kind) { w.kind = kind; w.createComponentSnapshot (w.getLocalBounds()); }
 }
 
+TEST_CASE ("The bands of a knob stay inside it, however many there are", "[quick]")
+{
+    Processor p;
+    const int knob = P::osc (0, P::OscDetune);
+    p.setParam (knob, 0.35f);
+    p.edit ([&] (Patch& x) { for (int k = 0; k < 6; ++k) { x.routes[size_t (k)].source = Source::Env1 + k % 3; x.routes[size_t (k)].dest = knob; } });
+    juce::Component root;
+    Ui ui (p, root);
+    for (int k = 0; k < 6; ++k) p.setParam (P::matrix (k), registry()[size_t (P::matrix (k))].toNorm (1));
+    Floater f (ui, knob, "Detune");
+    for (auto size : { juce::Point<int> (95, 38), juce::Point<int> (60, 56), juce::Point<int> (58, 74) })
+    {
+        f.setSize (size.x, size.y);
+        const auto image = f.createComponentSnapshot (f.getLocalBounds(), true, 2.0f);
+        int cut = 0;
+        for (int x = 0; x < image.getWidth(); ++x) cut += image.getPixelAt (x, 0).getAlpha() > 90;
+        INFO (size.x << " x " << size.y); CHECK (cut == 0);
+    }
+}
+
 TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", "[quick]")
 {
     Processor p;
@@ -527,7 +547,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
     const auto state = [&] { return filter->states[2]; };
     const size_t had = state().size();
     const auto others = filter->states;
-    press ("+ ADD"); REQUIRE (state().size() == had + 1);
+    press ("+ Add"); REQUIRE (state().size() == had + 1);
     // The graph is 8, 34, 414 x 228: from 20 Hz to 20 kHz, 30 dB each way or as it says.
     int found = -1;
     for (float y = 40; y < 260 && found < 0; y += 6) for (float x = 12; x < 420 && found < 0; x += 6)
@@ -551,7 +571,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
     v.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
     CHECK (state().size() == had);
     for (int c : { 0, 1, 3 }) CHECK (filter->states[size_t (c)] == others[size_t (c)]); // the others were not touched
-    for (int i = 0; i < 40; ++i) press ("+ ADD");
+    for (int i = 0; i < 40; ++i) press ("+ Add");
     CHECK (state().size() == size_t (DrawnFilter::most));
     // The pad moves the two parameters.
     mouse (v, { 560 - 130 + 61, 34 + 61 }, { 560 - 130 + 122 * 0.25f, 34 + 122 * 0.25f });
@@ -561,7 +581,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
 
 TEST_CASE ("An impulse response dropped on the convolution", "[quick]")
 {
-    const auto folder = juce::File::createTempFile ("houle");
+    const auto folder = juce::File::createTempFile ("luma");
     const UserFolder mine (folder);
     Processor p;
     p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);

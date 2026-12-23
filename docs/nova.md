@@ -56,10 +56,10 @@ Garder `XDG_RUNTIME_DIR` (PipeWire, Wayland). L'application prend un seul argume
 - **Conséquence pour nous** : un programme externe doit appeler `nova_plugins::catalog::run_probe()` en première ligne de `main`, sinon le scan le relance en boucle comme programme normal.
 - **Cache** : un fichier inchangé (date, taille) n'est pas réexaminé, échecs compris (`catalog.rs:171-179`). Utiliser `--rescan` après un échec.
 
-Viser un seul bundle : mettre `Houle.vst3` (ou un lien) seul dans un dossier et donner **le dossier parent**.
+Viser un seul bundle : mettre `Luma.vst3` (ou un lien) seul dans un dossier et donner **le dossier parent**.
 
 ```sh
-nova-cli plugins --folder $T/vst3 --rescan --only Houle
+nova-cli plugins --folder $T/vst3 --rescan --only Luma
 ```
 
 `--folder` **s'ajoute** aux dossiers système (`crates/nova-cli/src/plugins.rs:35-38`) ; redirigé, `HOME` écarte `~/.vst3`. Dans l'application : `cfg/nova/plugins.json` avec `{"vst3_folder": "…", "system_folders": false}` (`crates/nova-ui/src/plugins.rs:25-35`). Depuis Rust : `Scan { folders: vec![(PluginFormat::Vst3, dossier)], retry: vec![] }`.
@@ -104,7 +104,7 @@ JSON compressé en zstd : `{schema_version: 1, project, view}` (`crates/nova-pro
 ```rust
 if let Some(code) = nova_plugins::catalog::run_probe() { return code; }        // d'abord
 let cat = Catalog::default().scan(&Scan { folders, retry: vec![] }, &AtomicBool::new(false), &|_, _, _| {});
-let e = cat.entries().into_iter().find(|e| e.id.name == "Houle").unwrap();
+let e = cat.entries().into_iter().find(|e| e.id.name == "Luma").unwrap();
 let mut p = Project::default();                                                // nova_core::project
 let t = edit::add_track(&mut p, TrackKind::Midi, None);                        // nova_core::edit
 let d = edit::insert_device(&mut p, t, 0,
@@ -152,9 +152,9 @@ Autres prises utiles :
 
 **N1.** Attendre `instrument`, `Synth`, `rack.trouble(d) == None`. `--smoke` échoue si l'instrument reste muet ou si un des paramètres diffère de plus de 1e-3 après restauration (`nova-cli/src/plugins.rs:285, 310-321`).
 
-**N2.** `--editors --cycles 20` ouvre et ferme, sans redimensionner, ni capturer, ni mesurer la mémoire. Fenêtre X11 de Nova, `kPlatformTypeX11EmbedWindowID` (`VH/internal/plugin_impl.rs:5238`), `IRunLoop` fourni par `IPlugFrame` (`VH/internal/com_implementations.rs:1434`) et servi par `poll` seulement fenêtre ouverte (`vst3.rs:331-334`). Taille minimale = maximale : l'utilisateur ne peut pas tirer le bord (`crates/nova-plugins/src/x11.rs:124-141`). Le chemin à tester est `resizeView` → `onSize` immédiat (`com_implementations.rs:1511-1533`) → `Window::resize` au `poll` suivant. Le banc doit donc déclencher le changement de taille depuis Houle (menu de zoom, par `xdotool`, ou crochet de test). Capture : `import -window`. Mémoire : `VmRSS` après chaque cycle.
+**N2.** `--editors --cycles 20` ouvre et ferme, sans redimensionner, ni capturer, ni mesurer la mémoire. Fenêtre X11 de Nova, `kPlatformTypeX11EmbedWindowID` (`VH/internal/plugin_impl.rs:5238`), `IRunLoop` fourni par `IPlugFrame` (`VH/internal/com_implementations.rs:1434`) et servi par `poll` seulement fenêtre ouverte (`vst3.rs:331-334`). Taille minimale = maximale : l'utilisateur ne peut pas tirer le bord (`crates/nova-plugins/src/x11.rs:124-141`). Le chemin à tester est `resizeView` → `onSize` immédiat (`com_implementations.rs:1511-1533`) → `Window::resize` au `poll` suivant. Le banc doit donc déclencher le changement de taille depuis Luma (menu de zoom, par `xdotool`, ou crochet de test). Capture : `import -window`. Mémoire : `VmRSS` après chaque cycle.
 
-**N3.** Conditions pour comparer à `houle-render` :
+**N3.** Conditions pour comparer à `luma-render` :
 
 - blocs identiques : Nova découpe tout appel en morceaux d'au plus 512 (`render.rs:480-488`) ;
 - les notes vont au canal 0, vélocité `v/127`, relâchement 64 par défaut, `noteId = -1` (`notes.rs:330-337`, `VH/internal/plugin_impl.rs:1325-1347`) ;
@@ -182,7 +182,7 @@ Le plugin continue de tourner transport arrêté, `kPlaying` à 0 (`render.rs:57
 
 **N9.** Huit pistes, huit `insert_device`. Interférence : somme de huit rendus seuls contre le rendu commun. CPU : temps de `Renderer::process` pour 1, 2, 4, 8, sans `Pool` puis avec (`pool.rs`), car les pistes se répartissent entre threads.
 
-**N10.** Trois chemins à tester à part : (a) preset choisi dans l'éditeur de Houle, sans arrêt de l'hôte, seul cas où l'on peut exiger zéro clic ; (b) paramètre de programme (`Param::program`) ; (c) état ou `.vstpreset` restauré par l'hôte : le composant est désactivé et quelques blocs sont muets, **par conception** (`instance.rs:51-52`, `plugin_impl.rs:4606-4628`).
+**N10.** Trois chemins à tester à part : (a) preset choisi dans l'éditeur de Luma, sans arrêt de l'hôte, seul cas où l'on peut exiger zéro clic ; (b) paramètre de programme (`Param::program`) ; (c) état ou `.vstpreset` restauré par l'hôte : le composant est désactivé et quelques blocs sont muets, **par conception** (`instance.rs:51-52`, `plugin_impl.rs:4606-4628`).
 
 **N11.** Les événements de sortie sont bien recueillis par `vst3-host` (`plugin_impl.rs:2684-2689`, lecture par `Plugin::take_output_events`, `VH/plugin.rs:2865`), mais rien dans `crates/` ne les lit. La piste suivante reçoit `played`, c'est-à-dire les notes **avant** l'instrument (`chain.rs:646-650`, `graph.rs:1165-1170, 1254-1262`). De plus, une piste qui a un instrument perd son routage de sortie MIDI (`crates/nova-core/src/mixer.rs:308`). La seule liaison possible est côté réception : `midi.input = MidiSource::Track(a)` et `routing.monitor = Monitor::In` ; elle transmet le clip d'origine, pas l'arpège. Écrire quand même le test : il passera le jour où Nova le saura.
 
@@ -198,7 +198,7 @@ Le plugin continue de tourner transport arrêté, `kPlaying` à 0 (`render.rs:57
 | changement de programme | jamais émis : absent de `Message` | `crates/nova-core/src/midi.rs:11-33, 47-48` |
 | note expression | jamais émise par Nova, bien que la bibliothèque sache le faire | `VH/plugin.rs:2369` |
 
-Houle doit donc exposer `IMidiMapping` pour les 16 canaux : pitch bend, pression de canal et CC 74. À vérifier dans JUCE 9 : son émulation des CC par des paramètres.
+Luma doit donc exposer `IMidiMapping` pour les 16 canaux : pitch bend, pression de canal et CC 74. À vérifier dans JUCE 9 : son émulation des CC par des paramètres.
 
 ## 5. Défauts et manques **suspectés** (non prouvés, tirés de la lecture)
 
@@ -206,20 +206,20 @@ Aucun n'autorise encore « bloqué par Nova » : il faut l'échec dans Nova et l
 
 1. **Sortie MIDI des plugins jetée** (N11) : voir plus haut. Correction possible : vider `output_event_handle` dans `Handle::process` vers une sortie de `Block`, puis alimenter `played` après l'instrument, avec le décalage. `OutputEvent` : vérifier qu'il garde `sampleOffset`.
 2. **Un seul `ProcessContext` pour un bloc qui contient un saut** (N7) : le graphe reçoit tout le bloc avec jusqu'à 16 segments (`render.rs:521-591`), et le transport est celui du premier (`plan.rs:565`). Après une fin de boucle au milieu du bloc, les notes tombent au bon échantillon, mais le LFO synchronisé ne l'apprend qu'au bloc suivant : jusqu'à 511 échantillons. Une boucle plus courte que le bloc serait pire. Même effet pour un changement de tempo ou de signature. La spécification décrit le contexte au début du bloc ; l'usage est de couper le bloc au saut.
-3. **Position fausse avec latence juste après un saut** : `transport` calcule `chunk.song - late` (`plan.rs:565`) au lieu de `Chunk::behind`, qui tient compte des sauts (`graph.rs:894-915`). Ne concerne Houle que derrière un device à latence.
+3. **Position fausse avec latence juste après un saut** : `transport` calcule `chunk.song - late` (`plan.rs:565`) au lieu de `Chunk::behind`, qui tient compte des sauts (`graph.rs:894-915`). Ne concerne Luma que derrière un device à latence.
 4. **`kIsLive` sur toutes les notes**, celles des clips comprises (`plugin_impl.rs:3347`) : ce drapeau désigne le jeu en direct.
 5. **`noteId = -1` partout** : note expression impossible, et deux notes de même hauteur et canal ne se distinguent pas.
-6. **MPE limité** : ni clip, ni enregistrement ; pas de message de configuration MPE émis (non trouvé). Houle doit pouvoir activer le MPE par son propre réglage.
+6. **MPE limité** : ni clip, ni enregistrement ; pas de message de configuration MPE émis (non trouvé). Luma doit pouvoir activer le MPE par son propre réglage.
 7. **Notes et contrôleurs du même échantillon** : files séparées en VST3, ordre perdu. À tester : bend juste avant note on.
 8. **Paramètres trop nombreux** : `list` n'écarte que les paramètres cachés et le bypass (`vst3.rs:212-227`). Si JUCE publie 16 × 130 paramètres de CC non cachés, ils apparaissent tous, vident le panneau (limite 64, `plugin.rs:102`), et `values()` les relit tous à chaque `kParamValuesChanged` (`rack.rs:310-315`).
 9. **Bypass invisible** : le paramètre `kIsBypass` est retiré de la liste et n'est pas piloté par l'interrupteur du device (aucun usage trouvé). Notre bypass doit se tester ailleurs.
-10. **Bus auxiliaires tous activés**, même ceux que le plugin déclare inactifs (`vst3.rs:230-236`) : coût inutile si Houle en déclare.
+10. **Bus auxiliaires tous activés**, même ceux que le plugin déclare inactifs (`vst3.rs:230-236`) : coût inutile si Luma en déclare.
 11. **Pas d'`IRunLoop` sans éditeur** : `HostApplication` ne le fournit pas (`com_implementations.rs:84-88`). À surveiller pour les timers JUCE éditeur fermé (N5, N6).
 
 ## 6. Banc recommandé
 
 ```
-tests/nova/            crate Rust hors workspace de Nova, binaire houle-nova
+tests/nova/            crate Rust hors workspace de Nova, binaire luma-nova
   src/main.rs          run_probe(), puis une sous-commande par scénario, JSON sur stdout
   src/song.rs          projets communs (séquence, tempo, boucle, automation)
   src/spy.rs           faux Hosted, pour isoler le moteur

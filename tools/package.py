@@ -10,7 +10,7 @@ import argparse, filecmp, hashlib, os, platform, re, shutil, subprocess, sys, ta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PRODUCT = dict(re.findall(r'set\(HOULE_(\w+)\s+"([^"]*)"\)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8")))
+PRODUCT = dict(re.findall(r'set\(LUMA_(\w+)\s+"([^"]*)"\)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8")))
 NAME, COMPANY, BUNDLE, VERSION = (PRODUCT[k] for k in ("NAME", "COMPANY", "BUNDLE_ID", "VERSION"))
 PAPERS = {"License.txt": "LICENSE", "License of the content.txt": "tools/factory/LICENSE.txt", "Third-party licenses.md": "THIRD_PARTY.md",
           "Lisez-moi.md": "README.fr.md", "Guide.md": "docs/GUIDE.md", "Changes.md": "CHANGELOG.md"}  # name in the package: file here

@@ -7,7 +7,7 @@
 #include <atomic>
 #include <memory>
 
-namespace houle
+namespace luma
 {
 constexpr int kFxParams = 13;                    // at most in a module, besides on/off and mix
 

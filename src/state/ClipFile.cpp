@@ -1,7 +1,7 @@
 #include "state/ClipFile.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
-namespace houle::state
+namespace luma::state
 {
 bool isMidi (const juce::File& f) { return f.hasFileExtension ("mid;midi"); }
 

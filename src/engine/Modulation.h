@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 constexpr int kNumMacros = 8, kNumLfos = 10;
 

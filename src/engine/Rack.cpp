@@ -1,7 +1,7 @@
 #include "engine/Rack.h"
 #include "params/Params.h"
 
-namespace houle
+namespace luma
 {
 void Racks::setPatch (const FxPatch& p)
 {

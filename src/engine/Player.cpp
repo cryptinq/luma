@@ -1,7 +1,7 @@
 #include "engine/Player.h"
 #include <utility>
 
-namespace houle
+namespace luma
 {
 using namespace P;
 
@@ -562,7 +562,7 @@ void Player::step (int64_t number, double at, double length) noexcept
 
     float level01 = 1; // of the velocity towards its target
     const double seconds = double (since) * d * 60 / bpm;
-    if (a[ArpVelTime] > 0.0005f) level01 = float (std::exp (-4 * seconds / double (a[ArpVelTime])));
+    if (a[ArpVelTime] > 0.0005f) level01 = float (same::exp (-4 * seconds / double (a[ArpVelTime])));
 
     const auto sound = [&] (int which, int more)
     {

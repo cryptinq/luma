@@ -7,7 +7,7 @@
 #if JUCE_MAC
  #include <CoreFoundation/CoreFoundation.h>
 #endif
-using namespace houle;
+using namespace luma;
 
 #if ! JUCE_MAC
 namespace juce::detail { bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages); } // JUCE only offers it with modal loops
@@ -100,6 +100,25 @@ TEST_CASE ("State: the Remap curves and the noise come back, computed or from a 
     CHECK (back->rate() == 705600.5); CHECK (back->length() == 100);
 }
 
+TEST_CASE ("Swapping two oscillators takes the keys they play with them", "[quick]")
+{
+    Processor p;
+    put (p, P::osc (1, P::OscOn), 1); put (p, P::osc (1, P::OscSemi), 12); put (p, P::osc (0, P::OscPhaseRandom), 0); put (p, P::osc (1, P::OscPhaseRandom), 0);
+    for (bool low : { true, false }) // the note of the render is heard in one of the zones, then in the other
+    {
+        CAPTURE (low);
+        const int cut = low ? 100 : 10; // A below, B above
+        put (p, P::zone (0, P::ZoneKeyHigh), float (cut - 1)); put (p, P::zone (1, P::ZoneKeyLow), float (cut));
+        const auto y = sound (p);
+        module::swapOscs (p, 0, 1);
+        CHECK (real (p, P::zone (1, P::ZoneKeyHigh)) == float (cut - 1)); CHECK (real (p, P::zone (0, P::ZoneKeyLow)) == float (cut));
+        CHECK (real (p, P::zone (0, P::ZoneKeyHigh)) == 127); CHECK (real (p, P::zone (1, P::ZoneKeyLow)) == 0);
+        CHECK (*std::max_element (y.begin(), y.end()) > 0.01f); CHECK (analysis::differenceDb (y, sound (p)) < -90);
+        p.undo();
+        CHECK (real (p, P::zone (0, P::ZoneKeyHigh)) == float (cut - 1)); CHECK (real (p, P::zone (1, P::ZoneKeyLow)) == float (cut));
+    }
+}
+
 TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo", "[quick]")
 {
     Processor p;
@@ -108,6 +127,14 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     put (p, kind (1, 0), WarpMode::Pd + NodeB); put (p, P::osc (1, P::OscWarp1Amount), 0.2f);
     p.edit ([] (Patch& q) { q.remaps[1].points = { { 0, 0, 0 }, { 0.5f, 0.2f, 0 }, { 1, 1, 0 } }; });
     p.addRoute (Source::Env1 + 1, P::osc (0, P::OscLevel), -0.3f); p.addRoute (Source::OscA, P::osc (1, P::OscPan), 0.4f);
+    p.edit ([] (Patch& q)
+    {
+        auto c = std::make_shared<Clip> (*q.score.clips[3]);
+        for (int t : { P::osc (0, P::OscLevel), P::strip (1, 0), int (P::ArpOn), int (Lane::Expression1), P::osc (0, P::OscWarp1Amount), P::osc (0, P::OscWarp2Amount) }) { Lane l; l.target = t; l.points = { { 0, 0.5f } }; c->lanes.push_back (l); }
+        q.score.clips[3] = c;
+    });
+
+    put (p, P::zone (0, P::ZoneKeyLow), 20); put (p, P::zone (0, P::ZoneVelHigh), 126); put (p, P::zone (1, P::ZoneKeyHigh), 110); put (p, P::zone (1, P::ZoneVelLow), 2);
 
     const auto before = p.sound();
     const auto y = sound (p);
@@ -116,6 +143,8 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     CHECK (int (real (p, kind (0, 0))) == WarpMode::Pd + NodeA);
     CHECK (p.patch().routes[0].dest == P::osc (1, P::OscLevel));
     CHECK (p.patch().routes[1].source == Source::OscB);
+    std::vector<int> lanes; for (auto& l : p.patch().score.clips[3]->lanes) lanes.push_back (l.target);
+    CHECK (lanes == std::vector<int> { P::osc (1, P::OscLevel), P::strip (0, 0), int (P::ArpOn), int (Lane::Expression1), P::osc (1, P::OscWarp1Amount), P::osc (1, P::OscWarp2Amount) }); // the automations of the clips too
     CHECK (analysis::differenceDb (y, sound (p)) < -90); // the same sound, the names have changed
     p.undo();
     CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);
@@ -123,9 +152,13 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     module::swapWarps (p, 0);
     CHECK (int (real (p, kind (0, 1))) == WarpMode::Fm + NodeB);
     CHECK (p.patch().remaps[0] == before.patch.remaps[1]);
+    CHECK (p.patch().score.clips[3]->lanes[4].target == P::osc (0, P::OscWarp2Amount)); CHECK (p.patch().score.clips[3]->lanes[5].target == P::osc (0, P::OscWarp1Amount));
     module::swapWarps (p, 0);
-    CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);
+    auto twice = p.patch(); // its clip was written anew: the same in content
+    REQUIRE (*twice.score.clips[3] == *before.patch.score.clips[3]); twice.score.clips[3] = before.patch.score.clips[3];
+    CHECK (p.sound().values == before.values); CHECK (twice == before.patch);
     p.undo(); p.undo();
+    CHECK (p.patch() == before.patch);
 
     // A, modulated by B, copied onto B: B modulated by A.
     const auto a = module::copy (p, 0);
@@ -193,7 +226,7 @@ TEST_CASE ("Oscillator page: warps, tuning, sub and noise panels", "[quick]")
     const auto bent = image();
     CHECK (differ (plain, bent) > 100);
     slot->choose (WarpMode::Remap1); editor.frame();
-    auto* curve = part<Push> (*slot, [] (Push& b) { return b.getButtonText() == "CURVE"; });
+    auto* curve = part<Push> (*slot, [] (Push& b) { return b.getButtonText() == "Curve"; });
     CHECK (curve->isVisible());
     put (p, P::osc (0, P::OscWarp1Amount), 1);
     const auto straight = image();

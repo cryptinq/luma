@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string>
 
-namespace houle
+namespace luma
 {
 const std::vector<Phrase>& phrases()
 {

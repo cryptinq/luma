@@ -33,7 +33,7 @@ def build():
     if p.returncode:
         print(p.stderr[-4000:])
         sys.exit("the test program does not build against Nova")
-    return ROOT / ".cache/nova-target/release/houle-nova"
+    return ROOT / ".cache/nova-target/release/luma-nova"
 
 
 def isolated():
@@ -72,9 +72,9 @@ class Nova:
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir()
         for sound in ("init", "macro", "gate", "filters", "everything", "effects") + (("arp", "arp-out", "clip", "short") if args.phase >= 11 else ()) + (("mpe",) if args.phase >= 12 else ()):
-            code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/houle-render", "--sound", sound, "--save", self.work / f"{sound}.houle", "--seconds", .1])
+            code, _, err = call([ROOT / "tools/headless", Path(args.build_dir) / "bin/luma-render", "--sound", sound, "--save", self.work / f"{sound}.luma", "--seconds", .1])
             if code:
-                sys.exit(f"houle-render --sound {sound}: {err}")
+                sys.exit(f"luma-render --sound {sound}: {err}")
         shutil.copytree(args.plugin, self.folder / Path(args.plugin).name)
 
     def play(self, n, timeout=1800):
@@ -87,15 +87,15 @@ class Nova:
         return r
 
     def ours(self, name, rate, block, extra=()):
-        """The same sequence through houle-render, as raw samples."""
+        """The same sequence through luma-render, as raw samples."""
         import struct, wave
         mid = self.work / f"{name}.mid"
         write_midi(mid, SEQUENCE)
         wav = self.work / f"{name}.wav"
-        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-render", "--midi", mid, "--sr", rate, "--block", block,
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/luma-render", "--midi", mid, "--sr", rate, "--block", block,
                                "--seconds", 4, "--bpm", 120, "--out", wav, "--report", self.work / f"{name}.json", *extra])
         if code:
-            raise RuntimeError(f"houle-render: {err or out}")
+            raise RuntimeError(f"luma-render: {err or out}")
         d = wav.read_bytes()
         at = d.index(b"data") + 8
         return np.frombuffer(d[at:at + struct.unpack("<I", d[at - 4:at])[0]], dtype="<f4").reshape(-1, 2)
@@ -259,8 +259,8 @@ class Nova:
             why = str(e)
         # The same thing in another host: whose fault is it?
         raw = self.work / "n11-other.f32"
-        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-host", "--plugin", next(self.folder.glob("*.vst3")), "--from", self.work / "arp-out.houle",
-                               "--to", self.work / "short.houle", "--note", 105, "--seconds", 6, "--out", raw])
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/luma-host", "--plugin", next(self.folder.glob("*.vst3")), "--from", self.work / "arp-out.luma",
+                               "--to", self.work / "short.luma", "--note", 105, "--seconds", 6, "--out", raw])
         if code:
             return False, f"Nova: {why}; the other host: {(err or out)[-300:]}", limit
         try:
@@ -299,7 +299,7 @@ class Nova:
         except RuntimeError as e:
             why = str(e)
         raw = self.work / "n12-other.f32"
-        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/houle-host", "--plugin", next(self.folder.glob("*.vst3")), "--mpe", self.work / "mpe.houle", "--seconds", 4, "--out", raw])
+        code, out, err = call([ROOT / "tools/headless", Path(self.args.build_dir) / "bin/luma-host", "--plugin", next(self.folder.glob("*.vst3")), "--mpe", self.work / "mpe.luma", "--seconds", 4, "--out", raw])
         if code:
             return False, f"Nova: {why}; the other host: {(err or out)[-300:]}", limit
         try:

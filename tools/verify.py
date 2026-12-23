@@ -95,10 +95,12 @@ MEASURES = [
     (12, "text_contrast", ">=", 4.5, ":1"),
     (12, "accessible_controls", "<=", 0, "without"),
 ]
+if SYSTEM == "Linux":  # counted by glibc
+    MEASURES.append((12, "memory_presets", "<=", 2, "MB"))
 
 SCENARIOS = {  # number: (phase from which it is required, title)
     1: (0, "find and load the plug-in"), 2: (0, "open, resize, close the editor 20 times"),
-    3: (1, "MIDI sequence, same render as houle-render"), 4: (1, "sample rate and block size changes"),
+    3: (1, "MIDI sequence, same render as luma-render"), 4: (1, "sample rate and block size changes"),
     5: (2, "save, quit, reopen"), 6: (2, "write and read automation"), 7: (2, "tempo, loop, jumps"),
     8: (3, "real time against export"), 9: (5, "eight instances"), 10: (7, "preset changes for 10 minutes"),
     11: (11, "MIDI output to another track"), 12: (12, "MPE"),
@@ -126,7 +128,7 @@ def screen(cmd):
 
 def run(cmd, timeout=3600, env=None, cwd=ROOT):
     try:
-        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**{k: v for k, v in os.environ.items() if k != "HOULE_SEED"}, **(env or {})}, timeout=timeout,
+        p = subprocess.run([str(c) for c in cmd], cwd=cwd, env={**{k: v for k, v in os.environ.items() if k != "LUMA_SEED"}, **(env or {})}, timeout=timeout,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         return p.returncode, p.stdout
     except subprocess.TimeoutExpired as e:
@@ -198,6 +200,9 @@ def build(b):
     t = time.time()
     gen = [] if (b / "CMakeCache.txt").exists() or SYSTEM == "Windows" else ["-G", "Ninja"]
     code, out = run(heavy(["cmake", "-S", ROOT, "-B", b, *gen]))
+    for line in out.splitlines():
+        if "Engine: compiled" in line:
+            print("      | " + line.strip())
     if not code:
         code, out = run(heavy(["cmake", "--build", b, "--config", "Release"]))
     row("build", f"{time.time() - t:.0f} s", "exit code 0", code == 0)
@@ -216,8 +221,8 @@ def tests(b, phase, quick):
     with tempfile.TemporaryDirectory() as tmp:
         measures, junit = Path(tmp) / "m.jsonl", Path(tmp) / "r.xml"
         spec = ["[quick]"] if quick else []
-        code, out = run(heavy(screen([binary(b, "houle-tests"), *spec, "-d", "yes", "--reporter", f"junit::out={junit}", "--reporter", "console"])),
-                        timeout=3000, env={"HOULE_MEASURES": str(measures)})
+        code, out = run(heavy(screen([binary(b, "luma-tests"), *spec, "-d", "yes", "--reporter", f"junit::out={junit}", "--reporter", "console"])),
+                        timeout=3000, env={"LUMA_MEASURES": str(measures)})
         cases, bad = 0, []
         if junit.exists():
             for c in ET.parse(junit).getroot().iter("testcase"):
@@ -252,22 +257,22 @@ def tests(b, phase, quick):
 def tools_work(b):
     with tempfile.TemporaryDirectory() as tmp:
         wav, rep, png = Path(tmp) / "a.wav", Path(tmp) / "a.json", Path(tmp) / "a.png"
-        code, out = run(screen([binary(b, "houle-render"), "--sr", "48000", "--block", "128", "--seconds", "3", "--note", "69", "--out", wav, "--report", rep]))
+        code, out = run(screen([binary(b, "luma-render"), "--sr", "48000", "--block", "128", "--seconds", "3", "--note", "69", "--out", wav, "--report", rep]))
         ok = code == 0 and wav.exists() and rep.exists()
         f0 = json.loads(rep.read_text())["fundamentalHz"] if ok else 0
-        row("houle-render", f"{f0:.2f} Hz", "440 Hz +/- 0.1", ok and abs(f0 - 440) < 0.1)
+        row("luma-render", f"{f0:.2f} Hz", "440 Hz +/- 0.1", ok and abs(f0 - 440) < 0.1)
         if not ok:
             tail(out)
-        code, out = run(screen([binary(b, "houle-shot"), "--page", "osc", "--scale", "1.0", "--out", png]))
+        code, out = run(screen([binary(b, "luma-shot"), "--page", "osc", "--scale", "1.0", "--out", png]))
         size = png.stat().st_size if png.exists() else 0
-        row("houle-shot", f"{size} bytes", ">= 5000 bytes", code == 0 and size >= 5000)
+        row("luma-shot", f"{size} bytes", ">= 5000 bytes", code == 0 and size >= 5000)
         if code:
             tail(out)
 
 
 def bundle(b):
-    found = [p for p in b.glob("Houle_artefacts/**/*.vst3") if p.is_dir()]
-    return found[0] if found else b / "Houle_artefacts/Release/VST3/Houle.vst3"
+    found = [p for p in b.glob("Luma_artefacts/**/*.vst3") if p.is_dir()]
+    return found[0] if found else b / "Luma_artefacts/Release/VST3/Luma.vst3"
 
 
 def papers():

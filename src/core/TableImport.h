@@ -2,7 +2,7 @@
 #include "core/TableEdit.h"
 #include <string>
 
-namespace houle::table
+namespace luma::table
 {
 enum class Import { Average, Follow, FollowZero, Fixed, Fft256, Fft512, Fft1024, Fft2048, Estimate, Count };
 const char* name (Import);

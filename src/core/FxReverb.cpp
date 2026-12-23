@@ -1,6 +1,6 @@
 #include "core/FxParts.h"
 
-namespace houle
+namespace luma
 {
 using namespace FxP;
 namespace
@@ -63,20 +63,20 @@ private:
         const bool snap = fresh || settle;
         const auto& c = character (kind);
         const float longest = c.least + (c.most - c.least) * p[ReverbSize];
-        const float k = 1 - std::exp (-float (n) / float (fs * 0.15)); // the walls move slowly
+        const float k = 1 - same::exp (-float (n) / float (fs * 0.15)); // the walls move slowly
         for (int i = 0; i < lines; ++i)
         {
             const float to = longest * c.spread[i] * 0.001f * float (fs);
             length[i].to (snap ? to : length[i].v + (to - length[i].v) * k, n, snap);
             // -60 dB after Decay.
-            loop[i].to (std::pow (10.0f, -3 * length[i].v / (float (fs) * p[ReverbDecay])), n, snap);
+            loop[i].to (same::pow (10.0f, -3 * length[i].v / (float (fs) * p[ReverbDecay])), n, snap);
         }
         pre.to (snap ? p[ReverbPre] * float (fs) : pre.v + (p[ReverbPre] * float (fs) - pre.v) * k, n, snap);
         // Damping: what the walls take from the top, on each turn.
-        const float top = 18000 * std::pow (0.045f, p[ReverbDamp]) * (0.4f + 0.6f * c.bright);
+        const float top = 18000 * same::pow (0.045f, p[ReverbDamp]) * (0.4f + 0.6f * c.bright);
         soft.to (OnePole::coef (top, fs), n, snap);
         // The diffusion rings by itself: it must stop before the room does.
-        const float widest = std::min (c.smear, -500 * p[ReverbDecay] * std::log10 (c.diffusion) / 3) * 0.001f * float (fs);
+        const float widest = std::min (c.smear, -500 * p[ReverbDecay] * same::log10 (c.diffusion) / 3) * 0.001f * float (fs);
         smear.to (snap ? widest : smear.v + (widest - smear.v) * k, n, snap);
         cutLow.to (OnePole::coef (p[ReverbLowCut], fs), n, snap); cutHigh.to (OnePole::coef (p[ReverbHighCut], fs), n, snap);
         width.to (p[ReverbWidth], n, snap);

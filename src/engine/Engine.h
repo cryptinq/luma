@@ -19,7 +19,7 @@
 #include <memory>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 double syncedSeconds (double seconds, double bpm) noexcept; // nearest subdivision of the beat
 

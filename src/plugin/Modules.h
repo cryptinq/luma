@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/Patch.h"
 
-namespace houle
+namespace luma
 {
 class Processor;
 struct Sound;
@@ -22,9 +22,9 @@ struct Copy
     std::array<Shape, 2> curves;                         // Remap for an oscillator, the shape for an LFO
     Path path;                                           // of an LFO
     std::shared_ptr<const DrawnFilter> drawn;            // of a filter
-    std::shared_ptr<const houle::Clip> clip;
+    std::shared_ptr<const luma::Clip> clip;
     std::shared_ptr<const ArpPattern> pattern;
-    struct Line { Route route; float amount; int offset; }; // offset: which of its parameters is modulated
+    struct Line { Route route; float amount; int offset; int drives = -1; }; // offset: which of its parameters is modulated; drives: or the amount of which of these lines
     std::vector<Line> lines;
 };
 

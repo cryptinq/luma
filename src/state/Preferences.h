@@ -1,7 +1,7 @@
 #pragma once
 #include <juce_core/juce_core.h>
 
-namespace houle::state
+namespace luma::state
 {
 // What belongs to the person and not to a project: the same for every instance, in every host.
 struct Preferences
@@ -15,7 +15,7 @@ struct Preferences
     juce::String content;                // folder of the user's sounds, empty: the usual one
     bool operator== (const Preferences&) const = default;
 };
-juce::File preferencesFile();            // or in $HOULE_USER_DIR
+juce::File preferencesFile();            // or in $LUMA_USER_DIR
 // Read again when another program has written the file. Any thread.
 Preferences preferences();
 bool setPreferences (const Preferences&);

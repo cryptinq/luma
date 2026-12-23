@@ -3,7 +3,7 @@
 #include <array>
 #include <atomic>
 
-namespace houle::module
+namespace luma::module
 {
 // A locked module stays as it is when another sound is loaded, made at random or mixed. Locks belong to
 // the project, not to the sound.

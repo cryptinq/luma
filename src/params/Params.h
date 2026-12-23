@@ -1,7 +1,7 @@
 #pragma once
 // Positions of the parameters in the registry. They may move between versions: only the
 // identifiers are stored.
-namespace houle::P
+namespace luma::P
 {
 enum : int
 {

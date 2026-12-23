@@ -1,7 +1,7 @@
 #include "ui/Curves.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 static juce::File shapeFolder() { return state::userFolder().getChildFile ("Shapes"); }
 
@@ -134,8 +134,7 @@ void ShapeEditor::tick()
 void ShapeEditor::paint (juce::Graphics& g)
 {
     const auto a = area();
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+    theme::display (g, getLocalBounds().toFloat());
     g.setColour (theme::line.withAlpha (0.7f));
     for (int i = 0; i <= gridX; ++i) g.drawVerticalLine (int (a.getX() + a.getWidth() * float (i) / float (gridX)), a.getY(), a.getBottom());
     for (int i = 0; i <= gridY; ++i) g.drawHorizontalLine (int (a.getY() + a.getHeight() * float (i) / float (gridY)), a.getX(), a.getRight());
@@ -164,7 +163,7 @@ void ShapeEditor::paint (juce::Graphics& g)
         g.setColour (theme::action);
         g.drawLine (x, a.getY(), x, a.getBottom(), 1.5f);
         g.setFont (theme::label (10));
-        g.drawText ("LOOP", int (x) + 3, int (a.getY()), 40, 12, juce::Justification::centredLeft);
+        g.drawText ("Loop", int (x) + 3, int (a.getY()), 40, 12, juce::Justification::centredLeft);
     }
     if (tool == Select && shape.points.size() <= 200)
         for (size_t i = 0; i < shape.points.size(); ++i)
@@ -189,7 +188,7 @@ void ShapeEditor::paint (juce::Graphics& g)
         g.setColour (theme::text);
         g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (toScreen (shown, shape.at (shown))));
     }
-    if (hasKeyboardFocus (false)) { g.setColour (theme::action); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 3, 1); }
+    if (hasKeyboardFocus (false)) theme::focus (g, getLocalBounds().toFloat());
 }
 int ShapeEditor::pointAt (juce::Point<float> p) const
 {
@@ -417,7 +416,7 @@ EnvEditor::Layout EnvEditor::layout() const
 }
 juce::Point<float> EnvEditor::at (float seconds, float level) const
 {
-    const auto a = getLocalBounds().toFloat().reduced (8, 10);
+    const auto a = getLocalBounds().toFloat().reduced (8, 10).withTrimmedBottom (6); // the times are written under it
     return { a.getX() + seconds / layout().span * a.getWidth(), a.getBottom() - level * a.getHeight() };
 }
 std::vector<std::pair<int, juce::Point<float>>> EnvEditor::handles() const
@@ -442,9 +441,8 @@ void EnvEditor::paint (juce::Graphics& g)
 {
     const auto l = layout();
     const auto c = sourceColour (Source::Env1 + env);
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
-    const auto a = getLocalBounds().toFloat().reduced (8, 10);
+    theme::display (g, getLocalBounds().toFloat());
+    const auto a = getLocalBounds().toFloat().reduced (8, 10).withTrimmedBottom (6); // the times are written under it
     g.setFont (theme::value (10));
     for (int i = 0; i <= 5; ++i)
     {

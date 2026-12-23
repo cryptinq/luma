@@ -2,7 +2,7 @@
 #include "params/Registry.h"
 #include <cstring>
 
-namespace houle
+namespace luma
 {
 using namespace P;
 
@@ -27,7 +27,7 @@ struct Glide // a controller: two poles, so that a jump has no edge
 struct Engine::Motion
 {
     Envelope env[numEnvs];
-    houle::Lfo lfo[numLfos];
+    luma::Lfo lfo[numLfos];
     double glide = 1; // 0 -> 1
     double age = 0;   // since the note began, seconds
     float fade = 1;   // stolen: goes down to 0 within a few milliseconds
@@ -57,7 +57,7 @@ struct Engine::Motion
 };
 struct Engine::Shared
 {
-    houle::Lfo lfo[numLfos];
+    luma::Lfo lfo[numLfos];
     Glide wheel, pressure, bend, expression[1 + kNumExpressions];
     // The mixer: where each strip goes, whether it is heard; the same for the buses and the four mixes.
     Glide place[numStrips][numMixes], open[numStrips], busPlace[2][busPlaces], mixOpen[numMixes];
@@ -121,7 +121,7 @@ struct Engine::Voice
     uint64_t born = 0, released = 0;
     float gain = 0, dgain = 0;   // amplitude of the voice
     bool dying = false;
-    houle::Filter filter[numFilters];
+    luma::Filter filter[numFilters];
     struct Ramp { float v = 0, d = 0; void to (float x, float k, bool snap) noexcept { if (snap) { v = x; d = 0; } else d = (x - v) * k; } float next() noexcept { return v += d; } };
     Ramp send[numSources][numFilters];           // to each filter
     Ramp to[numStrips][numMixes];                // to each mix
@@ -249,7 +249,7 @@ void Engine::collect()
 void Engine::prepare (double sr)
 {
     rate = sr;
-    const size_t each = houle::Filter::memoryNeeded (rate * 4);
+    const size_t each = luma::Filter::memoryNeeded (rate * 4);
     filterMemory.assign (each * size_t (maxVoices * numFilters), 0.0f);
     racks.prepare (rate);
     oversampling = 0; // everything is prepared again
@@ -284,7 +284,7 @@ void Engine::reset() noexcept
     keys.settle();
     for (int o = 0; o < numOscs; ++o) oscType[o] = int (base[osc (o, OscType)]);
     for (int o = 0; o < numOscs; ++o) { grains[size_t (o)]->clear(); spectra[size_t (o)]->clear(); }
-    applyQuality();
+    stepLeft = 0; applyQuality(); // no step to close: everything begins again
     racks.reset();
     place (shared[0], 1); shared[1] = shared[0];
     for (int m = 0; m < numMixes; ++m) { for (int c = 0; c < 2; ++c) { down2[m][c].reset(); down4[m][c].reset(); } since[m] = 1 << 20; }
@@ -308,7 +308,11 @@ void Engine::applyQuality() noexcept
 {
     const int off = int (base[OfflineQuality]);
     const int q = offline.load (std::memory_order_relaxed) && off > 0 ? off - 1 : int (base[Quality]);
-    if (const int factor = 1 << q; factor != oversampling) setOversampling (factor);
+    if (const int factor = 1 << q; factor != oversampling)
+    {
+        if (stepLeft > 0) cutStep(); // it was prepared for another number of samples: its ramps would go past their goals
+        setOversampling (factor);
+    }
 }
 
 void Engine::setOversampling (int factor) noexcept
@@ -418,7 +422,7 @@ void Engine::smoothParams (int samples) noexcept
     numMoved = 0;
     if (numMoving == 0) return;
     const auto& r = registry();
-    const float k = 1 - std::exp (-float (samples) / float (rate * 0.003));
+    const float k = 1 - same::exp (-float (samples) / float (rate * 0.003));
     for (int m = 0; m < numMoving;)
     {
         const size_t i = size_t (moving[size_t (m)]);
@@ -483,7 +487,7 @@ double syncedSeconds (double seconds, double bpm) noexcept
     double best = 1, distance = 1e9;
     for (double d : divisionBeats)
         for (double m : { 1.0, 1.5, 2.0 / 3 })
-            if (const double x = std::fabs (std::log (d * m / beats)); x < distance - 1e-9) { distance = x; best = d * m; }
+            if (const double x = std::fabs (same::log (d * m / beats)); x < distance - 1e-9) { distance = x; best = d * m; }
     return best * 60 / bpm;
 }
 
@@ -505,7 +509,7 @@ LfoSettings Engine::lfoSettings (int l, const float* v) const noexcept
     return s;
 }
 
-void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead) noexcept
+void Engine::advanceLfo (luma::Lfo& o, int l, const float* v, int n, int ahead) noexcept
 {
     auto s = lfoSettings (l, v);
     const float* p = v + lfo (l, 0);
@@ -571,7 +575,7 @@ float Engine::notePitch (int key, int channel) const noexcept
     if (tuning) return tuning->at (key);
     if (! retuned) return float (key);
     const double f = retuner->frequency (clamp (key, 0, 127), lowerZone + upperZone > 0 ? -1 : channel);
-    return f > 0 && f < 1e5 ? float (69 + 12 * std::log2 (f / 440)) : float (key);
+    return f > 0 && f < 1e5 ? float (69 + 12 * same::log2 (f / 440)) : float (key);
 }
 bool Engine::plays (int key, int channel) const noexcept
 {
@@ -596,7 +600,7 @@ void Engine::tune() noexcept
     const bool given = ! tuning && retuner && base[MtsEsp] > 0.5f && retuner->connected();
     moved |= given != retuned; retuned = given;
     if (given && retuner->changed()) moved |= base[MtsNoteOn] < 0.5f;
-    if (base[P::A4] != a4) { a4 = base[P::A4]; a4Shift = 12 * std::log2 (a4 / 440); if (std::fabs (a4 - 440) < 1e-3f) a4Shift = 0; moved = true; }
+    if (base[P::A4] != a4) { a4 = base[P::A4]; a4Shift = 12 * same::log2 (a4 / 440); if (std::fabs (a4 - 440) < 1e-3f) a4Shift = 0; moved = true; }
     if (! moved) return;
     for (auto& v : voices)
         if (v.active) { v.pitchTo = notePitch (v.key, v.channel); if (v.at().glide >= 1) v.pitchFrom = v.pitchTo; v.still = 0; }
@@ -885,7 +889,7 @@ void Engine::drain (int offset) noexcept
 // How far a value held by hand goes in n samples: the same for every voice, so kept.
 float Engine::follow (int n) noexcept
 {
-    if (n != followLength || rate != followRate) { followLength = n; followRate = rate; followed = 1 - std::exp (-float (n) / float (rate * 0.003)); }
+    if (n != followLength || rate != followRate) { followLength = n; followRate = rate; followed = 1 - same::exp (-float (n) / float (rate * 0.003)); }
     return followed;
 }
 
@@ -995,7 +999,7 @@ void Engine::stepVoice (Voice& v, int n) noexcept
         OscTargets to;
         to.on = on;
         const int kind = int (q[OscTuning]);
-        const float interval = kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
+        const float interval = kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * same::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown]);
         const float note = (q[OscKeyTrack] > 0.5f ? pitch : 60.0f) + interval + q[OscFine] * 0.01f + q[OscCoarse];
         if (note != v.note[o]) { v.note[o] = note; v.frequency[o] = 440 * semitones (note - 69); }
         to.frequency = v.frequency[o];
@@ -1144,7 +1148,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
     const UnisonSettings u { int (q[OscUnison]), q[OscDetune], q[OscDetuneRange], q[OscBlend], q[OscWidth], Detune (int (q[OscDetuneLaw])), Stack (int (q[OscStack])) };
     if (! (u == v.unison[o])) { v.unison[o] = u; v.layout[o] = layoutUnison (u); }
     const int kind = int (q[OscTuning]);
-    const float interval = (kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * std::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
+    const float interval = (kind == 0 ? q[OscOctave] * 12 + q[OscSemi] : kind == 3 ? stepsPitch (v, q[OscOctave], q[OscSemi]) : 12 * same::log2 (kind == 1 ? q[OscHarmonic] : q[OscRatioUp] / q[OscRatioDown])) + q[OscFine] * 0.01f + q[OscCoarse];
     const bool tracks = q[OscKeyTrack] > 0.5f, slices = oscType[o] != TypeMultisample && int (q[RecSlicing]) == SliceKeys;
     const float g = q[OscLevel] * q[OscLevel] * smoothstep (tableFade[o]), pan = q[OscPan] + v.end().vary[VaryPan].value;
     const double age = v.end().age;

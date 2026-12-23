@@ -3,7 +3,7 @@
 #include "core/Recording.h"
 #include "core/Warp.h"
 
-namespace houle
+namespace luma
 {
 // A recording cut in two: what lasts, and what strikes. Both together are the recording again.
 // Heavy to make: never on the audio thread.

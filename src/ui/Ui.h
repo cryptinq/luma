@@ -5,7 +5,7 @@
 #include "state/Preferences.h"
 #include "ui/Theme.h"
 
-namespace houle
+namespace luma
 {
 class Ui;
 
@@ -60,6 +60,10 @@ public:
     // The work is done on another thread; what it returns is then called here, at the next frame.
     // `failed` is called instead when it could not be done, for lack of memory.
     void inBackground (std::function<std::function<void()>()> work, std::function<void()> failed);
+    // The same for what goes into the sound of now, or into one of its modules: when another has come meanwhile, a preset
+    // for instance, it is left as it is and `gone` is called.
+    void forThisSound (int module, std::function<std::function<void()>()> work, std::function<void()> failed, std::function<void()> gone = {});
+    bool working() const { return ! jobs.empty(); }
     bool visible (const juce::Component&) const; // on the page being shown, window or not
     void showMenu (juce::PopupMenu&, juce::Component& at);
     void showPopup (std::unique_ptr<juce::Component>, juce::Rectangle<int> aroundInRoot, const juce::Component* owner = nullptr);
@@ -109,6 +113,7 @@ private:
 void addPresets (Ui&, juce::PopupMenu&, const juce::File& folder, juce::Component& at, std::function<void (juce::File)> load, std::function<juce::Result (juce::File)> save);
 void tell (Ui&, const juce::String& message, juce::Component& at);
 void addLock (Ui&, juce::PopupMenu&, int lock); // locked: other presets leave it as it is
-juce::Colour sourceColour (int source);
+juce::Colour sourceColour (int source);   // of a modulator
+juce::Colour moduleColour (int strip);    // of an oscillator, the sub, the noise or a filter, in the order of the mixer
 void parameterMenu (Ui&, int param, juce::Component& at); // the right click, the same everywhere
 }

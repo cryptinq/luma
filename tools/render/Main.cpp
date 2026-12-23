@@ -1,4 +1,4 @@
-// houle-render --preset P --midi M --sr 48000 --block 128 --seconds 8 --out a.wav --report a.json
+// luma-render --preset P --midi M --sr 48000 --block 128 --seconds 8 --out a.wav --report a.json
 // --sound NAME: one of the test sounds of Sounds.h. --save F: writes the state that was played.
 // Without --preset: Init. Without --midi: one held note, chosen with --note 69 --velocity 100 --hold 2.
 // --fx distortion,delay: effects of the main rack.
@@ -35,7 +35,7 @@ int main (int argc, char** argv)
     const double rate = num ("--sr", 48000), seconds = num ("--seconds", 8);
     const int block = jlimit (1, 8192, int (num ("--block", 128))), total = int (seconds * rate);
 
-    houle::Processor p;
+    luma::Processor p;
     p.enableAllBuses();
     p.setRateAndBufferSizeDetails (rate, block);
     if (args.has ("--preset") && ! findPreset (args.get ("--preset"), args.file ("--preset"), p)) { std::cerr << "no such preset: " << args.get ("--preset") << "\n"; return 2; }
@@ -45,7 +45,7 @@ int main (int argc, char** argv)
         if (name == "--set")
         {
             const auto id = setting.upToFirstOccurrenceOf ("=", false, false), v = setting.fromFirstOccurrenceOf ("=", false, false);
-            const int k = houle::findParam (id.toStdString());
+            const int k = luma::findParam (id.toStdString());
             float n;
             if (k < 0 || ! p.parameter (k).info().parse (v.toStdString(), n)) { std::cerr << "bad --set " << setting << "\n"; return 2; }
             p.parameter (k).setValueNotifyingHost (n);

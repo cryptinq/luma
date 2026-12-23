@@ -1,6 +1,6 @@
 #include "ui/Movement.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 
@@ -58,7 +58,7 @@ void SquareView::paint (juce::Graphics& g)
 {
     const auto a = square();
     const auto colour = sourceColour (Source::Lfo1 + lfo);
-    g.setColour (theme::well); g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+    theme::display (g, getLocalBounds().toFloat());
     g.setColour (theme::line.withAlpha (0.7f));
     for (int i = 0; i <= 4; ++i) { g.drawVerticalLine (int (a.getX() + a.getWidth() * float (i) / 4), a.getY(), a.getBottom()); g.drawHorizontalLine (int (a.getY() + a.getHeight() * float (i) / 4), a.getX(), a.getRight()); }
     g.setColour (theme::dim); g.setFont (theme::label (10));
@@ -86,7 +86,7 @@ void SquareView::paint (juce::Graphics& g)
         if (kind == LfoKind::Hold) g.fillEllipse (juce::Rectangle<float> (4, 4).withCentre (trail[i])); else g.drawLine ({ trail[i], trail[i - 1] }, 1.6f);
     }
     if (x >= 0) { g.setColour (theme::text); g.fillEllipse (juce::Rectangle<float> (8, 8).withCentre (toScreen ({ x, y }))); }
-    if (hasKeyboardFocus (false)) { g.setColour (theme::action); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 3, 1); }
+    if (hasKeyboardFocus (false)) theme::focus (g, getLocalBounds().toFloat());
 }
 void SquareView::mouseMove (const juce::MouseEvent& e) { if (const int h = kind == LfoKind::Path ? pointAt (e.position) : -1; h != hover) { hover = h; repaint(); } }
 void SquareView::mouseDown (const juce::MouseEvent& e)
@@ -120,11 +120,11 @@ void SquareView::mouseUp (const juce::MouseEvent&)
         // As few points as will do: those where the hand turned, and one now and then between them.
         Path p;
         p.points.clear();
-        const auto far = [] (PathPoint a, PathPoint b) { return std::hypot (a.x - b.x, a.y - b.y); };
-        const float each = std::max (0.03f, [&] { float d = 0; for (size_t i = 1; i < stroke.size(); ++i) d += far (stroke[i], stroke[i - 1]); return d; }() / 100);
+        const auto farther = [] (PathPoint a, PathPoint b) { return std::hypot (a.x - b.x, a.y - b.y); };
+        const float each = std::max (0.03f, [&] { float d = 0; for (size_t i = 1; i < stroke.size(); ++i) d += farther (stroke[i], stroke[i - 1]); return d; }() / 100);
         p.points.push_back (stroke[0]);
-        for (auto& q : stroke) if (far (q, p.points.back()) >= each) p.points.push_back (q);
-        p.closed = p.points.size() > 3 && far (p.points.back(), p.points.front()) < 0.12f; // back where it began
+        for (auto& q : stroke) if (farther (q, p.points.back()) >= each) p.points.push_back (q);
+        p.closed = p.points.size() > 3 && farther (p.points.back(), p.points.front()) < 0.12f; // back where it began
         if (p.points.size() >= 2) apply (p);
     }
     stroke.clear();
@@ -186,15 +186,15 @@ static constexpr float span = 30; // dB, up and down
 
 DrawnFilterEditor::DrawnFilterEditor (Ui& u, std::function<std::shared_ptr<const DrawnFilter>()> g, std::function<void (std::shared_ptr<const DrawnFilter>)> s, int px_, int py_)
     : Live (u), get (std::move (g)), set (std::move (s)), filter (get()), x (px_), y (py_),
-      add ("+ ADD", [this] { edit ([] (auto& e) { if (e.size() < size_t (DrawnFilter::most)) e.push_back ({ DrawnElement::Bell, 1000, 2, 9 }); }); chosen = int (state().size()) - 1; }, "Adds an element, eight at most"),
+      add ("+ Add", [this] { edit ([] (auto& e) { if (e.size() < size_t (DrawnFilter::most)) e.push_back ({ DrawnElement::Bell, 1000, 2, 9 }); }); chosen = int (state().size()) - 1; }, "Adds an element, eight at most"),
       kinds ("", [this] { if (chosen >= 0) kindMenu (chosen, kinds); }, "What the chosen element does"),
-      states ("STATE", [this]
+      states ("State", [this]
       {
           juce::PopupMenu m;
           for (auto& [n, e] : DrawnFilter::statePresets()) m.addItem (n, [this, &e = e] { edit ([&] (auto& to) { to = e; }); });
           ui.showMenu (m, states);
       }, "Puts a ready-made filter in this corner"),
-      presets ("ALL FOUR", [this]
+      presets ("All four", [this]
       {
           juce::PopupMenu m;
           for (auto& [n, d] : DrawnFilter::presets()) m.addItem (n, true, *d == *filter, [this, &d = d] { set (d); });
@@ -240,9 +240,9 @@ int DrawnFilterEditor::elementAt (juce::Point<float> p) const
 }
 void DrawnFilterEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
+    
     const auto r = graph();
-    g.setColour (theme::well); g.fillRoundedRectangle (r, 3);
+    theme::display (g, r);
     g.setColour (theme::line.withAlpha (0.7f));
     for (float hz : { 100.0f, 1000.0f, 10000.0f }) g.drawVerticalLine (int (r.getX() + across (hz) * r.getWidth()), r.getY(), r.getBottom());
     for (int db : { -20, -10, 0, 10, 20 }) g.drawHorizontalLine (int (r.getCentreY() - float (db) / span * r.getHeight() / 2), r.getX(), r.getRight());
@@ -272,9 +272,9 @@ void DrawnFilterEditor::paint (juce::Graphics& g)
         const auto& e = state()[size_t (chosen)];
         g.drawText (juce::String (int (e.hz)) + " Hz   Q " + juce::String (e.q, 2) + (e.kind == DrawnElement::Bell ? "   " + juce::String (e.gain, 1) + " dB" : juce::String()), r.reduced (6, 4), Justification::bottomLeft);
     }
-    else g.drawText (state().empty() ? "Nothing here: the sound goes through. ADD puts an element" : "Drag an element. Wheel: Q. Double-click: another kind", r.reduced (6, 4), Justification::bottomLeft);
+    else g.drawText (state().empty() ? "Nothing here: the sound goes through. \"+ Add\" puts an element" : "Drag an element. Wheel: Q. Double-click: another kind", r.reduced (6, 4), Justification::bottomLeft);
     const auto p = pad();
-    g.setColour (theme::well); g.fillRoundedRectangle (p, 3);
+    theme::display (g, p);
     g.setColour (theme::line); g.drawVerticalLine (int (p.getCentreX()), p.getY(), p.getBottom()); g.drawHorizontalLine (int (p.getCentreY()), p.getX(), p.getRight());
     g.setFont (theme::label (11, true));
     for (int i = 0; i < 4; ++i)

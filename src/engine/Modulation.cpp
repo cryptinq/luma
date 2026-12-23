@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace houle
+namespace luma
 {
 static const SourceInfo table[] = {
     { "none", "None", false, false },

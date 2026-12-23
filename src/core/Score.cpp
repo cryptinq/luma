@@ -1,6 +1,6 @@
 #include "core/Score.h"
 
-namespace houle
+namespace luma
 {
 static float within (float v, float lo, float hi, float otherwise) noexcept { return std::isfinite (v) ? clamp (v, lo, hi) : otherwise; }
 

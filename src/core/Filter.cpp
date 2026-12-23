@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace houle
+namespace luma
 {
 namespace
 {
@@ -23,40 +23,40 @@ const std::vector<Spec>& specs()
         std::vector<Spec> l;
         const auto add = [&] (const char* id, const char* name, const char* family, const char* var, float def, Kernel k, int a = 0, int b = 0, Mode m = Plain) { l.push_back ({ { id, name, family, var, def }, k, a, b, m }); };
         // a: slope in poles
-        add ("ladder_lp6", "Tide LP 6", "Ladder", "SAT", 0.25f, Ladder, 1); add ("ladder_lp12", "Tide LP 12", "Ladder", "SAT", 0.25f, Ladder, 2);
-        add ("ladder_lp18", "Tide LP 18", "Ladder", "SAT", 0.25f, Ladder, 3); add ("ladder_lp24", "Tide LP 24", "Ladder", "SAT", 0.25f, Ladder, 4);
+        add ("ladder_lp6", "Tide LP 6", "Ladder", "Sat", 0.25f, Ladder, 1); add ("ladder_lp12", "Tide LP 12", "Ladder", "Sat", 0.25f, Ladder, 2);
+        add ("ladder_lp18", "Tide LP 18", "Ladder", "Sat", 0.25f, Ladder, 3); add ("ladder_lp24", "Tide LP 24", "Ladder", "Sat", 0.25f, Ladder, 4);
         // a: answer, b: poles
-        add ("lp6", "Low 6", "Clean", "SAT", 0, Svf, Lp, 1); add ("lp12", "Low 12", "Clean", "SAT", 0, Svf, Lp, 2); add ("lp18", "Low 18", "Clean", "SAT", 0, Svf, Lp, 3); add ("lp24", "Low 24", "Clean", "SAT", 0, Svf, Lp, 4);
-        add ("hp6", "High 6", "Clean", "SAT", 0, Svf, Hp, 1); add ("hp12", "High 12", "Clean", "SAT", 0, Svf, Hp, 2); add ("hp18", "High 18", "Clean", "SAT", 0, Svf, Hp, 3); add ("hp24", "High 24", "Clean", "SAT", 0, Svf, Hp, 4);
-        add ("bp12", "Band 12", "Clean", "SAT", 0, Svf, Bp, 2); add ("bp24", "Band 24", "Clean", "SAT", 0, Svf, Bp, 4);
-        add ("peak12", "Peak 12", "Clean", "SAT", 0, Svf, Pk, 2); add ("peak24", "Peak 24", "Clean", "SAT", 0, Svf, Pk, 4);
-        add ("notch12", "Notch 12", "Clean", "SAT", 0, Svf, Nt, 2); add ("notch24", "Notch 24", "Clean", "SAT", 0, Svf, Nt, 4);
+        add ("lp6", "Low 6", "Clean", "Sat", 0, Svf, Lp, 1); add ("lp12", "Low 12", "Clean", "Sat", 0, Svf, Lp, 2); add ("lp18", "Low 18", "Clean", "Sat", 0, Svf, Lp, 3); add ("lp24", "Low 24", "Clean", "Sat", 0, Svf, Lp, 4);
+        add ("hp6", "High 6", "Clean", "Sat", 0, Svf, Hp, 1); add ("hp12", "High 12", "Clean", "Sat", 0, Svf, Hp, 2); add ("hp18", "High 18", "Clean", "Sat", 0, Svf, Hp, 3); add ("hp24", "High 24", "Clean", "Sat", 0, Svf, Hp, 4);
+        add ("bp12", "Band 12", "Clean", "Sat", 0, Svf, Bp, 2); add ("bp24", "Band 24", "Clean", "Sat", 0, Svf, Bp, 4);
+        add ("peak12", "Peak 12", "Clean", "Sat", 0, Svf, Pk, 2); add ("peak24", "Peak 24", "Clean", "Sat", 0, Svf, Pk, 4);
+        add ("notch12", "Notch 12", "Clean", "Sat", 0, Svf, Nt, 2); add ("notch24", "Notch 24", "Clean", "Sat", 0, Svf, Nt, 4);
         // a, b: the two sections. b + 16: the second one has its own frequency
         const auto two = [&] (const char* id, const char* name, int a, int b) { add (id, name, "Dual", "FREQ 2", 0.6f, Svf, a, b + 16); };
         two ("lp_hp", "Low + High", Lp, Hp); two ("lp_bp", "Low + Band", Lp, Bp); two ("lp_peak", "Low + Peak", Lp, Pk); two ("lp_notch", "Low + Notch", Lp, Nt);
         two ("hp_bp", "High + Band", Hp, Bp); two ("hp_peak", "High + Peak", Hp, Pk); two ("hp_notch", "High + Notch", Hp, Nt);
         two ("bp_peak", "Band + Peak", Bp, Pk); two ("bp_notch", "Band + Notch", Bp, Nt); two ("peak_peak", "Peak + Peak", Pk, Pk); two ("peak_notch", "Peak + Notch", Pk, Nt); two ("notch_notch", "Notch + Notch", Nt, Nt);
         // a: which three
-        add ("morph_lbh", "Low > Band > High", "Morph", "MORPH", 0, Svf, 0, 0, Morph); add ("morph_lph", "Low > Peak > High", "Morph", "MORPH", 0, Svf, 1, 0, Morph);
-        add ("morph_lnh", "Low > Notch > High", "Morph", "MORPH", 0, Svf, 2, 0, Morph); add ("morph_bpn", "Band > Peak > Notch", "Morph", "MORPH", 0, Svf, 3, 0, Morph);
+        add ("morph_lbh", "Low > Band > High", "Morph", "Morph", 0, Svf, 0, 0, Morph); add ("morph_lph", "Low > Peak > High", "Morph", "Morph", 0, Svf, 1, 0, Morph);
+        add ("morph_lnh", "Low > Notch > High", "Morph", "Morph", 0, Svf, 2, 0, Morph); add ("morph_bpn", "Band > Peak > Notch", "Morph", "Morph", 0, Svf, 3, 0, Morph);
         // a: what filters the feedback. 1 low-pass, 2 high-pass, 3 both
-        add ("comb_l", "Comb L", "Comb", "DAMP", 0.8f, Comb, 1); add ("comb_h", "Comb H", "Comb", "CUT", 0.1f, Comb, 2); add ("comb_hl", "Comb HL", "Comb", "WIDTH", 0.8f, Comb, 3);
-        add ("flange_l", "Flange L", "Flanger", "DAMP", 0.8f, Flange, 1); add ("flange_h", "Flange H", "Flanger", "CUT", 0.1f, Flange, 2); add ("flange_hl", "Flange HL", "Flanger", "WIDTH", 0.8f, Flange, 3);
-        add ("phase_l", "Phase L", "Phaser", "DAMP", 0.8f, Phase, 1); add ("phase_h", "Phase H", "Phaser", "CUT", 0.1f, Phase, 2); add ("phase_hl", "Phase HL", "Phaser", "WIDTH", 0.8f, Phase, 3);
-        add ("low_shelf", "Low Shelf", "EQ", "GAIN", 0.75f, Svf, 0, 0, LowShelf); add ("bell", "Bell", "EQ", "GAIN", 0.75f, Svf, 0, 0, Bell); add ("high_shelf", "High Shelf", "EQ", "GAIN", 0.75f, Svf, 0, 0, HighShelf);
-        add ("ring", "Ring", "Special", "DRY", 0, Ring); add ("ring2", "Ring Pair", "Special", "DRY", 0, Ring2);
-        add ("hold", "Hold", "Special", "DRY", 0, Hold); add ("hold2", "Hold Soft", "Special", "DRY", 0, Hold2);
-        add ("combs", "Comb Cluster", "Special", "DAMP", 0.6f, Cluster); add ("allpasses", "Smear", "Special", "DRY", 0, Smear); add ("room", "Room", "Special", "DAMP", 0.5f, Room);
-        add ("low_sat", "Velvet Low", "Special", "SAT", 0.6f, Svf, 0, 0, French); add ("low_bite", "Blade Low", "Special", "SAT", 0.4f, Svf, 0, 0, German); add ("add_bass", "Swell Bass", "Special", "BASS", 0.5f, Svf, 0, 0, Bass);
-        add ("vowel1", "Vowel Low", "Special", "SHIFT", 0.5f, Formant, 0); add ("vowel2", "Vowel High", "Special", "SHIFT", 0.5f, Formant, 1); add ("vowel3", "Vowel Odd", "Special", "SHIFT", 0.5f, Formant, 2);
-        add ("reject", "Band Reject", "Special", "WIDTH", 0.5f, Svf, 0, 0, Reject);
-        add ("comb_sat_l", "Rust Comb L", "Special", "DAMP", 0.7f, DistComb, 1); add ("comb_sat_b", "Rust Comb B", "Special", "WIDTH", 0.6f, DistComb, 3);
-        add ("scream", "Howl Low", "Special", "HOWL", 0.4f, Scream, 0); add ("scream_bp", "Howl Band", "Special", "HOWL", 0.4f, Scream, 1);
-        add ("hornet_lp", "Hornet Low", "Circuit", "BITE", 0.4f, Wasp, Lp); add ("hornet_bp", "Hornet Band", "Circuit", "BITE", 0.4f, Wasp, Bp); add ("hornet_hp", "Hornet High", "Circuit", "BITE", 0.4f, Wasp, Hp); add ("hornet_notch", "Hornet Notch", "Circuit", "BITE", 0.4f, Wasp, Nt);
-        add ("dj", "Two-Way", "Circuit", "", 0.5f, Svf, 0, 0, Dj); add ("diffuse", "Diffuse", "Circuit", "STAGES", 1, Smear, 1);
-        add ("transistor", "Transistor 24", "Circuit", "SAT", 0.4f, Transistor, 4); add ("transistor12", "Transistor 12", "Circuit", "SAT", 0.4f, Transistor, 2);
-        add ("acid", "Acid", "Circuit", "SAT", 0.4f, Acid, 4); add ("diode", "Diode", "Circuit", "SAT", 0.4f, Diode, 4); add ("dirty", "Mud", "Circuit", "DIRT", 0.5f, Dirty, 4);
-        add ("comb_dual", "Twin Comb", "Circuit", "RATIO", 0.6f, DualComb); add ("poles_mix", "Pole Mix", "Circuit", "MODE", 0, Ladder, 4, 0, Mix); add ("poles_band", "Pole Band", "Circuit", "MODE", 0, Ladder, 4, 0, MixBp);
+        add ("comb_l", "Comb L", "Comb", "Damp", 0.8f, Comb, 1); add ("comb_h", "Comb H", "Comb", "Cut", 0.1f, Comb, 2); add ("comb_hl", "Comb HL", "Comb", "Width", 0.8f, Comb, 3);
+        add ("flange_l", "Flange L", "Flanger", "Damp", 0.8f, Flange, 1); add ("flange_h", "Flange H", "Flanger", "Cut", 0.1f, Flange, 2); add ("flange_hl", "Flange HL", "Flanger", "Width", 0.8f, Flange, 3);
+        add ("phase_l", "Phase L", "Phaser", "Damp", 0.8f, Phase, 1); add ("phase_h", "Phase H", "Phaser", "Cut", 0.1f, Phase, 2); add ("phase_hl", "Phase HL", "Phaser", "Width", 0.8f, Phase, 3);
+        add ("low_shelf", "Low Shelf", "EQ", "Gain", 0.75f, Svf, 0, 0, LowShelf); add ("bell", "Bell", "EQ", "Gain", 0.75f, Svf, 0, 0, Bell); add ("high_shelf", "High Shelf", "EQ", "Gain", 0.75f, Svf, 0, 0, HighShelf);
+        add ("ring", "Ring", "Special", "Dry", 0, Ring); add ("ring2", "Ring Pair", "Special", "Dry", 0, Ring2);
+        add ("hold", "Hold", "Special", "Dry", 0, Hold); add ("hold2", "Hold Soft", "Special", "Dry", 0, Hold2);
+        add ("combs", "Comb Cluster", "Special", "Damp", 0.6f, Cluster); add ("allpasses", "Smear", "Special", "Dry", 0, Smear); add ("room", "Room", "Special", "Damp", 0.5f, Room);
+        add ("low_sat", "Velvet Low", "Special", "Sat", 0.6f, Svf, 0, 0, French); add ("low_bite", "Blade Low", "Special", "Sat", 0.4f, Svf, 0, 0, German); add ("add_bass", "Swell Bass", "Special", "Bass", 0.5f, Svf, 0, 0, Bass);
+        add ("vowel1", "Vowel Low", "Special", "Shift", 0.5f, Formant, 0); add ("vowel2", "Vowel High", "Special", "Shift", 0.5f, Formant, 1); add ("vowel3", "Vowel Odd", "Special", "Shift", 0.5f, Formant, 2);
+        add ("reject", "Band Reject", "Special", "Width", 0.5f, Svf, 0, 0, Reject);
+        add ("comb_sat_l", "Rust Comb L", "Special", "Damp", 0.7f, DistComb, 1); add ("comb_sat_b", "Rust Comb B", "Special", "Width", 0.6f, DistComb, 3);
+        add ("scream", "Howl Low", "Special", "Howl", 0.4f, Scream, 0); add ("scream_bp", "Howl Band", "Special", "Howl", 0.4f, Scream, 1);
+        add ("hornet_lp", "Hornet Low", "Circuit", "Bite", 0.4f, Wasp, Lp); add ("hornet_bp", "Hornet Band", "Circuit", "Bite", 0.4f, Wasp, Bp); add ("hornet_hp", "Hornet High", "Circuit", "Bite", 0.4f, Wasp, Hp); add ("hornet_notch", "Hornet Notch", "Circuit", "Bite", 0.4f, Wasp, Nt);
+        add ("dj", "Two-Way", "Circuit", "", 0.5f, Svf, 0, 0, Dj); add ("diffuse", "Diffuse", "Circuit", "Stages", 1, Smear, 1);
+        add ("transistor", "Transistor 24", "Circuit", "Sat", 0.4f, Transistor, 4); add ("transistor12", "Transistor 12", "Circuit", "Sat", 0.4f, Transistor, 2);
+        add ("acid", "Acid", "Circuit", "Sat", 0.4f, Acid, 4); add ("diode", "Diode", "Circuit", "Sat", 0.4f, Diode, 4); add ("dirty", "Mud", "Circuit", "Dirt", 0.5f, Dirty, 4);
+        add ("comb_dual", "Twin Comb", "Circuit", "Ratio", 0.6f, DualComb); add ("poles_mix", "Pole Mix", "Circuit", "Mode", 0, Ladder, 4, 0, Mix); add ("poles_band", "Pole Band", "Circuit", "Mode", 0, Ladder, 4, 0, MixBp);
         add ("drawn", "Drawn", "Drawn", "X", 0.5f, Drawn);
         return l;
     }();
@@ -180,8 +180,8 @@ bool filterVarText (int t, float var, std::string& out)
     char s[32];
     if (sp.mode == LowShelf || sp.mode == Bell || sp.mode == HighShelf) std::snprintf (s, sizeof s, "%+.1f dB", double (var * 48 - 24));
     else if (sp.mode == Bass) std::snprintf (s, sizeof s, "%+.1f dB", double (var * 18));
-    else if (sp.kernel == Svf && sp.mode == Plain && sp.b >= 16) { const double hz = 20 * std::pow (1000.0, double (var)); std::snprintf (s, sizeof s, hz >= 1000 ? "%.2f kHz" : "%.0f Hz", hz >= 1000 ? hz / 1000 : hz); }
-    else if (sp.kernel == DualComb) std::snprintf (s, sizeof s, "%.2f:1", std::pow (4.0, double (var) - 0.5));
+    else if (sp.kernel == Svf && sp.mode == Plain && sp.b >= 16) { const double hz = 20 * same::pow (1000.0, double (var)); std::snprintf (s, sizeof s, hz >= 1000 ? "%.2f kHz" : "%.0f Hz", hz >= 1000 ? hz / 1000 : hz); }
+    else if (sp.kernel == DualComb) std::snprintf (s, sizeof s, "%.2f:1", same::pow (4.0, double (var) - 0.5));
     else if (sp.kernel == Smear && sp.a) std::snprintf (s, sizeof s, "%.1f", double (1 + 7 * var));
     else return false;
     for (char& c : s) if (c == ',') c = '.'; // whatever the language of the host
@@ -200,8 +200,8 @@ bool filterVarParse (int t, const std::string& in, float& var)
     if (*end == '%') v /= 100;
     else if (sp.mode == Bass) v /= 18;
     else if (sp.mode != Plain) v = (v + 24) / 48;
-    else if (sp.kernel == Svf) v = std::log (std::max (v * (*end == 'k' || *end == 'K' ? 1000 : 1), 1.0) / 20) / std::log (1000.0);
-    else if (sp.kernel == DualComb) v = std::log (std::max (v, 0.01)) / std::log (4.0) + 0.5;
+    else if (sp.kernel == Svf) v = same::log (std::max (v * (*end == 'k' || *end == 'K' ? 1000 : 1), 1.0) / 20) / same::log (1000.0);
+    else if (sp.kernel == DualComb) v = same::log (std::max (v, 0.01)) / same::log (4.0) + 0.5;
     else v = (v - 1) / 7;
     var = clamp (float (v), 0.0f, 1.0f);
     return true;
@@ -214,7 +214,7 @@ size_t Filter::memoryNeeded (double rate) { return size_t (rate / double (lowest
 static float lineFrequency (float hz, float share) noexcept
 {
     const float lowest = lowestCutoff * share, knee = std::max (40.0f, 1.25f * lowest);
-    return hz >= knee ? hz : lowest * std::pow (knee / lowest, std::log (std::max (hz, lowestCutoff) / lowestCutoff) / std::log (knee / lowestCutoff));
+    return hz >= knee ? hz : lowest * same::pow (knee / lowest, same::log (std::max (hz, lowestCutoff) / lowestCutoff) / same::log (knee / lowestCutoff));
 }
 
 void Filter::start() noexcept
@@ -267,7 +267,7 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
     const auto g1 = [&] (float hz) { return tangent (float (kPi) * std::min (hz, nyquist) / float (fs)); };
     const auto g = [&] (V hz) { const float left = g1 (hz.l); return V (left, hz.r == hz.l ? left : g1 (hz.r)); };
     const auto pole = [&] (float hz) { const float x = g1 (hz); return x / (1 + x); };
-    const auto sweep = [] (float x, float lo, float hi) { return lo * std::pow (hi / lo, x); };
+    const auto sweep = [] (float x, float lo, float hi) { return lo * same::pow (hi / lo, x); };
     // Answer of a two-pole section: x * m0 + bandpass * m1 + lowpass * m2.
     const auto part = [] (V* m, int which, float k, float r)
     {
@@ -361,7 +361,7 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
                 }
                 case LowShelf: case Bell: case HighShelf:
                 {
-                    const float A = std::pow (10.0f, (var * 48 - 24) / 40), q = 0.5f * std::pow (24.0f, res);
+                    const float A = same::pow (10.0f, (var * 48 - 24) / 40), q = 0.5f * same::pow (24.0f, res);
                     c[10] = 0;
                     if (sp.mode == Bell) { k = 1 / (q * A); c[2] = 1; c[3] = k * (A * A - 1); c[4] = 0; }
                     else
@@ -381,7 +381,7 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
                 case Dj:
                 {
                     // The cutoff knob: left closes the top, right opens the bottom.
-                    const float x = std::log (clamp (p.cutoff, 8.0f, 22000.0f) / 8) / std::log (22000.0f / 8);
+                    const float x = same::log (clamp (p.cutoff, 8.0f, 22000.0f) / 8) / same::log (22000.0f / 8);
                     const float lo = sweep (clamp (x * 2, 0.0f, 1.0f), 40, 22000), hi = sweep (clamp (x * 2 - 1, 0.0f, 1.0f), 8, 16000);
                     const float edge = clamp (std::fabs (x - 0.5f) * 12, 0.0f, 1.0f); // nothing at all in the middle
                     c[0] = g ({ lo * down, lo * up }); c[5] = g ({ hi * down, hi * up });
@@ -406,10 +406,10 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
             c[1] = res * (sp.kernel == Phase ? 0.95f : 0.985f);
             c[2] = c[3] = 0; // poles of the low-pass and of the high-pass in the loop
             const int kind = sp.kernel == Cluster || sp.kernel == Room ? 1 : sp.kernel == DualComb || sp.kernel == Smear ? 0 : sp.a;
-            c[2] = kind == 1 ? pole (sweep (var, 200, 22000)) : kind == 3 ? pole (std::min (22000.0f, 1000 * std::pow (22.0f, var))) : 1.0f;
-            c[3] = kind == 2 ? pole (sweep (var, 5, 8000)) : kind == 3 ? pole (1000 * std::pow (0.005f, var)) : 0.0f;
+            c[2] = kind == 1 ? pole (sweep (var, 200, 22000)) : kind == 3 ? pole (std::min (22000.0f, 1000 * same::pow (22.0f, var))) : 1.0f;
+            c[3] = kind == 2 ? pole (sweep (var, 5, 8000)) : kind == 3 ? pole (1000 * same::pow (0.005f, var)) : 0.0f;
             if (sp.kernel == Phase) { const V x = g (f); c[0] = (x - 1) / (x + 1); }
-            if (sp.kernel == DualComb) c[4] = std::pow (4.0f, var - 0.5f);
+            if (sp.kernel == DualComb) c[4] = same::pow (4.0f, var - 0.5f);
             if (sp.kernel == Smear) { c[1] = 0.3f + 0.55f * res; c[4] = sp.a ? 0.0f : var; c[5] = sp.a ? 1 + 7 * var : 8.0f; if (sp.a) c[0] = c[0] * 2; }
             if (sp.kernel == Room) c[1] = 0.98f * std::sqrt (res);
             if (sp.kernel == DistComb) c[5] = 1 + 5 * res;
@@ -431,12 +431,12 @@ void Filter::design (const FilterSettings& p, Coefs& o, bool cutoffOnly) const n
             break;
         case Formant:
         {
-            const float x = clamp (std::log (clamp (p.cutoff, 20.0f, 20000.0f) / 20) / std::log (1000.0f), 0.0f, 1.0f) * 4, shift = std::exp2 ((var - 0.5f) * 3);
+            const float x = clamp (same::log (clamp (p.cutoff, 20.0f, 20000.0f) / 20) / same::log (1000.0f), 0.0f, 1.0f) * 4, shift = same::exp2 ((var - 0.5f) * 3);
             const int i = std::min (3, int (x));
             for (int k = 0; k < 3; ++k)
             {
                 const auto &a = vowels[sp.a][i][k], &b = vowels[sp.a][i + 1][k];
-                const float hz = a[0] * std::pow (b[0] / a[0], x - float (i)) * shift;
+                const float hz = a[0] * same::pow (b[0] / a[0], x - float (i)) * shift;
                 c[k] = g ({ hz * down, hz * up });
                 c[3 + k] = lerp (0.35f, 0.03f, res);
                 c[6 + k] = lerp (a[1], b[1], x - float (i)) * lerp (0.7f, 0.35f, res);
@@ -592,7 +592,7 @@ void Filter::designCells (const FilterSettings& p, Cell* to, int& used) const no
     const float x = clamp (p.var, 0.0f, 1.0f), y = clamp (p.y, 0.0f, 1.0f), w[] = { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };
     used = 0;
     for (auto& s : d.states) used = std::max (used, std::min (DrawnFilter::most, int (s.size())));
-    const float move = std::log2 (std::max (p.cutoff, 1.0f) / 1000), sharp = 4 * clamp (p.resonance, 0.0f, 1.0f);
+    const float move = same::log2 (std::max (p.cutoff, 1.0f) / 1000), sharp = 4 * clamp (p.resonance, 0.0f, 1.0f);
     for (int i = 0; i < used; ++i)
     {
         const DrawnElement* first = nullptr;
@@ -604,14 +604,14 @@ void Filter::designCells (const FilterSettings& p, Cell* to, int& used) const no
             const auto& s = d.states[size_t (c)];
             const bool there = i < int (s.size());
             const auto& e = there ? s[size_t (i)] : *first;
-            const float A = e.kind == DrawnElement::Bell ? std::pow (10.0f, e.gain / 40) : 1.0f;
-            hz += w[c] * std::log2 (e.hz); wide -= w[c] * std::log2 (e.q * A);
+            const float A = e.kind == DrawnElement::Bell ? same::pow (10.0f, e.gain / 40) : 1.0f;
+            hz += w[c] * same::log2 (e.hz); wide -= w[c] * same::log2 (e.q * A);
             const int kind = there ? e.kind : -1;
             in += w[c] * (kind == DrawnElement::Low || kind == DrawnElement::Band ? 0.0f : 1.0f);
             band += w[c] * (kind == DrawnElement::Band ? 1.0f : kind == DrawnElement::High || kind == DrawnElement::Notch ? -1.0f : kind == DrawnElement::Bell ? A * A - 1 : 0.0f);
             low += w[c] * (kind == DrawnElement::Low ? 1.0f : kind == DrawnElement::High ? -1.0f : 0.0f);
         }
-        const float k = std::exp2 (wide - sharp), at = std::exp2 (hz + move);
+        const float k = same::exp2 (wide - sharp), at = same::exp2 (hz + move);
         const auto g = [&] (float semis) { return tangent (float (kPi) * clamp (at * (semis == 0 ? 1.0f : semitones (semis)), 5.0f, float (fs) * 0.49f) / float (fs)); };
         const V t { g (-p.spread), g (p.spread) };
         V* c = to[i].c;

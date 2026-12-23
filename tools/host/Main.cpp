@@ -1,5 +1,5 @@
-// houle-host --plugin Houle.vst3 --from a.houle --to b.houle --note 105 --seconds 6 --out x.f32
-// houle-host --plugin Houle.vst3 --mpe a.houle --seconds 4 --out x.f32: one instance, the notes of scenario N12
+// luma-host --plugin Luma.vst3 --from a.luma --to b.luma --note 105 --seconds 6 --out x.f32
+// luma-host --plugin Luma.vst3 --mpe a.luma --seconds 4 --out x.f32: one instance, the notes of scenario N12
 // Two instances of the plug-in, as VST3s: the MIDI output of the first plays the second, whose sound is written.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Args.h"

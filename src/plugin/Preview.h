@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // Short phrases that play a sound while presets are being looked through.
 struct Phrase

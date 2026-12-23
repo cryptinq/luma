@@ -7,7 +7,7 @@
 #include <map>
 #include <random>
 #include <set>
-using namespace houle;
+using namespace luma;
 
 // The arpeggiator, the clips and what the keyboard does to the notes. What is checked is mostly the MIDI output,
 // which tells everything that goes to the voices, to the sample.
@@ -331,12 +331,12 @@ TEST_CASE ("Clips: what they move", "[quick]")
         if (at == 4096 + 256 * 700) s.e.player().launchClip (-1);
     };
     s.play (5, 0);
-    const auto near = [&] (double beat) { return seen.lower_bound (4096 + int64_t (beat * 24000))->second; };
+    const auto nearby = [&] (double beat) { return seen.lower_bound (4096 + int64_t (beat * 24000))->second; };
     CHECK (seen[2048].first == -1);
-    CHECK (std::fabs (near (1).first - 0.5f) < 0.02f); CHECK (std::fabs (near (1.9).first - 0.95f) < 0.02f);
-    CHECK (std::fabs (near (3.2).first - 0.25f) < 0.01f); CHECK (std::fabs (near (3.9).first - 0.75f) < 0.01f); CHECK (std::fabs (near (5).first - 0.5f) < 0.02f);
-    CHECK (std::fabs (near (1).second - 0.5f) < 0.01f); CHECK (std::fabs (near (3).second - 0.9f) < 0.01f);
-    CHECK (near (7.6).first == -1); CHECK (near (7.6).second < 0.01f); // let go
+    CHECK (std::fabs (nearby (1).first - 0.5f) < 0.02f); CHECK (std::fabs (nearby (1.9).first - 0.95f) < 0.02f);
+    CHECK (std::fabs (nearby (3.2).first - 0.25f) < 0.01f); CHECK (std::fabs (nearby (3.9).first - 0.75f) < 0.01f); CHECK (std::fabs (nearby (5).first - 0.5f) < 0.02f);
+    CHECK (std::fabs (nearby (1).second - 0.5f) < 0.01f); CHECK (std::fabs (nearby (3).second - 0.9f) < 0.01f);
+    CHECK (nearby (7.6).first == -1); CHECK (nearby (7.6).second < 0.01f); // let go
 }
 
 TEST_CASE ("Clips: what they moved comes back", "[quick]")
@@ -507,7 +507,7 @@ TEST_CASE ("Clips and arpeggios in files, copies and locks", "[quick]")
     module::initialise (p, module::Clip1 + 4); CHECK (p.patch().score.clips[4]->blank());
     p.undo(); CHECK (*p.patch().score.clips[4] == c);
 
-    const auto file = juce::File::createTempFile (".houle");
+    const auto file = juce::File::createTempFile (".luma");
     CHECK (state::saveBank (file, p.sound(), true).wasOk());
     Processor q; juce::StringArray missing; CHECK (state::loadBank (file, q, true, missing).wasOk()); CHECK (*q.patch().score.clips[1] == c); CHECK (*q.patch().score.patterns[0] == *Score::plainPattern());
     state::clearBank (q, true); CHECK (q.patch().score.clips[1]->blank());
@@ -550,9 +550,9 @@ TEST_CASE ("Sequencer: no burst and no silence after a jump or another sound", "
     const auto even = [] (Stage& s, double seconds, int64_t from)
     {
         const auto h = s.play (seconds); auto over = h; if (over.back().on) over.pop_back(); CHECK (hanging (over) == 0); // the key is still down at the end
-        const auto at = timesOf (h); int64_t last = from, close = 1 << 30, far = 0;
-        for (auto x : at) if (x > from) { if (last > from) close = std::min (close, x - last); far = std::max (far, x - last); last = x; }
-        CHECK (close >= 5900); CHECK (far < 12200); CHECK (int64_t (seconds * 48000) - last < 12200);
+        const auto at = timesOf (h); int64_t last = from, close = 1 << 30, farther = 0;
+        for (auto x : at) if (x > from) { if (last > from) close = std::min (close, x - last); farther = std::max (farther, x - last); last = x; }
+        CHECK (close >= 5900); CHECK (farther < 12200); CHECK (int64_t (seconds * 48000) - last < 12200);
     };
     for (double to : { 60.13, 1.37 }) { Stage s; s.key (0.505, 9, 60); s.jumps = { { 100003, to } }; even (s, 5, 100003); } // late for its step, then the song goes elsewhere
     for (int before : { P::RestartSong, P::RestartFirst })

@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <new>
 #if defined(__linux__) && ! defined(__SANITIZE_ADDRESS__) && ! defined(__SANITIZE_THREAD__)
- #define HOULE_HOOK_LIBC 1
+ #define LUMA_HOOK_LIBC 1
  #include <dlfcn.h>
  #include <pthread.h>
 #endif
@@ -15,10 +15,10 @@ static void note() noexcept { if (depth > 0) count.fetch_add (1, std::memory_ord
 
 AudioThreadScope::AudioThreadScope() { ++depth; }
 AudioThreadScope::~AudioThreadScope() { --depth; }
-static const bool watched = [] { houle::pagesWatch = note; return true; }(); // what goes straight to the system
+static const bool watched = [] { luma::pagesWatch = note; return true; }(); // what goes straight to the system
 int AudioThreadScope::violations() { return count.load(); }
 
-#if HOULE_HOOK_LIBC
+#if LUMA_HOOK_LIBC
 // glibc: every allocation goes through these, C++ or not.
 extern "C"
 {
@@ -32,6 +32,15 @@ int pthread_mutex_lock (pthread_mutex_t* m)
     static const auto real = reinterpret_cast<int (*) (pthread_mutex_t*)> (dlsym (RTLD_NEXT, "pthread_mutex_lock"));
     note();
     return real (m);
+}
+// A static made on first use: another thread may be making it, and this one would wait. Not called once it is made.
+int guardAcquire (void*) __asm__ ("__cxa_guard_acquire"); // the compiler has its own declaration of that name
+int guardAcquire (void* g)
+{
+    static int (*real) (void*) = nullptr; // no guard of its own here
+    if (! real) real = reinterpret_cast<int (*) (void*)> (dlsym (RTLD_NEXT, "__cxa_guard_acquire"));
+    note();
+    return real (g);
 }
 }
 #else

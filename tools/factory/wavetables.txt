@@ -79,6 +79,6 @@ Broken Stairs ; Digital ; 64 ; z = sin(2*pi*w + rint(4*w)*3*y)*(1 - 0.5*y*((8*w)
 Chaos Map ; Chaos ; 64 ; z = sin(2*pi*w + 3*y*sin(2*pi*w*3 + 4*y*sin(2*pi*w*7 + 5*y*sin(2*pi*w*2)))) | @offset | @normalise
 Logistic ; Chaos ; 96 ; z = 1 - 2*(1 + 0.9*y)*sin(pi*w)^2*(1 - (0.9*y)*sin(3*pi*w)^2)*(1 - (0.8*y)*sin(7*pi*w)^2) | @offset | @normalise
 Three Bodies ; Chaos ; 96 ; z = sin(2*pi*w + 2*y*sin(2*pi*w*2 + 9*y)) + 0.6*sin(4*pi*w + 3*y*cos(2*pi*w*5 + 7*y)) + 0.4*sin(10*pi*w*1 + 5*y) | @offset | @normalise
-Houle ; Signature ; 128 ; z = sin(2*pi*w + 1.5*sin(2*pi*w + 2*pi*y))*0.6 + 0.3*tanh(3*sin(4*pi*w + 2*pi*y))*(0.5 - 0.5*cos(2*pi*y)) + 0.2*sin(14*pi*w + 4*pi*y)*y | @offset | @normalise
+Luma ; Signature ; 128 ; z = sin(2*pi*w + 1.5*sin(2*pi*w + 2*pi*y))*0.6 + 0.3*tanh(3*sin(4*pi*w + 2*pi*y))*(0.5 - 0.5*cos(2*pi*y)) + 0.2*sin(14*pi*w + 4*pi*y)*y | @offset | @normalise
 Undertow Voice ; Signature ; 128 ; z = tanh(2*sin(2*pi*w + 2*sin(2*pi*w)))*(1 - y) + y*sin(2*pi*w*rint(3 + 5*y))*exp(-4*w)*1.4 | @offset | @blur | @normalise
 Lantern ; Signature ; 128 ; z = (q == 1 ? 1 : 0) + exp(-((q - 3 - 9*y)/1.4)^2)*0.7 + exp(-((q - 7 - 23*y)/2.2)^2)*0.45 + exp(-((q - 40 + 30*y)/4)^2)*0.2 | @normalise

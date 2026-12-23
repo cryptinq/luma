@@ -1,10 +1,11 @@
 #include "ui/Panels.h"
+#include "ui/Editor.h"
 #include "state/ModuleFile.h"
 #include "state/State.h"
 #include "ui/Movement.h"
 #include "state/Factory.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 
@@ -37,7 +38,7 @@ void WaveView::tick()
     }
     if (! same) { warp = w; reliefOld = true; }
     ++reliefAge;
-    if (t != table) { table = t; relief = {}; }
+    if (t != table || o != on) { table = t; relief = {}; }
     else if (reliefOld && reliefAge >= 6) relief = {}; // ten times a second is enough for the whole table
     else if (same && std::fabs (n - shown) < 0.0015f && o == on) return;
     shown = n; on = o;
@@ -78,14 +79,13 @@ void WaveView::drawRelief (const Wavetable& t)
         fill.lineTo (place (1, -1.2f, z)); fill.lineTo (place (0, -1.2f, z)); fill.closeSubPath();
         g.setColour (theme::panel.interpolatedWith (theme::well, 0.35f + 0.6f * z));
         g.fillPath (fill);
-        g.setColour (theme::wave.withAlpha (0.55f - 0.38f * z));
+        g.setColour ((on ? moduleColour (osc) : theme::dim).withAlpha ((on ? 0.55f : 0.35f) * (1 - 0.7f * z)));
         g.strokePath (p, juce::PathStrokeType (0.9f));
     }
 }
 void WaveView::paint (juce::Graphics& g)
 {
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+    theme::display (g, getLocalBounds().toFloat());
     if (! table) return;
     const float pos = std::max (0.0f, shown) * float (table->frames() - 1);
     const bool smooth = ui.p.parameter (P::osc (osc, P::OscSmooth)).getValue() > 0.5f;
@@ -111,13 +111,13 @@ void WaveView::paint (juce::Graphics& g)
         const auto q = threeD ? place (x, y, z) : juce::Point<float> (r.getX() + x * r.getWidth(), r.getCentreY() - y * r.getHeight() * 0.46f);
         i == 0 ? p.startNewSubPath (q) : p.lineTo (q);
     }
-    g.setColour (on ? theme::wave : theme::dim.withAlpha (0.5f));
+    g.setColour (on ? moduleColour (osc) : theme::dim.withAlpha (0.5f));
     g.strokePath (p, juce::PathStrokeType (1.8f));
     if (ui.dragging)
     {
         const bool here = ui.hovered == dropParam();
         g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.4f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1), 3, here ? 3.0f : 1.2f);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1), theme::corner, here ? 3.0f : 1.2f);
     }
     g.setColour (theme::dim);
     g.setFont (theme::value (10));
@@ -140,31 +140,31 @@ void WaveView::mouseDoubleClick (const juce::MouseEvent&) { ui.typeValue (dropPa
 
 // --- OscPanel
 OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
-    : Live (u), osc (o), select (std::move (f)), on (u, P::osc (o, P::OscOn), juce::String::charToString (juce::juce_wchar ('A' + o))),
-      smooth (u, P::osc (o, P::OscSmooth), "SMOOTH", "glides between the images of the table instead of stepping"),
-      track (u, P::osc (o, P::OscKeyTrack), "KEY", "the pitch follows the keyboard"),
+    : Live (u), osc (o), select (std::move (f)), on (u, P::osc (o, P::OscOn), "Osc " + juce::String::charToString (juce::juce_wchar ('A' + o))),
+      smooth (u, P::osc (o, P::OscSmooth), "Smooth", "glides between the images of the table instead of stepping"),
+      track (u, P::osc (o, P::OscKeyTrack), "Key", "the pitch follows the keyboard"),
       table ("", [this] { if (! expanded) select(); else if (type == P::TypeWavetable) showTables(); else recording.showFiles (table); }, "Which wavetable. A sound or a picture can also be dropped here"), view ("2D", [this] { wave.threeD ^= true; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }, "Flat or relief display"),
       swap ("<>", [this] { module::swapWarps (ui.p, osc); }, "Swap the two warps"), previous ("<", [this] { if (type == P::TypeWavetable) stepTable (-1); else recording.step (-1); }, "The one before, in the folder"), next (">", [this] { if (type == P::TypeWavetable) stepTable (1); else recording.step (1); }, "The next one, in the folder"),
-      edit ("EDIT", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), recording (u, o), kind (u, P::osc (o, P::OscType), "", "what the oscillator plays"), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "MODE", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "STACK", "voices doubled at the octave or the fifth"),
-      memory (u, P::osc (o, P::OscPhaseMemory), "", "a note takes the phase where the oscillator stopped"),
-      tuning (u, P::osc (o, P::OscTuning), "TUNING", "what replaces octave and semitone: whole multiples of the note suit FM. Steps follow the scale of the project: without one, they are semitones")
+      edit ("Edit", [this] { if (ui.editTable) ui.editTable (osc); }, "Opens the wavetable editor"), menu (u, o), wave (u, o), recording (u, o), kind (u, P::osc (o, P::OscType), "", "what the oscillator plays"), warp1 (u, o, 0), warp2 (u, o, 1), law (u, P::osc (o, P::OscDetuneLaw), "Mode", "how the detuning is spread between the voices"), stack (u, P::osc (o, P::OscStack), "Stack", "voices doubled at the octave or the fifth"),
+      memory (u, P::osc (o, P::OscPhaseMemory), "Memory", "a note takes the phase where the oscillator stopped"),
+      tuning (u, P::osc (o, P::OscTuning), "Tuning", "what replaces octave and semitone: whole multiples of the note suit FM. Steps follow the scale of the project: without one, they are semitones")
 {
     wave.threeD = reliefAsked = u.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D");
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &smooth, (juce::Component*) &track, (juce::Component*) &table, (juce::Component*) &view, (juce::Component*) &wave,
                                 (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &memory, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &menu, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &kind, (juce::Component*) &recording }) addAndMakeVisible (c);
     setTitle ("Oscillator " + juce::String::charToString (juce::juce_wchar ('A' + osc))); table.setTitle ("Wavetable");
     for (auto* b : { &previous, &next, &edit }) addAndMakeVisible (b);
-    memory.prefix = "Phase memory: ";
+    on.asPill();
     const auto add = [&] (int p, const char* c, const char* help = "") { addAndMakeVisible (knobs.add (new Floater (u, P::osc (o, p), c, help))); };
-    add (P::OscOctave, "OCT"); add (P::OscSemi, "SEMI"); add (P::OscFine, "FINE"); add (P::OscCoarse, "COARSE", "continuous pitch, the usual target for modulation");
-    add (P::OscPhase, "PHASE", "where a note starts in the cycle"); add (P::OscPhaseRandom, "RANDOM", "how much the starting phase varies");
-    add (P::OscUnison, "UNISON", "number of voices"); add (P::OscDetune, "DETUNE"); add (P::OscBlend, "BLEND", "balance between the central voices and the others");
-    add (P::OscWidth, "WIDTH", "stereo spread of the voices"); add (P::OscDetuneRange, "RANGE", "detuning reached when Detune is at its maximum"); add (P::OscPosSpread, "SPREAD", "each voice reads another image of the table");
-    add (P::OscPosition, "POS", "position in the wavetable"); add (P::OscPan, "PAN"); add (P::OscLevel, "LEVEL");
-    add (P::OscHarmonic, "HARM", "multiple of the note"); add (P::OscRatioUp, "RATIO", "the frequency of the note times this"); add (P::OscRatioDown, "DIVIDE", "and divided by this"); add (P::OscWarpSpread, "WARP", "each voice gets another amount of warp");
-    add (P::RecRoot, "ROOT", "the key at which it plays as it was recorded"); add (P::RecRandom, "RANDOM", "how much the start of a note varies"); add (P::RecSpeed, "SPEED", "of the reading, apart from the pitch: 0 stops the tape, below 0 it goes backwards");
-    add (P::SetTimbre, "TIMBRE", "plays the recordings of other keys, at the pitch of this one"); add (P::SetVelocity, "VELOCITY", "how much velocity changes the level");
-    add (P::GrnDensity, "DENSITY", "how many grains are heard at once");
+    add (P::OscOctave, "Oct"); add (P::OscSemi, "Semi"); add (P::OscFine, "Fine"); add (P::OscCoarse, "Coarse", "continuous pitch, the usual target for modulation");
+    add (P::OscPhase, "Phase", "where a note starts in the cycle"); add (P::OscPhaseRandom, "Random", "how much the starting phase varies");
+    add (P::OscUnison, "Unison", "number of voices"); add (P::OscDetune, "Detune"); add (P::OscBlend, "Blend", "balance between the central voices and the others");
+    add (P::OscWidth, "Width", "stereo spread of the voices"); add (P::OscDetuneRange, "Range", "detuning reached when Detune is at its maximum"); add (P::OscPosSpread, "Spread", "each voice reads another image of the table");
+    add (P::OscPosition, "Pos", "position in the wavetable"); add (P::OscPan, "Pan"); add (P::OscLevel, "Level");
+    add (P::OscHarmonic, "Harm", "multiple of the note"); add (P::OscRatioUp, "Ratio", "the frequency of the note times this"); add (P::OscRatioDown, "Divide", "and divided by this"); add (P::OscWarpSpread, "Warp", "each voice gets another amount of warp");
+    add (P::RecRoot, "Root", "the key at which it plays as it was recorded"); add (P::RecRandom, "Random", "how much the start of a note varies"); add (P::RecSpeed, "Speed", "of the reading, apart from the pitch: 0 stops the tape, below 0 it goes backwards");
+    add (P::SetTimbre, "Timbre", "plays the recordings of other keys, at the pitch of this one"); add (P::SetVelocity, "Velocity", "how much velocity changes the level");
+    add (P::GrnDensity, "Density", "how many grains are heard at once");
 }
 void OscPanel::setExpanded (bool b)
 {
@@ -180,7 +180,7 @@ void OscPanel::showParts()
     const bool cycles = type == P::TypeWavetable, many = type == P::TypeMultisample;
     // Where the settings of a wavetable are, those that mean something for a recording take their place.
     const auto fits = [&] (int i) { return i == 4 || i == 5 || i == 11 || i == 12 ? cycles : i < 19 ? true : i == 24 ? type == P::TypeGranular : i == 19 ? ! cycles && ! many : i == 20 || i == 21 ? ! cycles : many; };
-    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (fits (i) && (expanded || (i >= 12 && i < 15) || i == 21));
+    for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (fits (i) && (expanded || i == 6 || i == 7 || (i >= 12 && i < 15) || i == 21));
     for (juce::Component* c : { (juce::Component*) &track, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &kind }) c->setVisible (expanded);
     for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &view, (juce::Component*) &memory, (juce::Component*) &edit }) c->setVisible (expanded && cycles);
     wave.setVisible (cycles); recording.setVisible (! cycles); recording.setCompact (! expanded);
@@ -194,7 +194,7 @@ void OscPanel::showTuning()
     tuningMode = int (q.info().toReal (q.getValue()) + 0.5f);
     const int which[] = { 0, 0, 1, 2, 2 }, knob[] = { 0, 1, 15, 16, 17 }, group = tuningMode == 3 ? 0 : tuningMode;
     for (int i = 0; i < 5; ++i) knobs[knob[i]]->setVisible (expanded && group == which[i]);
-    knobs[0]->setCaption (tuningMode == 3 ? "PERIOD" : "OCT"); knobs[1]->setCaption (tuningMode == 3 ? "STEP" : "SEMI"); // along the scale of the tuning
+    knobs[0]->setCaption (tuningMode == 3 ? "Period" : "Oct"); knobs[1]->setCaption (tuningMode == 3 ? "Step" : "Semi"); // along the scale of the tuning
 }
 void OscPanel::tick()
 {
@@ -207,6 +207,7 @@ void OscPanel::tick()
         return;
     }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
+    if (fetching && ui.p.soundNumber (osc) != fetchingFor) { fetching = false; tableName = {}; ++loading; } // another sound came: its name at once
     if (const auto& t = ui.patch().tables[size_t (osc)]; t && ! fetching && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
@@ -253,7 +254,7 @@ void OscPanel::showTables()
 void OscPanel::useBasicShapes()
 {
     ++loading;
-    fetching = false; tableName = {};
+    ui.p.replaced (osc); fetching = false; tableName = {};
     asked = juce::File(); askedOurs = -1; askedIn = Wavetable::basicShapes();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
 }
@@ -284,19 +285,30 @@ void OscPanel::fetch (std::function<state::LoadedTable()> work)
 {
     table.setButtonText ("Loading..."); fetching = true; // until then the name stays away
     askedIn = ui.p.patch().tables[size_t (osc)];
-    ui.inBackground ([work = std::move (work), id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
+    const int asking = ++loading;
+    ui.p.replaced (osc); fetchingFor = ui.p.soundNumber (osc); // the last thing asked for wins
+    const std::function<void()> over = [asking, self = juce::Component::SafePointer<OscPanel> (this)] { if (self && self->loading == asking) { self->fetching = false; self->tableName = {}; } };
+    ui.forThisSound (osc, [work = std::move (work), id = asking, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
         auto r = work();
         return [r, id, self]
         {
             if (self == nullptr || id != self->loading) return;
             self->fetching = false; self->tableName = {}; // shows the name again, whatever happened
-            if (r.table) { self->askedIn = r.table; self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
+            if (r.table)
+            {
+                self->askedIn = r.table;
+                self->ui.p.beginEdit();
+                self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; });
+                if (self->type != P::TypeWavetable) self->ui.p.setParam (P::osc (self->osc, P::OscType), 0); // a picture dropped on a recording: it is heard
+                self->ui.p.endEdit();
+                return;
+            }
             self->tick();
             juce::PopupMenu m; m.addSectionHeader (r.error);
             self->ui.showMenu (m, self->table);
         };
-    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) { self->fetching = false; self->tableName = {}; } });
+    }, over, over);
 }
 bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("sfz") ? true : ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
 void OscPanel::filesDropped (const juce::StringArray& names, int, int)
@@ -321,57 +333,51 @@ void OscPanel::offer (const juce::Array<juce::File>& files)
 void OscPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
-    if (expanded) { g.setColour (theme::wave.withAlpha (0.6f)); g.fillRoundedRectangle (getLocalBounds().toFloat().removeFromTop (2), 1); }
+    if (expanded) { g.setColour (moduleColour (osc).withAlpha (0.55f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.6f), 10, 1.2f); } // the one that is being edited
     drawModuleTarget (g, ui, osc, getLocalBounds());
 }
 void OscPanel::resized()
 {
-    auto r = getLocalBounds().reduced (6);
+    auto r = getLocalBounds().reduced (8);
     auto top = r.removeFromTop (22);
-    on.setBounds (top.removeFromLeft (26));
-    top.removeFromLeft (4);
+    on.setBounds (top.removeFromLeft (82));
     menu.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
     const bool cycles = type == P::TypeWavetable;
     if (expanded)
     {
-        kind.setBounds (top.removeFromLeft (82)); top.removeFromLeft (4);
-        track.setBounds (top.removeFromRight (36)); top.removeFromRight (4);
-        if (cycles) { edit.setBounds (top.removeFromRight (42)); top.removeFromRight (4); }
-        next.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
-        previous.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
+        kind.setBounds (top.removeFromLeft (96)); top.removeFromLeft (4);
+        track.setBounds (top.removeFromRight (34)); top.removeFromRight (4);
+        if (cycles) { edit.setBounds (top.removeFromRight (38)); top.removeFromRight (4); }
+        next.setBounds (top.removeFromRight (18)); previous.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
+        table.setBounds (top);
     }
-    table.setBounds (top);
+    else { r.removeFromTop (6); table.setBounds (r.removeFromTop (22)); }
     r.removeFromTop (6);
+    const int row = 38;
     if (! expanded)
     {
-        wave.setBounds (r.removeFromTop (110)); recording.setBounds (wave.getBounds());
-        r.removeFromTop (8);
-        const int h = r.getHeight() / 3;
-        for (int i = 12; i < 15; ++i) knobs[i]->setBounds (r.removeFromTop (h).withSizeKeepingCentre (76, std::min (h, 72)));
+        for (int i : { 14, 13, 7, 6, 12 }) knobs[i]->setBounds (r.removeFromBottom (row));
         knobs[21]->setBounds (knobs[12]->getBounds());
+        wave.setBounds (r.withTrimmedBottom (4)); recording.setBounds (wave.getBounds());
         return;
     }
-    // Eight columns. Below: position, pan, level, and the warps under their modes.
-    const int row = 60, w = r.getWidth() / 8;
-    auto low = r.removeFromBottom (row + 22), second = r.removeFromBottom (row), top1 = r.removeFromBottom (row);
+    auto low = r.removeFromBottom (62);
+    juce::Rectangle<int> lines[4];
+    for (int k = 4; --k >= 0;) lines[k] = r.removeFromBottom (row);
     wave.setBounds (r.withTrimmedBottom (4)); recording.setBounds (wave.getBounds());
-    if (cycles) { auto corner = wave.getBounds().reduced (4).withHeight (20); view.setBounds (corner.removeFromRight (30)); corner.removeFromRight (4); smooth.setBounds (corner.removeFromRight (58)); view.toFront (false); smooth.toFront (false); }
-    const auto line = [&] (juce::Rectangle<int>& l, std::initializer_list<int> which) { for (int i : which) knobs[i]->setBounds (l.removeFromLeft (w)); };
-    const auto pair = [] (juce::Rectangle<int> l, juce::Component& a, juce::Component& b) { a.setBounds (l.removeFromTop (30).reduced (2, 0)); b.setBounds (l.removeFromTop (30).reduced (2, 0)); };
-    for (int i : { 15, 16 }) knobs[i]->setBounds (top1.withWidth (w));
-    knobs[17]->setBounds (top1.withWidth (w).translated (w, 0));
-    line (top1, { 0, 1, 2, 3, 4, 5 });
-    pair (top1, tuning, stack);
-    line (second, { 6, 7, 8, 9, 10, 11, 18 });
-    law.setBounds (second.removeFromTop (30).reduced (1, 0));
-    auto left = low.removeFromLeft (w * 3);
-    memory.setBounds (left.removeFromTop (20).withTrimmedRight (4));
-    left.removeFromTop (2);
-    line (left, { 12, 13, 14 });
-    const int each = (low.getWidth() - 26) / 2;
+    if (cycles) { auto corner = wave.getBounds().reduced (5).withHeight (20); view.setBounds (corner.removeFromRight (30)); corner.removeFromRight (4); smooth.setBounds (corner.removeFromRight (56)); view.toFront (false); smooth.toFront (false); }
+    // Five columns: the pitch, the voices, how they differ, then what is heard of it. A list ends each line.
+    const int w = r.getWidth() / 5;
+    for (int i : { 15, 16 }) knobs[i]->setBounds (lines[0].withWidth (w));
+    knobs[17]->setBounds (lines[0].withWidth (w).translated (w, 0));
+    const int cells[4][4] = { { 0, 1, 2, 3 }, { 6, 7, 10, 8 }, { 9, 11, 4, 5 }, { 12, 13, 14, 18 } };
+    juce::Component* const ends[] = { &tuning, &law, &memory, &stack };
+    for (int k = 0; k < 4; ++k) { for (int i : cells[k]) knobs[i]->setBounds (lines[k].removeFromLeft (w)); ends[k]->setBounds (lines[k].reduced (0, 1)); }
     for (auto [a, b] : { std::pair { 19, 4 }, { 22, 4 }, { 20, 5 }, { 21, 12 }, { 23, 11 }, { 24, 11 } }) knobs[a]->setBounds (knobs[b]->getBounds()); // in the place of those of a wavetable
+    low.removeFromTop (2);
+    const int each = (low.getWidth() - 26) / 2;
     warp1.setBounds (low.removeFromLeft (each));
-    swap.setBounds (low.removeFromLeft (26).removeFromTop (20).reduced (2, 0));
+    swap.setBounds (low.removeFromLeft (26).removeFromTop (22).reduced (2, 0));
     warp2.setBounds (low);
 }
 
@@ -395,7 +401,7 @@ FilterParams paramsOf (int f)
     return { at (P::FltOn), at (P::FltType), at (P::FltCutoff), at (P::FltRes), at (P::FltDrive), at (P::FltClean), at (P::FltVar), at (P::FltMix), at (P::FltLevel), at (P::FltSpread), at (P::FltY) };
 }
 FilterView::FilterView (Ui& u, FilterParams a, std::function<Drawn()> g, std::function<void (Drawn)> s, int f)
-    : Live (u), at (a), filter (f), get (std::move (g)), set (std::move (s)), edit ("DRAW", [this]
+    : Live (u), at (a), filter (f), get (std::move (g)), set (std::move (s)), edit ("Draw", [this]
       {
           auto e = std::make_unique<DrawnFilterEditor> (ui, get, set, at.var, at.y);
           e->setSize (560, 270);
@@ -421,9 +427,9 @@ void FilterView::tick()
     s.drawn = d.get();
     edit.setVisible (draws);
     const bool o = now (at.on) > 0.5f;
-    const auto far = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
-    if (o == on && d == drawn && ! far (s.y, shown.y) && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! far (std::log (s.cutoff), std::log (shown.cutoff)) && ! far (s.resonance, shown.resonance) && ! far (s.var, shown.var)
-        && ! far (s.mix, shown.mix) && ! far (s.level, shown.level) && ! far (s.spread * 0.1f, shown.spread * 0.1f) && ! far (s.drive, shown.drive)) return;
+    const auto farther = [] (float a, float b) { return std::fabs (a - b) > 0.002f; };
+    if (o == on && d == drawn && ! farther (s.y, shown.y) && s.type == shown.type && s.clean == shown.clean && shown.cutoff > 0 && ! farther (std::log (s.cutoff), std::log (shown.cutoff)) && ! farther (s.resonance, shown.resonance) && ! farther (s.var, shown.var)
+        && ! farther (s.mix, shown.mix) && ! farther (s.level, shown.level) && ! farther (s.spread * 0.1f, shown.spread * 0.1f) && ! farther (s.drive, shown.drive)) return;
     shown = s; on = o; drawn = d;
     std::array<float, points> f;
     for (int i = 0; i < points; ++i) f[size_t (i)] = 20 * std::pow (1000.0f, float (i) / (points - 1));
@@ -433,8 +439,7 @@ void FilterView::tick()
 void FilterView::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (r, 3);
+    theme::display (g, r);
     const auto y = [&] (float v) { return r.getY() + r.getHeight() * juce::jlimit (0.0f, 1.0f, (24 - v) / 72); };
     g.setColour (theme::line.withAlpha (0.7f));
     for (float hz : { 100.0f, 1000.0f, 10000.0f }) g.drawVerticalLine (int (std::log (hz / 20) / std::log (1000.0f) * r.getWidth()), 0, r.getBottom());
@@ -450,9 +455,12 @@ void FilterView::paint (juce::Graphics& g)
         return p;
     };
     const auto p = curve (db);
-    const auto c = on ? theme::wave : theme::dim.withAlpha (0.5f);
+    const auto c = on ? parameterColour (at.on) : theme::dim.withAlpha (0.5f);
     auto fill = p;
     fill.lineTo (r.getBottomRight()); fill.lineTo (r.getBottomLeft()); fill.closeSubPath();
+    juce::Path ground; ground.addRoundedRectangle (r, theme::corner);
+    const juce::Graphics::ScopedSaveState inside (g);
+    g.reduceClipRegion (ground);
     g.setColour (c.withMultipliedAlpha (0.14f)); g.fillPath (fill);
     if (shown.spread != 0) { g.setColour (c.withMultipliedAlpha (0.5f)); g.strokePath (curve (right), juce::PathStrokeType (1.4f)); } // the right side
     g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
@@ -487,13 +495,13 @@ void FilterView::mouseDrag (const juce::MouseEvent& e)
 }
 
 FilterPanel::FilterPanel (Ui& u, int f)
-    : Live (u), filter (f), on (u, P::filter (f, P::FltOn), juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "CLEAN", "the drive only makes the sound louder, without saturation"), menu (u, module::Filter1 + f),
+    : Live (u), filter (f), on (u, P::filter (f, P::FltOn), "Filter " + juce::String (f + 1), "filter on or off"), clean (u, P::filter (f, P::FltClean), "Clean", "the drive only makes the sound louder, without saturation"), menu (u, module::Filter1 + f),
       name ("", [this] { showTypes(); }, "Type of filter"), previous ("<", [this] { chooseType (type - 1); }, "Previous type"), next (">", [this] { chooseType (type + 1); }, "Next type"), view (u, paramsOf (f), [&u, f] { return u.patch().drawn[size_t (f)]; }, [&u, f] (FilterView::Drawn d) { u.p.edit ([&] (Patch& p) { p.drawn[size_t (f)] = d; }); }, f)
 {
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &clean, (juce::Component*) &menu, (juce::Component*) &name, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &view }) addAndMakeVisible (c);
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, P::filter (f, p), c, h))); };
-    add (P::FltCutoff, "CUTOFF"); add (P::FltRes, "RES", "resonance. At the maximum, most types sing by themselves"); add (P::FltDrive, "DRIVE"); add (P::FltVar, "VAR", "depends on the type");
-    add (P::FltMix, "MIX"); add (P::FltLevel, "LEVEL"); add (P::FltSpread, "OFFSET", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "KEY", "the cutoff follows the keyboard"); add (P::FltY, "Y", "up and down between the four drawn filters");
+    add (P::FltCutoff, "Cutoff"); add (P::FltRes, "Res", "resonance. At the maximum, most types sing by themselves"); add (P::FltDrive, "Drive"); add (P::FltVar, "Var", "depends on the type");
+    add (P::FltMix, "Mix"); add (P::FltLevel, "Level"); add (P::FltSpread, "Offset", "distance between the cutoffs of the left and of the right"); add (P::FltKey, "Key", "the cutoff follows the keyboard"); add (P::FltY, "Y", "up and down between the four drawn filters");
     static const char* const letters[] = { "A", "B", "C", "S", "N" };
     for (int o = 0; o < P::numSources; ++o)
         addAndMakeVisible (sources.add (new Push (letters[o], [this, o]
@@ -501,7 +509,8 @@ FilterPanel::FilterPanel (Ui& u, int f)
             const bool here = goesThrough (ui, o, filter), there = goesThrough (ui, o, 1 - filter);
             filter == 0 ? sendThrough (ui, o, ! here, there) : sendThrough (ui, o, there, ! here);
         }, juce::String (module::name (o)) + " goes through this filter")));
-    for (auto* s : sources) s->colour = theme::wave;
+    for (int o = 0; o < sources.size(); ++o) sources[o]->colour = moduleColour (o);
+    on.asPill();
 }
 void FilterPanel::chooseType (int t)
 {
@@ -548,26 +557,25 @@ void FilterPanel::tick()
 void FilterPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); drawModuleTarget (g, ui, module(), getLocalBounds()); }
 void FilterPanel::resized()
 {
-    auto r = getLocalBounds().reduced (6);
+    auto r = getLocalBounds().reduced (8);
     auto top = r.removeFromTop (22);
-    on.setBounds (top.removeFromLeft (26)); top.removeFromLeft (4);
+    on.setBounds (top.removeFromLeft (92));
     menu.setBounds (top.removeFromRight (20)); top.removeFromRight (2);
-    for (int i = sources.size(); --i >= 0;) { sources[i]->setBounds (top.removeFromRight (17)); top.removeFromRight (1); }
-    top.removeFromRight (3);
-    clean.setBounds (top.removeFromRight (42)); top.removeFromRight (3);
-    next.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
-    previous.setBounds (top.removeFromLeft (18)); top.removeFromLeft (2);
+    next.setBounds (top.removeFromRight (18)); previous.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
     name.setBounds (top);
-    r.removeFromTop (5);
-    auto low = r.removeFromBottom (62);
-    auto side = r.removeFromRight (r.getWidth() / 2);
-    view.setBounds (r.withTrimmedBottom (4));
-    // The four main ones beside the curve, the others below.
-    const int w = side.getWidth() / 3;
-    for (int i = 0; i < 3; ++i) knobs[i]->setBounds (side.removeFromLeft (w).withTrimmedBottom (4));
+    r.removeFromTop (6);
     const bool drawn = knobs[8]->isVisible();
-    const int v = low.getWidth() / (drawn ? 6 : 5);
-    for (int i : { 3, 8, 4, 5, 6, 7 }) if (i != 8 || drawn) knobs[i]->setBounds (low.removeFromLeft (v));
+    auto low = r.removeFromBottom (38), high = r.removeFromBottom (38);
+    r.removeFromBottom (4);
+    auto bar = r.removeFromBottom (20); r.removeFromBottom (6);
+    for (auto* s : sources) { s->setBounds (bar.removeFromLeft (30)); bar.removeFromLeft (3); }
+    clean.setBounds (bar.removeFromRight (48));
+    view.setBounds (r);
+    // The main ones first. The drawn filters have one more.
+    const int w = r.getWidth() / 4;
+    for (int i = 0; i < 4; ++i) knobs[i]->setBounds (high.removeFromLeft (w));
+    const int v = low.getWidth() / (drawn ? 5 : 4);
+    for (int i : { 8, 4, 5, 6, 7 }) if (i != 8 || drawn) knobs[i]->setBounds (low.removeFromLeft (v));
 }
 
 // --- Path
@@ -591,14 +599,14 @@ juce::Rectangle<float> PathView::box (int i) const
 {
     const float h = float (getHeight());
     // Sub and Noise between the lines of the oscillators, so that every wire is seen.
-    const float line = (h - 8) / 3;
-    if (i < 3) return { 12, 5 + float (i) * line, 52, line - 4 };
-    if (i < 5) return { 78, 5 + (float (i) - 2.5f) * line, 52, line - 4 };
+    const float line = (h - 10) / 3;
+    if (i < 3) return { 10, 6 + float (i) * line, 54, line - 3 };
+    if (i < 5) return { 78, 6 + (float (i) - 2.5f) * line, 54, line - 3 };
     const float w = float (getWidth());
     if (i < 7) return { w * (i == 5 ? 0.27f : 0.52f), h / 2 - 12, 84, 24 };
     // The four mixes, one above the other.
     const float each = (h - 8) / 4;
-    return { w - 96, 4 + float (i - 7) * each, 56, each - 2 };
+    return { w - 100, 4 + float (i - 7) * each, 58, each - 1.5f };
 }
 void PathView::mouseDown (const juce::MouseEvent& e)
 {
@@ -608,48 +616,72 @@ void PathView::mouseDown (const juce::MouseEvent& e)
     for (int m = 0; m < 3; ++m) if (box (7 + m).contains (e.position) && ui.showRack) { ui.showRack (m); return; }
     if (e.position.x > box (5).getRight() && e.position.x < box (6).getX()) flip (P::FilterSeries);
 }
+// Functions, not lambdas in paint: those crash the compiler of Microsoft.
+static void wire (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
+{
+    juce::Path p;
+    p.startNewSubPath (a);
+    const float d = (b.x - a.x) * 0.5f;
+    p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
+    g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
+}
+bool PathView::on (int p) const { return ui.p.parameter (p).getValue() > 0.5f; }
+int PathView::choice (int p) const { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); }
+juce::Point<float> PathView::left (int part) const { return { box (part).getX(), box (part).getCentreY() }; }
+juce::Point<float> PathView::right (int part) const { return { box (part).getRight(), box (part).getCentreY() }; }
+
+// What a strip sends to the buses.
+void PathView::besides (juce::Graphics& g, bool* reached, int s, int from, juce::Colour c) const
+{
+    static constexpr int buses[3][2] = { { P::StripBus1, P::ToBus1 }, { P::StripBus2, P::ToBus2 }, { P::StripDirect, P::ToDirect } };
+    if (on (P::strip (s, P::StripMute))) return;
+    for (const auto& bus : buses)
+    {
+        if (ui.p.parameter (P::strip (s, bus[0])).getValue() <= 0) continue;
+        reached[bus[1]] = true;
+        wire (g, right (from), left (7 + bus[1]), c.withMultipliedAlpha (0.5f));
+    }
+}
+void PathView::send (juce::Graphics& g, bool* reached, int s, int from, juce::Colour c, float bend) const
+{
+    const int to = choice (P::strip (s, P::StripOut));
+    if (to != P::Nowhere && ui.p.parameter (P::strip (s, P::StripAmount)).getValue() > 0 && ! on (P::strip (s, P::StripMute)))
+    {
+        reached[to] = true;
+        wire (g, right (from), left (7 + to), c, bend);
+    }
+    besides (g, reached, s, from, c);
+}
+
 void PathView::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
-    const auto on = [&] (int p) { return ui.p.parameter (p).getValue() > 0.5f; };
     const bool f[] = { on (P::filter (0, P::FltOn)), on (P::filter (1, P::FltOn)) }, series = on (P::FilterSeries);
-    const auto wire = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour c, float bend = 0)
+    // A box: under the wires when it is off, since they do not go through it.
+    const auto part = [&] (int i, bool lit)
     {
-        juce::Path p;
-        p.startNewSubPath (a);
-        const float d = (b.x - a.x) * 0.5f;
-        p.cubicTo (a.x + d, a.y + bend, b.x - d, b.y + bend, b.x, b.y);
-        g.setColour (c); g.strokePath (p, juce::PathStrokeType (1.8f));
+        static const char* const names[] = { "Osc A", "Osc B", "Osc C", "Sub", "Noise", "Filter 1", "Filter 2", "Main", "Bus 1", "Bus 2", "Direct" };
+        const auto c = i < 7 ? moduleColour (i) : theme::text;
+        g.setColour (lit ? theme::tint (c) : theme::well); g.fillRoundedRectangle (box (i), std::min (theme::corner, box (i).getHeight() / 2 - 1));
+        g.setColour (lit ? c : theme::dim); g.setFont (theme::label (i < 7 ? 10.5f : 9.5f, lit));
+        g.drawText (names[i], box (i), Justification::centred, false);
     };
-    const auto left = [&] (int i) { return juce::Point<float> (box (i).getX(), box (i).getCentreY()); };
-    const auto right = [&] (int i) { return juce::Point<float> (box (i).getRight(), box (i).getCentreY()); };
+    for (int i = 0; i < 11; ++i) part (i, false);
     const float low = float (getHeight());
-    const auto choice = [&] (int p) { return int (std::lround (registry()[size_t (p)].toReal (ui.p.parameter (p).getValue()))); };
     bool reached[P::numMixes] { true };
-    const auto besides = [&] (int strip, int from, juce::Colour c) // what is sent to the buses
-    {
-        if (on (P::strip (strip, P::StripMute))) return;
-        for (auto [p, to] : { std::pair { int (P::StripBus1), int (P::ToBus1) }, { int (P::StripBus2), int (P::ToBus2) }, { int (P::StripDirect), int (P::ToDirect) } }) if (ui.p.parameter (P::strip (strip, p)).getValue() > 0) { reached[to] = true; wire (right (from), left (7 + to), c.withMultipliedAlpha (0.5f)); }
-    };
-    const auto send = [&] (int strip, int from, juce::Colour c, float bend = 0)
-    {
-        const int to = choice (P::strip (strip, P::StripOut));
-        if (to != P::Nowhere && ui.p.parameter (P::strip (strip, P::StripAmount)).getValue() > 0 && ! on (P::strip (strip, P::StripMute))) { reached[to] = true; wire (right (from), left (7 + to), c, bend); }
-        besides (strip, from, c);
-    };
     for (int o = 0; o < P::numSources; ++o)
     {
         if (! on (P::sourceOn (o))) continue;
-        const auto c = theme::wave.withAlpha (0.9f - 0.13f * float (o));
+        const auto c = moduleColour (o);
         bool taken = false;
         for (int k = 0; k < 2; ++k)
-            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
-        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
-        if (! taken) send (o, o, c, box (o).getCentreY() < low / 2 ? -20.0f : 20.0f);
-        else besides (o, o, c);
+            if (f[k] && goesThrough (ui, o, k)) { taken = true; wire (g, right (o), left (5 + k), c, k == 1 ? (box (o).getCentreY() < low / 2 ? -14.0f : 14.0f) : 0.0f); }
+        if (! taken && series && f[1] && ! f[0] && goesThrough (ui, o, 0)) { taken = true; wire (g, right (o), left (6), c, box (o).getCentreY() < low / 2 ? -14.0f : 14.0f); }
+        if (! taken) send (g, reached, o, o, c, box (o).getCentreY() < low / 2 ? -10.0f : 10.0f);
+        else besides (g, reached, o, o, c);
     }
-    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (right (5), left (6), theme::action); besides (P::numSources, 5, theme::wave); } else send (P::numSources, 5, theme::wave, f[1] ? -26.0f : 0.0f); }
-    if (f[1]) send (P::numSources + 1, 6, theme::wave);
+    if (f[0]) { if (series && f[1]) { if (! on (P::strip (P::numSources, P::StripMute))) wire (g, right (5), left (6), moduleColour (5)); besides (g, reached, P::numSources, 5, moduleColour (5)); } else send (g, reached, P::numSources, 5, moduleColour (5), f[1] ? -26.0f : 0.0f); }
+    if (f[1]) send (g, reached, P::numSources + 1, 6, moduleColour (6));
     // The buses that are used, then what leaves.
     // The one that feeds the other comes first. Both cannot: then the second one goes to the main mix.
     const bool oneFeeds = choice (P::busOut (0)) == P::BusToOther, twoFeeds = choice (P::busOut (1)) == P::BusToOther && ! oneFeeds;
@@ -660,23 +692,14 @@ void PathView::paint (juce::Graphics& g)
             reached[target] = true;
             const auto x = box (8 + b).getRight() + 5 + 3 * float (b);
             juce::Path p; p.startNewSubPath (right (8 + b)); p.lineTo (x, right (8 + b).y); p.lineTo (x, right (7 + target).y); p.lineTo (right (7 + target));
-            g.setColour (theme::action.withAlpha (0.8f)); g.strokePath (p, juce::PathStrokeType (1.4f));
+            g.setColour (theme::dim); g.strokePath (p, juce::PathStrokeType (1.4f));
         }
-    for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (right (7 + m), { float (getWidth()) - 28, low / 2 }, theme::wave);
+    for (int m : { int (P::ToMain), int (P::ToDirect) }) if (reached[m]) wire (g, right (7 + m), { float (getWidth()) - 30, low / 2 }, theme::dim);
 
-    const char* names[] = { "OSC A", "OSC B", "OSC C", "SUB", "NOISE", "FILTER 1", "FILTER 2", "MAIN", "BUS 1", "BUS 2", "DIRECT" };
-    for (int i = 0; i < 11; ++i)
-    {
-        const bool lit = i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7];
-        g.setColour (lit ? theme::wave : theme::well); g.fillRoundedRectangle (box (i), 3);
-        g.setColour (lit ? theme::wave : theme::line); g.drawRoundedRectangle (box (i), 3, 1);
-        g.setColour (lit ? theme::background : theme::dim);
-        g.setFont (theme::label (i < 7 ? 10.5f : 9.0f, lit));
-        g.drawText (names[i], box (i), Justification::centred, false);
-    }
+    for (int i = 0; i < 11; ++i) if (i < 5 ? on (P::sourceOn (i)) : i < 7 ? f[i - 5] : reached[i - 7]) part (i, true);
     g.setColour (theme::dim);
     g.setFont (theme::label (10.5f));
-    g.drawText ("OUT", getWidth() - 26, 0, 26, getHeight(), Justification::centredLeft, false);
+    g.drawText ("Out", getWidth() - 27, 0, 27, getHeight(), Justification::centredLeft, false);
     if (f[0] && f[1]) g.drawText (series ? "series" : "parallel", juce::Rectangle<float> (box (5).getRight(), box (5).getBottom() + 1, box (6).getX() - box (5).getRight(), 13), Justification::centred, false);
 }
 
@@ -690,19 +713,19 @@ void OscPage::choose (int i) { chosen = i; for (int k = 0; k < oscs.size(); ++k)
 void OscPage::resized()
 {
     auto r = getLocalBounds();
-    auto left = r.removeFromLeft (120);
-    r.removeFromLeft (8);
-    sub.setBounds (left.removeFromTop (190)); left.removeFromTop (8);
+    const int gap = 6;
+    auto left = r.removeFromLeft (132); r.removeFromLeft (gap);
+    sub.setBounds (left.removeFromTop (229)); left.removeFromTop (gap);
     noise.setBounds (left);
-    auto right = r.removeFromRight (336);
-    r.removeFromRight (8);
-    filter1.setBounds (right.removeFromTop ((right.getHeight() - 8) / 2)); right.removeFromTop (8);
+    auto right = r.removeFromRight (360); r.removeFromRight (gap);
+    filter1.setBounds (right.removeFromTop ((right.getHeight() - gap) / 2)); right.removeFromTop (gap);
     filter2.setBounds (right);
-    path.setBounds (r.removeFromBottom (60)); r.removeFromBottom (8);
+    path.setBounds (r.removeFromBottom (68)); r.removeFromBottom (gap);
+    const int narrow = 128;
     for (int i = 0; i < oscs.size(); ++i)
     {
-        oscs[i]->setBounds (r.removeFromLeft (i == chosen ? r.getWidth() - (oscs.size() - 1 - i) * 156 : 148));
-        r.removeFromLeft (8);
+        oscs[i]->setBounds (r.removeFromLeft (i == chosen ? r.getWidth() - (oscs.size() - 1 - i) * (narrow + gap) : narrow));
+        r.removeFromLeft (gap);
     }
 }
 
@@ -712,7 +735,8 @@ struct MacroPanel::Name final : juce::Label
     Name (Ui& u, int i) : ui (u), index (i)
     {
         setEditable (false, true);
-        setFont (theme::label (10.5f));
+        setFont (theme::label (11));
+        setBorderSize ({ 0, 3, 0, 3 });
         setJustificationType (Justification::centred);
         setColour (textColourId, theme::text);
         setMouseCursor (juce::MouseCursor::DraggingHandCursor);
@@ -737,10 +761,8 @@ struct MacroPanel::Name final : juce::Label
     void mouseUp (const juce::MouseEvent& e) override { if (ui.dragging) ui.dragEnd (ui.root.getLocalPoint (this, e.getPosition())); else Label::mouseUp (e); }
     void paint (juce::Graphics& g) override
     {
-        g.setColour (theme::well);
-        g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1, 0), 3);
-        g.setColour (sourceColour (Source::Macro1));
-        g.fillRoundedRectangle (1, 0, 3, float (getHeight()), 1.5f);
+        g.setColour (isMouseOver() ? theme::line : theme::control);
+        g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1, 0), 5);
         Label::paint (g);
     }
     Ui& ui;
@@ -764,15 +786,15 @@ void MacroPanel::tick()
         if (names[i]->getText() != t && ! names[i]->isBeingEdited()) names[i]->setText (t, juce::dontSendNotification);
     }
 }
-void MacroPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds(), "MACROS"); }
+void MacroPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds(), "Macros"); }
 void MacroPanel::resized()
 {
-    auto r = getLocalBounds().withTrimmedTop (24).reduced (4, 2);
+    auto r = getLocalBounds().withTrimmedTop (26).reduced (6, 4);
     const int h = r.getHeight() / 2, w = r.getWidth() / 4;
     for (int i = 0; i < knobs.size(); ++i)
     {
         auto c = juce::Rectangle<int> (r.getX() + i % 4 * w, r.getY() + i / 4 * h, w, h);
-        names[i]->setBounds (c.removeFromBottom (18).reduced (2, 1));
+        names[i]->setBounds (c.removeFromBottom (20).reduced (1, 1));
         knobs[i]->setBounds (c);
     }
 }
@@ -780,13 +802,13 @@ void MacroPanel::resized()
 // --- Modulators
 struct ModPanel::EnvPane final : juce::Component
 {
-    EnvPane (Ui& u, int e) : editor (u, e), sync (u, P::env (e, P::EnvSync), "SYNC", "stages last a subdivision of the beat"),
-                             legato (u, P::env (e, P::EnvLegatoInvert), "LEGATO INV", "does the opposite of what Legato says")
+    EnvPane (Ui& u, int e) : editor (u, e), sync (u, P::env (e, P::EnvSync), "Sync", "stages last a subdivision of the beat"),
+                             legato (u, P::env (e, P::EnvLegatoInvert), "Legato inv", "does the opposite of what Legato says")
     {
         addAndMakeVisible (editor); addAndMakeVisible (sync); addAndMakeVisible (legato);
         const auto add = [&] (int p, const char* c) { addAndMakeVisible (knobs.add (new Floater (u, P::env (e, p), c))); };
-        add (P::EnvAttack, "ATTACK"); add (P::EnvHold, "HOLD"); add (P::EnvDecay, "DECAY"); add (P::EnvSustain, "SUSTAIN"); add (P::EnvRelease, "RELEASE");
-        add (P::EnvCurveA, "A CURVE"); add (P::EnvCurveD, "D CURVE"); add (P::EnvCurveR, "R CURVE");
+        add (P::EnvAttack, "Attack"); add (P::EnvHold, "Hold"); add (P::EnvDecay, "Decay"); add (P::EnvSustain, "Sustain"); add (P::EnvRelease, "Release");
+        add (P::EnvCurveA, "A curve"); add (P::EnvCurveD, "D curve"); add (P::EnvCurveR, "R curve");
     }
     void resized() override
     {
@@ -814,14 +836,14 @@ struct ModPanel::LfoPane final : juce::Component, Live
         : Live (u), index (l),
           editor (u, [&u, l] { return u.patch().lfos[size_t (l)]; }, [&u, l] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.lfos[size_t (l)] = s; }); }),
           square (u, l), type (u, P::lfo (l, P::LfoType), {}, "what the LFO reads: a drawn curve, a path in a square, two kinds of chaos, or random steps"),
-          tabX (u, Source::Lfo1 + l, "X"), tabY (u, Source::LfoY1 + l, "Y"), hand ("HAND", [this] { square.freehand = hand.selected = ! hand.selected; hand.repaint(); square.repaint(); }, "The next stroke draws the whole path"),
-          mode (u, P::lfo (l, P::LfoMode), "TRIGGER"), division (u, P::lfo (l, P::LfoDivision), "RATE"), direction (u, P::lfo (l, P::LfoDirection), "DIRECTION"),
-          sync (u, P::lfo (l, P::LfoSync), "BPM", "rate in subdivisions of the beat"), triplet (u, P::lfo (l, P::LfoTriplet), "TRIP"), dotted (u, P::lfo (l, P::LfoDotted), "DOT"),
-          ten (u, P::lfo (l, P::LfoTimesTen), "x10", "ten times faster, up to 1000 Hz"), host (u, P::lfo (l, P::LfoHost), "ANCHOR", "stays aligned with the song position"),
-          mono (u, P::lfo (l, P::LfoMono), "MONO", "one LFO shared by all the voices"), swings (u, P::lfo (l, P::LfoSwing), "SWING", "follows the general swing, as the notes do"),
-          rate (u, P::lfo (l, P::LfoRate), "RATE"), phase (u, P::lfo (l, P::LfoPhase), "PHASE"), rise (u, P::lfo (l, P::LfoRise), "RISE", "time to reach full depth"),
-          delay (u, P::lfo (l, P::LfoDelay), "DELAY"), smooth (u, P::lfo (l, P::LfoSmooth), "SMOOTH"), menu ("SHAPES", [this] { square.isVisible() ? square.showMenu (menu) : editor.showMenu (menu); }, "Library of shapes"),
-          snap ("SNAP", [this] { editor.snap = snap.selected = ! snap.selected; snap.repaint(); }, "Points stick to the grid. Alt does the opposite while dragging")
+          tabX (u, Source::Lfo1 + l, "X"), tabY (u, Source::LfoY1 + l, "Y"), hand ("Hand", [this] { square.freehand = hand.selected = ! hand.selected; hand.repaint(); square.repaint(); }, "The next stroke draws the whole path"),
+          mode (u, P::lfo (l, P::LfoMode), "Trigger"), division (u, P::lfo (l, P::LfoDivision), "Rate"), direction (u, P::lfo (l, P::LfoDirection), "Direction"),
+          sync (u, P::lfo (l, P::LfoSync), "BPM", "rate in subdivisions of the beat"), triplet (u, P::lfo (l, P::LfoTriplet), "Trip"), dotted (u, P::lfo (l, P::LfoDotted), "Dot"),
+          ten (u, P::lfo (l, P::LfoTimesTen), "x10", "ten times faster, up to 1000 Hz"), host (u, P::lfo (l, P::LfoHost), "Anchor", "stays aligned with the song position"),
+          mono (u, P::lfo (l, P::LfoMono), "Mono", "one LFO shared by all the voices"), swings (u, P::lfo (l, P::LfoSwing), "Swing", "follows the general swing, as the notes do"),
+          rate (u, P::lfo (l, P::LfoRate), "Rate"), phase (u, P::lfo (l, P::LfoPhase), "Phase"), rise (u, P::lfo (l, P::LfoRise), "Rise", "time to reach full depth"),
+          delay (u, P::lfo (l, P::LfoDelay), "Delay"), smooth (u, P::lfo (l, P::LfoSmooth), "Smooth"), menu ("Shapes", [this] { square.isVisible() ? square.showMenu (menu) : editor.showMenu (menu); }, "Library of shapes"),
+          snap ("Snap", [this] { editor.snap = snap.selected = ! snap.selected; snap.repaint(); }, "Points stick to the grid. Alt does the opposite while dragging")
     {
         editor.colour = sourceColour (Source::Lfo1 + l);
         editor.position = [&u, l] { return u.countFrom (Source::Lfo1 + l) > 0 ? u.p.engine.shownLfoPosition (l) : -1.0f; };
@@ -830,8 +852,8 @@ struct ModPanel::LfoPane final : juce::Component, Live
                                     (juce::Component*) &menu, (juce::Component*) &snap, (juce::Component*) &type }) addAndMakeVisible (c);
         for (juce::Component* c : { (juce::Component*) &square, (juce::Component*) &tabX, (juce::Component*) &tabY, (juce::Component*) &hand }) addChildComponent (c);
         hand.colour = editor.colour;
-        snap.selected = true;
-        const char* names[] = { "EDIT", "STEP", "RAMP", "TRI", "SINE" };
+        snap.selected = true; snap.colour = editor.colour;
+        const char* names[] = { "Edit", "Step", "Ramp", "Tri", "Sine" };
         const char* helps[] = { "Move and add points", "Draw steps", "Draw ramps", "Draw triangles", "Draw sines" };
         for (int i = 0; i < 5; ++i)
         {
@@ -921,7 +943,7 @@ struct ModPanel::LfoPane final : juce::Component, Live
 
 ModPanel::ModPanel (Ui& u) : Live (u)
 {
-    for (int i = 0; i < P::numEnvs; ++i) tabs.add (new ModTab (u, Source::Env1 + i, "ENV " + juce::String (i + 1), [this, i] { choose (Source::Env1 + i); }));
+    for (int i = 0; i < P::numEnvs; ++i) tabs.add (new ModTab (u, Source::Env1 + i, "Env " + juce::String (i + 1), [this, i] { choose (Source::Env1 + i); }));
     for (int i = 0; i < P::numLfos; ++i)
     {
         auto* t = tabs.add (new ModTab (u, Source::Lfo1 + i, "LFO " + juce::String (i + 1), [this, i] { choose (Source::Lfo1 + i); }));
@@ -941,9 +963,9 @@ ModPanel::ModPanel (Ui& u) : Live (u)
         tabs[i]->menu = [this, i] { moduleMenu (ui, module::Env1 + i, *tabs[i]); };
         addAndMakeVisible (tabs[i]);
     }
-    const std::pair<int, const char*> small[] = { { Source::Velocity, "VEL" }, { Source::NoteNumber, "KEY" }, { Source::ModWheel, "MOD" }, { Source::PitchBend, "BEND" }, { Source::ChannelPressure, "AT" },
-                                                  { Source::Random1, "RND 1" }, { Source::Random2, "RND 2" }, { Source::Alternate1, "ALT" } };
-    for (auto& [s, n] : small) addAndMakeVisible (others.add (new ModTab (u, s, n)));
+    const std::pair<int, const char*> smaller[] = { { Source::Velocity, "Vel" }, { Source::NoteNumber, "Key" }, { Source::ModWheel, "Mod" }, { Source::PitchBend, "Bend" }, { Source::ChannelPressure, "AT" },
+                                                  { Source::Random1, "Rnd 1" }, { Source::Random2, "Rnd 2" }, { Source::Alternate1, "Alt" } };
+    for (auto& [s, n] : smaller) addAndMakeVisible (others.add (new ModTab (u, s, n)));
     choose (Source::Env1);
 }
 ModPanel::~ModPanel() = default;
@@ -967,9 +989,12 @@ void ModPanel::tick()
 void ModPanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); }
 void ModPanel::resized()
 {
-    auto r = getLocalBounds().reduced (6);
+    auto r = getLocalBounds().reduced (8);
     auto bar = r.removeFromTop (22);
-    auto small = bar.removeFromRight (376);
+    int wide = 0;
+    const auto width = [] (ModTab* t) { return 33 + juce::GlyphArrangement::getStringWidthInt (theme::label (11), t->shortName()); };
+    for (auto* t : others) wide += width (t);
+    auto smaller = bar.removeFromRight (wide);
     const int w = (bar.getWidth() - 10) / (P::numEnvs + visibleLfos);
     for (int i = 0; i < tabs.size(); ++i)
     {
@@ -977,7 +1002,7 @@ void ModPanel::resized()
         tabs[i]->setVisible (shown);
         if (shown) tabs[i]->setBounds (bar.removeFromLeft (w).withTrimmedRight (3));
     }
-    for (auto* t : others) t->setBounds (small.removeFromLeft (25 + juce::roundToInt (6.3f * float (t->shortName().length()))).withTrimmedRight (3));
+    for (auto* t : others) t->setBounds (smaller.removeFromLeft (width (t)).withTrimmedRight (3));
     r.removeFromTop (6);
     if (pane) pane->setBounds (r);
 }
@@ -997,11 +1022,12 @@ void RangeBar::tick()
 void RangeBar::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (theme::well); g.fillRoundedRectangle (r, 2);
+    g.setColour (theme::control); g.fillRoundedRectangle (r, 5);
+    const auto own = parameterColour (params[0]);
     const float a = r.getX() + shown[0] * r.getWidth(), b = r.getX() + shown[1] * r.getWidth();
-    if (b >= a) { g.setColour (theme::wave.withAlpha (0.28f)); g.fillRect (a, r.getY(), std::max (2.0f, b - a), r.getHeight()); }
-    g.setColour (hasKeyboardFocus (false) ? theme::action : theme::wave);
-    for (float x : { a, b }) g.fillRect (juce::jlimit (r.getX(), r.getRight() - 2, x - 1), r.getY(), 2.0f, r.getHeight());
+    if (b >= a) { g.setColour (own.withAlpha (0.28f)); g.fillRoundedRectangle (a, r.getY(), std::max (4.0f, b - a), r.getHeight(), 5); }
+    g.setColour (hasKeyboardFocus (false) ? theme::text : own);
+    for (float x : { a, b }) g.fillRoundedRectangle (juce::jlimit (r.getX(), r.getRight() - 3, x - 1.5f), r.getY() + 2, 3, r.getHeight() - 4, 1.5f);
     g.setColour (theme::text); g.setFont (theme::value (10.5f));
     for (int i = 0; i < 2; ++i) g.drawText (ui.p.parameter (params[i]).getCurrentValueAsText(), getLocalBounds().reduced (6, 0), i ? Justification::centredRight : Justification::centredLeft);
 }
@@ -1039,22 +1065,22 @@ std::unique_ptr<juce::AccessibilityHandler> RangeBar::createAccessibilityHandler
 }
 
 VoicePanel::VoicePanel (Ui& u)
-    : ui (u), mono (u, P::Mono, "MONO"), legato (u, P::Legato, "LEGATO", "tied notes do not restart the envelopes"), always (u, P::PortaAlways, "ALWAYS", "glides even between separate notes"),
-      scaled (u, P::PortaScaled, "SCALED", "the glide lasts longer for wider intervals"), time (u, P::PortaTime, "PORTA"), curve (u, P::PortaCurve, "CURVE"), voices (u, P::Polyphony, "POLY"),
-      transpose (u, P::Transpose, "TRANSP", "all the notes received, in semitones"), swing (u, P::SwingAmount, "SWING", "the second of two steps comes late: arpeggiator, clips and LFOs that follow it"),
+    : ui (u), mono (u, P::Mono, "Mono"), legato (u, P::Legato, "Legato", "tied notes do not restart the envelopes"), always (u, P::PortaAlways, "Always", "glides even between separate notes"),
+      scaled (u, P::PortaScaled, "Scaled", "the glide lasts longer for wider intervals"), time (u, P::PortaTime, "Porta"), curve (u, P::PortaCurve, "Curve"), voices (u, P::Polyphony, "Poly"),
+      transpose (u, P::Transpose, "Transp", "all the notes received, in semitones"), swing (u, P::SwingAmount, "Swing", "the second of two steps comes late: arpeggiator, clips and LFOs that follow it"),
       root (u, P::ScaleRoot, {}, "root of the scale"), scale (u, P::ScaleKind, {}, "notes out of the scale go to the nearest one"), unit (u, P::SwingUnit, {}, "the steps that the swing moves"),
-      in (u, P::ScaleIn, "IN", "the notes received are put in the scale"), out (u, P::ScaleOut, "OUT", "what the arpeggiator and the clips play is put in the scale"),
+      in (u, P::ScaleIn, "In", "the notes received are put in the scale"), out (u, P::ScaleOut, "Out", "what the arpeggiator and the clips play is put in the scale"),
       keys (u.p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &legato, (juce::Component*) &always, (juce::Component*) &scaled, (juce::Component*) &time, (juce::Component*) &curve, (juce::Component*) &voices, (juce::Component*) &transpose, (juce::Component*) &swing, (juce::Component*) &root, (juce::Component*) &scale, (juce::Component*) &unit, (juce::Component*) &in, (juce::Component*) &out, (juce::Component*) &keys }) addAndMakeVisible (c);
     keys.setKeyWidth (17);
-    keys.setLowestVisibleKey (24);
+    keys.setLowestVisibleKey (23); // the button to scroll covers part of the first key: not the one that has a name
     keys.setScrollButtonsVisible (true);
     for (auto* c : keys.getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c)) b->setTitle (keys.getIndexOfChildComponent (b) == 0 ? "Lower keys" : "Higher keys");
-    keys.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd9e2d0));
+    keys.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd4d5dc));
     keys.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::well);
-    keys.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::action);
-    keys.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme::action.withAlpha (0.3f));
+    keys.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, sourceColour (Source::NoteNumber).interpolatedWith (theme::accent, 0.8f));
+    keys.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme::accent.withAlpha (0.35f));
     keys.setColour (juce::MidiKeyboardComponent::upDownButtonBackgroundColourId, theme::panel);
     keys.setColour (juce::MidiKeyboardComponent::upDownButtonArrowColourId, theme::text);
     keys.setTitle ("Keyboard");
@@ -1063,21 +1089,24 @@ VoicePanel::~VoicePanel() = default;
 void VoicePanel::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds()); }
 void VoicePanel::resized()
 {
-    auto r = getLocalBounds().reduced (4, 2);
-    for (auto* k : { &voices, &time, &curve }) k->setBounds (r.removeFromLeft (54));
+    auto r = getLocalBounds().reduced (8, 6);
+    const auto knob = [&] (Floater& k) { k.setBounds (r.removeFromLeft (84)); };
+    knob (voices); knob (time); knob (curve);
+    r.removeFromLeft (2);
+    const auto two = [&] (int width, auto place) { auto b = r.removeFromLeft (width); const int h = (b.getHeight() - 4) / 2; place (b.removeFromTop (h), b.removeFromBottom (h)); r.removeFromLeft (6); };
+    two (122, [&] (juce::Rectangle<int> a, juce::Rectangle<int> b)
+    {
+        mono.setBounds (a.removeFromLeft (59)); legato.setBounds (a.withTrimmedLeft (4));
+        always.setBounds (b.removeFromLeft (59)); scaled.setBounds (b.withTrimmedLeft (4));
+    });
+    knob (transpose);
+    two (164, [&] (juce::Rectangle<int> a, juce::Rectangle<int> b)
+    {
+        root.setBounds (a.removeFromLeft (50)); scale.setBounds (a.withTrimmedLeft (4));
+        in.setBounds (b.removeFromLeft (38)); b.removeFromLeft (4); out.setBounds (b.removeFromLeft (38)); unit.setBounds (b.withTrimmedLeft (4));
+    });
+    knob (swing);
     r.removeFromLeft (4);
-    auto b = r.removeFromLeft (120).reduced (0, 5);
-    auto top = b.removeFromTop (b.getHeight() / 2);
-    mono.setBounds (top.removeFromLeft (58).reduced (0, 1)); legato.setBounds (top.withTrimmedLeft (4).reduced (0, 1));
-    always.setBounds (b.removeFromLeft (58).reduced (0, 1)); scaled.setBounds (b.withTrimmedLeft (4).reduced (0, 1));
-    r.removeFromLeft (8);
-    transpose.setBounds (r.removeFromLeft (54));
-    auto s = r.removeFromLeft (170).reduced (0, 5);
-    auto high = s.removeFromTop (s.getHeight() / 2);
-    root.setBounds (high.removeFromLeft (46).reduced (0, 1)); scale.setBounds (high.withTrimmedLeft (4).reduced (0, 1));
-    in.setBounds (s.removeFromLeft (46).reduced (0, 1)); s.removeFromLeft (4); out.setBounds (s.removeFromLeft (52).reduced (0, 1)); unit.setBounds (s.withTrimmedLeft (4).reduced (0, 1));
-    swing.setBounds (r.removeFromLeft (54));
-    r.removeFromLeft (6);
     keys.setBounds (r);
 }
 
@@ -1122,7 +1151,7 @@ struct MatrixPage::Row final : juce::Component, Live
           dest ("", [this] { destinationMenu (ui, dest, route().dest, [this] (int d) { change ([d] (Route& r) { r.dest = d; }); }); }, "Destination"),
           aux ("", [this] { sourceMenu (ui, aux, route().aux, [this] (int s) { change ([s] (Route& r) { r.aux = s; }); }); }, "Auxiliary source: it multiplies the first one"),
           auxCurve ("", [this] { editCurve (true); }, "Curve applied to the auxiliary source"),
-          invert ("INV", [this] { change ([] (Route& r) { r.invert ^= true; }); }, "Inverts the auxiliary source"),
+          invert ("Inv", [this] { change ([] (Route& r) { r.invert ^= true; }); }, "Inverts the auxiliary source"),
           remove ("x", [this] { ui.p.removeRoute (line); }, "Clears the line")
     {
         for (auto* c : { &on, &source, &curve, &polarity, &dest, &aux, &auxCurve, &invert, &remove }) addAndMakeVisible (c);
@@ -1146,7 +1175,7 @@ struct MatrixPage::Row final : juce::Component, Live
         source.setButtonText (r.source ? sourceInfo (r.source).name : "-");
         dest.setButtonText (r.dest >= 0 ? ui.p.parameter (r.dest).getName (200) : juce::String ("-"));
         aux.setButtonText (r.aux ? sourceInfo (r.aux).name : "-");
-        polarity.setButtonText (r.bipolar ? "BI" : "UNI");
+        polarity.setButtonText (r.bipolar ? "Bi" : "Uni");
         invert.selected = r.invert;
         repaint();
     }
@@ -1157,7 +1186,7 @@ struct MatrixPage::Row final : juce::Component, Live
         const float a = ui.p.parameter (P::matrix (line)).getValue(), l = route().used() ? ui.p.engine.shownSource (route().source) : 0;
         if (a != amount || std::fabs (l - level) > 0.01f) { amount = a; level = l; repaint (bar()); }
     }
-    juce::Rectangle<int> bar() const { return { 268, 2, 190, getHeight() - 4 }; }
+    juce::Rectangle<int> bar() const { return { 304, 2, 220, getHeight() - 4 }; }
     void drawCurve (juce::Graphics& g, juce::Rectangle<int> b, const Shape& s, juce::Colour c)
     {
         juce::Path p;
@@ -1168,18 +1197,17 @@ struct MatrixPage::Row final : juce::Component, Live
     }
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (line % 2 ? theme::panel : theme::panel.darker (0.12f));
-        if (highlighted) { g.setColour (theme::action.withAlpha (0.25f)); g.fillAll(); }
+        if (highlighted) { g.setColour (theme::accent.withAlpha (0.25f)); g.fillAll(); }
         g.setColour (theme::dim.withAlpha (0.7f));
-        for (int i = 0; i < 3; ++i) g.fillRect (6, 8 + i * 4, 9, 1);
+        theme::icon (g, theme::Icon::Grip, juce::Rectangle<int> (0, 0, 20, getHeight()).toFloat());
         const auto b = bar().toFloat();
-        g.setColour (theme::well);
-        g.fillRoundedRectangle (b, 3);
+        g.setColour (theme::control); g.fillRoundedRectangle (b, 5);
         const auto& r = route();
         const float mid = b.getCentreX(), x = b.getX() + ui.p.parameter (P::matrix (line)).getValue() * b.getWidth();
-        const auto c = r.used() ? sourceColour (r.source).withAlpha (r.on ? 0.85f : 0.3f) : theme::line;
-        g.setColour (c.withMultipliedAlpha (0.6f));
+        const auto c = r.used() && r.on ? sourceColour (r.source) : theme::dim;
+        g.setColour (theme::under (c)); // the value is written over it
         g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::min (mid, x), b.getY() + 2, std::max (mid, x), b.getBottom() - 2));
+        if (r.used()) { g.setColour (c); g.fillRect (std::min (mid, x), b.getBottom() - 4, std::fabs (x - mid), 2.0f); }
         if (r.used() && r.on) // what the line adds right now
         {
             const float s = level - (r.bipolar ? 0.5f : 0.0f);
@@ -1200,9 +1228,9 @@ struct MatrixPage::Row final : juce::Component, Live
     void resized() override
     {
         const int h = getHeight() - 4;
-        on.setBounds (22, 2, 28, h); source.setBounds (56, 2, 150, h); curve.setBounds (212, 2, 50, h);
-        polarity.setBounds (464, 2, 40, h); dest.setBounds (510, 2, 260, h); aux.setBounds (776, 2, 150, h);
-        auxCurve.setBounds (932, 2, 50, h); invert.setBounds (988, 2, 40, h); remove.setBounds (1034, 2, 24, h);
+        on.setBounds (22, 2, 28, h); source.setBounds (56, 2, 180, h); curve.setBounds (242, 2, 56, h);
+        polarity.setBounds (530, 2, 40, h); dest.setBounds (576, 2, 320, h); aux.setBounds (902, 2, 180, h);
+        auxCurve.setBounds (1088, 2, 56, h); invert.setBounds (1150, 2, 40, h); remove.setBounds (1196, 2, 24, h);
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -1238,6 +1266,7 @@ struct MatrixPage::Row final : juce::Component, Live
     std::unique_ptr<Gesture> gesture;
 };
 
+static constexpr int rowWidth = 1222;
 MatrixPage::MatrixPage (Ui& u) : ui (u)
 {
     for (int i = 0; i < P::numRoutes; ++i) list.addAndMakeVisible (rows.add (new Row (u, i)));
@@ -1245,7 +1274,7 @@ MatrixPage::MatrixPage (Ui& u) : ui (u)
     view.setScrollBarsShown (true, false);
     addAndMakeVisible (view);
     using Order = Processor::RouteOrder;
-    for (auto& [n, o] : { std::pair { "SOURCE", Order::Source }, { "AMOUNT", Order::Amount }, { "DESTINATION", Order::Dest } })
+    for (auto& [n, o] : { std::pair { "Source", Order::Source }, { "Amount", Order::Amount }, { "Destination", Order::Dest } })
     {
         addAndMakeVisible (headers.add (new Push (n, [&u, o = o] { u.p.sortRoutes (o); }, "Sort the lines by this column")));
         headers.getLast()->flat = true;
@@ -1258,21 +1287,21 @@ void MatrixPage::paint (juce::Graphics& g)
     g.setColour (theme::dim);
     g.setFont (theme::label (11));
     const int x = view.getX();
-    g.drawText ("CURVE", x + 212, 4, 50, 20, Justification::centred);
-    g.drawText ("AUX SOURCE", x + 776, 4, 150, 20, Justification::centred);
-    g.drawText ("CURVE", x + 932, 4, 50, 20, Justification::centred);
+    g.drawText ("Curve", x + 242, 6, 56, 20, Justification::centred);
+    g.drawText ("Aux source", x + 902, 6, 180, 20, Justification::centred);
+    g.drawText ("Curve", x + 1088, 6, 56, 20, Justification::centred);
 }
 void MatrixPage::resized()
 {
-    auto r = getLocalBounds().reduced (8, 4);
-    r = r.withSizeKeepingCentre (1076, r.getHeight());
-    auto top = r.removeFromTop (22);
+    auto r = getLocalBounds().reduced (12, 6);
+    r = r.withSizeKeepingCentre (rowWidth + 14, r.getHeight());
+    auto top = r.removeFromTop (24);
     view.setBounds (r);
-    headers[0]->setBounds (top.getX() + 56, top.getY(), 150, 20);
-    headers[1]->setBounds (top.getX() + 268, top.getY(), 190, 20);
-    headers[2]->setBounds (top.getX() + 510, top.getY(), 260, 20);
-    list.setSize (1062, P::numRoutes * 25);
-    for (int i = 0; i < rows.size(); ++i) rows[i]->setBounds (0, i * 25, 1062, 25);
+    headers[0]->setBounds (top.getX() + 56, top.getY(), 180, 20);
+    headers[1]->setBounds (top.getX() + 304, top.getY(), 220, 20);
+    headers[2]->setBounds (top.getX() + 576, top.getY(), 320, 20);
+    list.setSize (rowWidth, P::numRoutes * 25);
+    for (int i = 0; i < rows.size(); ++i) rows[i]->setBounds (0, i * 25, rowWidth, 25);
 }
 void MatrixPage::show (int line)
 {
@@ -1282,24 +1311,24 @@ void MatrixPage::show (int line)
 
 // --- Global
 GlobalPage::GlobalPage (Ui& u)
-    : Live (u), quality (u, P::Quality, "OVERSAMPLING", "more is cleaner and costs more"), offline (u, P::OfflineQuality, "WHEN EXPORTING", "oversampling used when the host renders faster than real time"),
-      steal (u, P::StealPriority, "VOICE STEALING", "which note stops when there are too many"), same (u, P::SameNote, "ONE VOICE PER NOTE", "playing a note again replaces it"),
+    : Live (u), quality (u, P::Quality, "Oversampling", "more is cleaner and costs more"), offline (u, P::OfflineQuality, "When exporting", "oversampling used when the host renders faster than real time"),
+      steal (u, P::StealPriority, "Voice stealing", "which note stops when there are too many"), same (u, P::SameNote, "One voice per note", "playing a note again replaces it"),
       velocity (u, [&u] { return u.patch().velocity; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.velocity = s; }); }),
       note (u, [&u] { return u.patch().note; }, [&u] (const Shape& s) { u.p.edit ([&] (Patch& p) { p.note = s; }); }),
-      prefs ("PREFERENCES...", [this] { showPreferences(); }, "The same for every instance: window, displays, tooltips, wheel of the mouse, folder of your sounds"),
-      file ("EQUAL", [this] { showTunings(); }, "Tuning of the project: a Scala file (.scl), with its keyboard mapping (.kbm)"),
-      a4 (u, P::A4, "A4", "frequency of the reference"), mts (u, P::MtsEsp, "MTS-ESP", "follows the tuning that a program shares with the whole session, unless a file is loaded here"), noteOn (u, P::MtsNoteOn, "NOTE-ON ONLY", "the notes that already sound keep the tuning they began with"),
-      mpe (u, P::Mpe, "MPE", "each note has its own channel, with its own bend, pressure and vertical axis"), mpeBend (u, P::MpeBend, "BEND", "range of the bend of each note; the one of your controller")
+      prefs ("Preferences...", [this] { showPreferences(); }, "The same for every instance: window, displays, tooltips, wheel of the mouse, folder of your sounds"),
+      file ("Equal", [this] { showTunings(); }, "Tuning of the project: a Scala file (.scl), with its keyboard mapping (.kbm)"),
+      a4 (u, P::A4, "A4", "frequency of the reference"), mts (u, P::MtsEsp, "MTS-ESP", "follows the tuning that a program shares with the whole session, unless a file is loaded here"), noteOn (u, P::MtsNoteOn, "Note-on only", "the notes that already sound keep the tuning they began with"),
+      mpe (u, P::Mpe, "MPE", "each note has its own channel, with its own bend, pressure and vertical axis"), mpeBend (u, P::MpeBend, "Bend", "range of the bend of each note; the one of your controller")
 {
     for (juce::Component* c : { (juce::Component*) &quality, (juce::Component*) &offline, (juce::Component*) &steal, (juce::Component*) &same, (juce::Component*) &velocity, (juce::Component*) &note }) addAndMakeVisible (c);
     velocity.colour = sourceColour (Source::Velocity); velocity.setTitle ("Velocity curve");
     note.colour = sourceColour (Source::NoteNumber); note.setTitle ("Note curve");
     const auto add = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, p, c, h))); };
-    add (P::Polyphony, "POLYPHONY"); add (P::MainTuning, "TUNING"); add (P::Amp, "AMP", "level of the voices, before the effects"); add (P::BendUp, "BEND UP"); add (P::BendDown, "BEND DOWN");
+    add (P::Polyphony, "Polyphony"); add (P::MainTuning, "Tuning"); add (P::Amp, "Amp", "level of the voices, before the effects"); add (P::BendUp, "Bend up"); add (P::BendDown, "Bend down");
     for (int z : { 75, 100, 125, 150, 200 })
         addAndMakeVisible (zooms.add (new Push (juce::String (z) + " %", [this, z]
         {
-            if (auto* e = findParentComponentOfClass<juce::AudioProcessorEditor>()) e->setSize (1200 * z / 100, 760 * z / 100);
+            if (auto* e = findParentComponentOfClass<juce::AudioProcessorEditor>()) e->setSize (Content::width * z / 100, Content::height * z / 100);
         }, "Size of the window")));
     static constexpr const char* helps[] = { "place from left to right", "tuning", "added to the cutoff of both filters", "all the envelopes: twice or four times longer or shorter" };
     for (int s = 0; s < P::maxVarySteps; ++s)
@@ -1358,7 +1387,7 @@ void GlobalPage::showPreferences()
     juce::PopupMenu m, size;
     const auto p = ui.prefs;
     const auto item = [&] (juce::PopupMenu& to, const juce::String& name, bool on, std::function<void (state::Preferences&)> f) { to.addItem (name, true, on, [this, f] { auto n = ui.prefs; f (n); ui.setPrefs (n, prefs); }); };
-    for (int z : { 75, 100, 125, 150, 200 }) item (size, juce::String (z) + " %", (p.width > 0 ? p.width : 1200) == 12 * z, [z] (auto& n) { n.width = 12 * z; });
+    for (int z : { 75, 100, 125, 150, 200 }) item (size, juce::String (z) + " %", (p.width > 0 ? p.width : Content::width) == Content::width * z / 100, [z] (auto& n) { n.width = Content::width * z / 100; });
     m.addSubMenu ("Size of a new window", size);
     item (m, "Tables in 3D", p.relief, [] (auto& n) { n.relief ^= true; }); // the open window follows: OscPanel::tick
     item (m, "Tooltips", p.tips, [] (auto& n) { n.tips ^= true; });
@@ -1380,7 +1409,7 @@ void GlobalPage::tick()
 {
     // The file of the project, otherwise what the session shares.
     const auto& t = ui.patch().tuning;
-    const auto said = t ? juce::String::fromUTF8 (t->name.c_str()) : ui.p.parameter (P::MtsEsp).getValue() > 0.5f && ui.p.mts.connected() ? "MTS-ESP: " + juce::String::fromUTF8 (ui.p.mts.name().c_str()) : juce::String ("EQUAL TEMPERAMENT");
+    const auto said = t ? juce::String::fromUTF8 (t->name.c_str()) : ui.p.parameter (P::MtsEsp).getValue() > 0.5f && ui.p.mts.connected() ? "MTS-ESP: " + juce::String::fromUTF8 (ui.p.mts.name().c_str()) : juce::String ("Equal temperament");
     if (said != file.getButtonText()) file.setButtonText (said);
     const auto& q = ui.p.parameter (P::VarySteps);
     const int n = juce::roundToInt (q.info().toReal (q.getValue()));
@@ -1395,11 +1424,11 @@ void GlobalPage::tick()
 void GlobalPage::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds();
-    drawPanel (g, r.removeFromLeft (380), "VOICES"); r.removeFromLeft (8);
-    drawPanel (g, r.removeFromLeft (390).withTrimmedBottom (tuningBox.getHeight() + 8), "VELOCITY AND NOTE CURVES"); r.removeFromLeft (8);
-    drawPanel (g, tuningBox, "TUNING AND MPE OF THE PROJECT");
-    drawPanel (g, r.removeFromTop (96), "WINDOW"); r.removeFromTop (8);
-    drawPanel (g, r, "VARIATION BY VOICE");
+    drawPanel (g, r.removeFromLeft (380), "Voices"); r.removeFromLeft (8);
+    drawPanel (g, r.removeFromLeft (390).withTrimmedBottom (tuningBox.getHeight() + 8), "Velocity and note curves"); r.removeFromLeft (8);
+    drawPanel (g, tuningBox, "Tuning and MPE of the project");
+    drawPanel (g, r.removeFromTop (96), "Window"); r.removeFromTop (8);
+    drawPanel (g, r, "Variation by voice");
     g.setColour (theme::dim);
     g.setFont (theme::label (11));
     g.drawText ("Velocity", velocity.getX(), velocity.getY() - 16, 100, 14, Justification::centredLeft);
@@ -1408,7 +1437,7 @@ void GlobalPage::paint (juce::Graphics& g)
     g.drawText ("Note", note.getX(), note.getY() - 16, 100, 14, Justification::centredLeft);
     g.drawText ("Plays with these keys", zones[0]->getX(), zones[0]->getY() - 16, 200, 14, Justification::centredLeft);
     g.drawText ("and these velocities", zones[1]->getX(), zones[1]->getY() - 16, 140, 14, Justification::centredLeft);
-    static constexpr const char* who[] = { "A", "B", "C", "ARP" };
+    static constexpr const char* who[] = { "A", "B", "C", "Arp" };
     for (int z = 0; z < zones.size() / 2; ++z) g.drawText (who[z], 10, zones[z * 2]->getY(), 28, zones[z * 2]->getHeight(), Justification::centredLeft);
 }
 void GlobalPage::resized()
@@ -1420,10 +1449,10 @@ void GlobalPage::resized()
     a.removeFromTop (14);
     for (auto* c : { &quality, &offline, &steal }) { c->setBounds (a.removeFromTop (36).withWidth (220)); a.removeFromTop (10); }
     same.setBounds (a.removeFromTop (24).withWidth (220));
-    a.removeFromTop (20);
+    a.removeFromTop (32);
     for (int z = 0; z < zones.size() / 2; ++z)
     {
-        auto line = a.removeFromTop (19).withTrimmedLeft (34).withTrimmedBottom (2);
+        auto line = a.removeFromTop (23).withTrimmedLeft (34).withTrimmedBottom (3);
         zones[z * 2]->setBounds (line.removeFromLeft (200)); zones[z * 2 + 1]->setBounds (line.withTrimmedLeft (6));
     }
     auto column = r.removeFromLeft (390); r.removeFromLeft (8);
@@ -1431,7 +1460,7 @@ void GlobalPage::resized()
     auto b = column.withTrimmedTop (44).reduced (10, 6);
     const int h = (b.getHeight() - 24) / 2;
     velocity.setBounds (b.removeFromTop (h)); b.removeFromTop (24); note.setBounds (b);
-    auto w = r.withTrimmedTop (104 + 26).reduced (10, 4);
+    auto w = r.withTrimmedTop (104 + 28).withTrimmedBottom (6).reduced (10, 4);
     const int cell = w.getWidth() / P::maxVarySteps;
     auto heads = w.removeFromTop (22);
     for (auto* s : steps) s->setBounds (heads.removeFromLeft (cell).reduced (2, 0));

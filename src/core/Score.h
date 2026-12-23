@@ -7,7 +7,7 @@
 #include <vector>
 
 // What the clips and the drawn arpeggios contain. Times are in quarter notes.
-namespace houle
+namespace luma
 {
 constexpr int kNumClips = 12, kNumArps = 12, kNumExpressions = 2; // expressions: free curves of a clip, sources of the matrix
 constexpr int kMaxNotes = 4096, kMaxLanes = 16, kMaxLanePoints = 4096, kMaxArpSteps = 64;

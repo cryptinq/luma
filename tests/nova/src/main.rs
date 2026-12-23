@@ -1,5 +1,5 @@
-//! Drives Houle inside Nova's own engine and VST3 loader, one scenario per process.
-//! houle-nova SCENARIO PLUGIN_FOLDER WORK_FOLDER; prints one line of JSON.
+//! Drives Luma inside Nova's own engine and VST3 loader, one scenario per process.
+//! luma-nova SCENARIO PLUGIN_FOLDER WORK_FOLDER; prints one line of JSON.
 use nova_core::arrangement::{DeviceId, DeviceKind, TrackId, TrackKind};
 use nova_core::edit;
 use nova_core::automation::{self, Envelope, ParamId, Point, Target};
@@ -30,7 +30,7 @@ fn scan(folder: &Path) -> Res<(Catalog, Entry)> {
     if let Some((f, w)) = cat.failures().next() {
         return Err(format!("scan failed: {} {w:?}", f.display()));
     }
-    let e = cat.entries().into_iter().find(|e| e.id.name == "Houle").ok_or("Houle is not in the list")?.clone();
+    let e = cat.entries().into_iter().find(|e| e.id.name == "Luma").ok_or("Luma is not in the list")?.clone();
     Ok((cat, e))
 }
 
@@ -120,7 +120,7 @@ fn n2(folder: &Path, work: &Path) -> Res<String> {
     for i in 0..20 {
         r.get_mut(s.device).ok_or("no instance")?.open_editor(1.0, None)?;
         poll_for(&mut r, Duration::from_millis(250));
-        let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+        let w = beside(&mut r, "xdotool", &["search", "--name", "Luma"])?.lines().next().ok_or("no window")?.to_string();
         let (x, y) = geometry(&mut r, &w)?;
         if i == 0 {
             beside(&mut r, "import", &["-window", &w, shot.to_str().unwrap()])?;
@@ -145,7 +145,7 @@ fn n2(folder: &Path, work: &Path) -> Res<String> {
 
 fn n3(folder: &Path, work: &Path) -> Res<String> {
     let (cat, e) = scan(folder)?;
-    // Mirrors tests/nova/run.py, which gives the same notes to houle-render.
+    // Mirrors tests/nova/run.py, which gives the same notes to luma-render.
     let s = song(&e, 120.0, &[(0.0, 1.0, 57, 100), (1.0, 0.5, 60, 80), (1.5, 0.5, 64, 60), (2.0, 2.0, 45, 110), (3.0, 1.5, 69, 90), (5.0, 1.0, 72, 127)]);
     for (rate, block) in [(48_000, 512), (44_100, 128)] {
         let r = load(&s, &cat, rate, true)?;
@@ -175,7 +175,7 @@ fn n4(folder: &Path, work: &Path) -> Res<String> {
     Ok(format!(r#"{{"files":[{}]}}"#, names.join(",")))
 }
 
-/// Gives the instrument a state written by houle-render.
+/// Gives the instrument a state written by luma-render.
 fn give(s: &mut Song, file: &Path) -> Res<()> {
     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     edit::device_mut(&mut s.project, s.device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
@@ -200,7 +200,7 @@ fn n5(folder: &Path, work: &Path, second: bool) -> Res<String> {
     let dump = |rack: &Rack, d| -> Vec<f32> { values(rack, d).iter().map(|v| *v as f32).collect() };
     if !second {
         let mut s = song(&e, 111.0, &PHRASE);
-        give(&mut s, &work.join("everything.houle"))?;
+        give(&mut s, &work.join("everything.luma"))?;
         let mut r = load(&s, &cat, 48_000, true)?;
         // Moved from the host's side, on top of the state.
         let k = param(&r, s.device, "Osc A Unison Width")?;
@@ -230,7 +230,7 @@ fn n6(folder: &Path, work: &Path) -> Res<String> {
     let (cat, e) = scan(folder)?;
     let ramp = |from: f64, to: f64| Envelope::new(vec![Point::new(Ticks::ZERO, from), Point::new(q(8.0), to)], false);
     let mut out = vec![];
-    for (name, sound) in [("Macro 1", "macro.houle"), ("Osc A Level", "init.houle")] {
+    for (name, sound) in [("Macro 1", "macro.luma"), ("Osc A Level", "init.luma")] {
         let mut s = song(&e, 120.0, &[(0.0, 8.0, 81, 127)]);
         give(&mut s, &work.join(sound))?;
         let mut r = load(&s, &cat, 48_000, true)?;
@@ -239,7 +239,7 @@ fn n6(folder: &Path, work: &Path) -> Res<String> {
         r.sync(&s.project, &cat, 48_000);
         r.get_mut(s.device).unwrap().open_editor(1.0, None)?;
         poll_for(&mut r, Duration::from_millis(300));
-        let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+        let w = beside(&mut r, "xdotool", &["search", "--name", "Luma"])?.lines().next().ok_or("no window")?.to_string();
         let f = |n: &str| work.join(format!("n6-{}-{n}", out.len()));
         beside(&mut r, "import", &["-window", &w, f("before.png").to_str().unwrap()])?;
         write(f("audio.f32"), &render(&s, &r, 48_000, 512, 4.0))?;
@@ -250,12 +250,12 @@ fn n6(folder: &Path, work: &Path) -> Res<String> {
     }
     // The knob of Macro 1, pulled by hand while recording.
     let mut s = song(&e, 120.0, &[(0.0, 8.0, 81, 127)]);
-    give(&mut s, &work.join("macro.houle"))?;
+    give(&mut s, &work.join("macro.luma"))?;
     let mut r = load(&s, &cat, 48_000, false)?;
     let k = param(&r, s.device, "Macro 1")?;
     r.get_mut(s.device).unwrap().open_editor(1.0, None)?;
     poll_for(&mut r, Duration::from_millis(300));
-    let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+    let w = beside(&mut r, "xdotool", &["search", "--name", "Luma"])?.lines().next().ok_or("no window")?.to_string();
     let mut c = Command::new("xdotool");
     c.args(["mousemove", "--window", &w, "42", "537", "mousedown", "1"]);
     for i in 1..=30 {
@@ -296,9 +296,9 @@ fn n7(folder: &Path, work: &Path) -> Res<String> {
     s.project.loop_brace = TickRange { start: q(2.4), len: q(3.5) };
     let mut out = vec![];
     let cases = [("tempo", false, false), ("loop", true, false), ("jump", false, true)];
-    for (sound, (case, looped, jump)) in ["gate", "arp", "clip"].iter().filter(|x| work.join(format!("{x}.houle")).exists()).flat_map(|x| cases.map(|c| (*x, c))) {
+    for (sound, (case, looped, jump)) in ["gate", "arp", "clip"].iter().filter(|x| work.join(format!("{x}.luma")).exists()).flat_map(|x| cases.map(|c| (*x, c))) {
         let name = format!("{sound}-{case}");
-        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        give(&mut s, &work.join(format!("{sound}.luma")))?;
         s.project.loop_on = looped;
         let r = load(&s, &cat, 48_000, true)?;
         let lib = Library { rate: 48_000, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
@@ -342,10 +342,10 @@ fn n11(folder: &Path, work: &Path) -> Res<String> {
     use nova_core::mixer::{MidiSource, Monitor};
     let (cat, e) = scan(folder)?;
     let mut s = song(&e, 120.0, &[(0.0, 64.0, 105, 127)]);
-    give(&mut s, &work.join("arp-out.houle"))?;
+    give(&mut s, &work.join("arp-out.luma"))?;
     let other = edit::add_track(&mut s.project, TrackKind::Midi, None);
     let device = edit::insert_device(&mut s.project, other, 0, DeviceKind::Plugin(Box::new(Plugin::new(e.id.clone(), e.instrument)))).unwrap();
-    let bytes = std::fs::read(work.join("short.houle")).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(work.join("short.luma")).map_err(|e| e.to_string())?;
     edit::device_mut(&mut s.project, device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
     let t = std::sync::Arc::make_mut(s.project.tracks.iter_mut().find(|t| t.id == other).ok_or("no second track")?);
     t.midi.input = MidiSource::Track(s.track);
@@ -363,7 +363,7 @@ fn n12(folder: &Path, work: &Path) -> Res<String> {
     use nova_engine::live::{LiveEvent, Source};
     let (cat, e) = scan(folder)?;
     let mut s = song(&e, 120.0, &[]);
-    give(&mut s, &work.join("mpe.houle"))?;
+    give(&mut s, &work.join("mpe.luma"))?;
     edit::device_mut(&mut s.project, s.device).unwrap().plugin_mut().unwrap().mpe = true;
     let t = std::sync::Arc::make_mut(s.project.tracks.iter_mut().find(|t| t.id == s.track).ok_or("no track")?);
     t.mixer.arm = true;
@@ -407,7 +407,7 @@ fn n8(folder: &Path, work: &Path) -> Res<String> {
     let mut late = 0;
     for sound in ["init", "gate", "filters"] {
         let mut s = song(&e, 120.0, &PHRASE);
-        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        give(&mut s, &work.join(format!("{sound}.luma")))?;
         let r = load(&s, &cat, RATE, true)?;
         write(work.join(format!("n8-{sound}-export.f32")), &render(&s, &r, RATE, 512, 4.0))?;
         drop(r);
@@ -470,7 +470,7 @@ fn n9(folder: &Path, work: &Path) -> Res<String> {
     for (i, sound) in SOUNDS.iter().enumerate() {
         let mut s = song(&e, 120.0, &notes(i));
         quieter(&mut s.project);
-        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        give(&mut s, &work.join(format!("{sound}.luma")))?;
         let r = load(&s, &cat, 48_000, true)?;
         let t = cpu();
         let x = render(&s, &r, 48_000, 256, 8.0);
@@ -492,7 +492,7 @@ fn n9(folder: &Path, work: &Path) -> Res<String> {
     quieter(&mut s.project);
     for (d, sound) in devices.iter().zip(SOUNDS) {
         s.device = *d;
-        give(&mut s, &work.join(format!("{sound}.houle")))?;
+        give(&mut s, &work.join(format!("{sound}.luma")))?;
     }
     let r = load(&s, &cat, 48_000, true)?;
     if let Some(t) = devices.iter().find_map(|d| r.trouble(*d)) {
@@ -535,7 +535,7 @@ fn n10(folder: &Path, work: &Path) -> Res<String> {
     let mut r = load(&s, &cat, RATE as u32, false)?;
     r.get_mut(s.device).ok_or("no instance")?.open_editor(1.0, None)?;
     poll_for(&mut r, Duration::from_millis(500));
-    let w = beside(&mut r, "xdotool", &["search", "--name", "Houle"])?.lines().next().ok_or("no window")?.to_string();
+    let w = beside(&mut r, "xdotool", &["search", "--name", "Luma"])?.lines().next().ok_or("no window")?.to_string();
     let lib = Library { rate: RATE as u32, hosted: r.hosted().clone(), bases: r.bases(&s.project), ..Default::default() };
     let mut player = Renderer::new(PlanUpdate::fresh(RenderPlan::compile_with(&s.project, RATE as u32, &lib, RenderOptions::default())));
     player.play(Ticks::ZERO);

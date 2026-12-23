@@ -6,7 +6,7 @@
 #include <functional>
 #include <random>
 
-using namespace houle;
+using namespace luma;
 using table::Frames;
 static constexpr int N = kFrameSize;
 
@@ -299,5 +299,5 @@ TEST_CASE ("A table shares its images with the one before", "[quick]")
     const auto back = Wavetable::unpacked (p, b.get()); CHECK (back->playable()); CHECK (back->row (0, 3) == a->row (0, 3));
     CHECK (std::equal (back->row (2, 0), back->row (2, 0) + 8192, a->row (2, 0)));
     CHECK (Wavetable::unpacked (a, nullptr) == a);
-    if (std::getenv ("HOULE_VERBOSE")) std::printf ("whole table %.0f ms, one image %.1f ms\n", whole, part);
+    if (std::getenv ("LUMA_VERBOSE")) std::printf ("whole table %.0f ms, one image %.1f ms\n", whole, part);
 }

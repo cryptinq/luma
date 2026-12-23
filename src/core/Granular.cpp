@@ -1,7 +1,7 @@
 #include "core/Granular.h"
 #include <array>
 
-namespace houle
+namespace luma
 {
 static std::array<std::array<GrainWindow, GrainWindow::amounts>, GrainWindow::Count>& windows()
 {
@@ -12,7 +12,7 @@ static std::array<std::array<GrainWindow, GrainWindow::amounts>, GrainWindow::Co
             for (int a = 0; a < GrainWindow::amounts; ++a)
             {
                 auto& t = w[size_t (s)][size_t (a)];
-                const double power = std::exp2 ((0.5 - double (a) / (GrainWindow::amounts - 1)) * 6);
+                const double power = same::exp2 ((0.5 - double (a) / (GrainWindow::amounts - 1)) * 6);
                 double sum = 0, squares = 0;
                 for (int i = 0; i <= GrainWindow::points; ++i)
                 {
@@ -22,14 +22,14 @@ static std::array<std::array<GrainWindow, GrainWindow::amounts>, GrainWindow::Co
                     {
                         case GrainWindow::Hann: y = 0.5 - 0.5 * std::cos (2 * kPi * x); break;
                         case GrainWindow::Welch: y = 1 - u * u; break;
-                        case GrainWindow::Gauss: y = (std::exp (-4.5 * u * u) - std::exp (-4.5)) / (1 - std::exp (-4.5)); break;
+                        case GrainWindow::Gauss: y = (same::exp (-4.5 * u * u) - same::exp (-4.5)) / (1 - same::exp (-4.5)); break;
                         case GrainWindow::Blackman: y = 0.35875 - 0.48829 * std::cos (2 * kPi * x) + 0.14128 * std::cos (4 * kPi * x) - 0.01168 * std::cos (6 * kPi * x); break;
                         case GrainWindow::Triangle: y = 1 - std::fabs (u); break;
                         case GrainWindow::Trapezoid: y = std::min (1.0, 4 * (1 - std::fabs (u))); break;
-                        case GrainWindow::Fall: y = std::exp (-5 * x) * std::min (1.0, x * 50); break;
-                        default: y = std::exp (-5 * (1 - x)) * std::min (1.0, (1 - x) * 50); break;
+                        case GrainWindow::Fall: y = same::exp (-5 * x) * std::min (1.0, x * 50); break;
+                        default: y = same::exp (-5 * (1 - x)) * std::min (1.0, (1 - x) * 50); break;
                     }
-                    y = std::pow (clamp (y, 0.0, 1.0), power);
+                    y = same::pow (clamp (y, 0.0, 1.0), power);
                     if (i == 0 || i == GrainWindow::points) y = 0; // even a nearly square one enters over 1/256 of its length
                     t.y[i + 1] = float (y); sum += y; squares += y * y;
                 }
@@ -107,7 +107,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
     {
         const bool heard = i < u.voices;
         const float l = heard ? u.left[i] * to.left * loud : 0, r = heard ? u.right[i] * to.right * loud : 0, m = heard ? u.gain[i] * loud : 0;
-        const float speed = float (clamp (to.speed * perSample * (heard && u.semis[i] != 0 ? std::exp2 (double (u.semis[i]) / 12) : 1.0), -256.0, 256.0));
+        const float speed = float (clamp (to.speed * perSample * (heard && u.semis[i] != 0 ? same::exp2 (double (u.semis[i]) / 12) : 1.0), -256.0, 256.0));
         if (begins || i >= voices) { gl[i] = begins ? l : 0; gr[i] = begins ? r : 0; gm[i] = begins ? m : 0; speeds[i] = speed; }
         dl[i] = (l - gl[i]) * k; dr[i] = (r - gr[i]) * k; dm[i] = (m - gm[i]) * k; dspeeds[i] = (speed - speeds[i]) * k;
     }
@@ -150,8 +150,8 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         const float place = rnd.bi(), len = rnd.bi(), side = rnd.bi(), pitch = rnd.bi(), pan = rnd.bi(), bias = rnd.bi();
         if (id < 0) return;
         auto& g = pool.grains[id];
-        const double mineLong = std::max (rate * 0.001, length * std::exp2 (double (len * to.randomLength) * 2)), ago = done * length;
-        g.ratio = std::exp2 (double (pitch * to.randomPitch) / 12);
+        const double mineLong = std::max (rate * 0.001, length * same::exp2 (double (len * to.randomLength) * 2)), ago = done * length;
+        g.ratio = same::exp2 (double (pitch * to.randomPitch) / 12);
         g.way = (side + 1) * 0.5f < to.backwards ? -1 : 1;
         const double speed = double (speeds[lane]) * g.ratio;
         const double away = (double (to.position) + double (spread[lane]) * std::fabs (double (to.bounds.end - to.bounds.start))) * size + double (place * to.randomPosition) * s.rate();
@@ -181,7 +181,7 @@ void GrainOsc::step (const Sample& s, const UnisonLayout& u, const GrainTargets&
         {
             const double shift = period * lane / std::max (1, u.voices);     // the voices of the unison take turns
             next[lane] = shift;
-            if (begins) for (double ago = period - shift; ago < length; ago += period) born (lane, 0, ago / length); // the cloud is full from the start
+            if (begins) for (double ago = period - shift; ago < length * (1 - 1e-4); ago += period) born (lane, 0, ago / length); // the cloud is full from the start
         }
         if (head.ended) continue;
         next[lane] = clamp (next[lane], 0.0, period);                        // denser now: the next one does not wait as long. Late when nothing came for a while: at once

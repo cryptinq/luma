@@ -1,6 +1,6 @@
 # Avancement
 
-Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est le nom d'un test de `houle-tests`, d'une mesure de `tools/verify.py` ou d'un scénario Nova.
+Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est le nom d'un test de `luma-tests`, d'une mesure de `tools/verify.py` ou d'un scénario Nova.
 
 | Exigence | État | Preuve |
 |---|---|---|
@@ -50,7 +50,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est l
 | 7.16 Zones | fait | `tests/SequenceTests.cpp`, `tests/SequencePageTests.cpp`, captures |
 | 7.16 Clavier affiché | fait | captures |
 | 7.16 Transposition, gamme, swing | fait | `tests/SequenceTests.cpp`, `param_has_effect` |
-| 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 (perdu par Nova, passe dans `houle-host`) |
+| 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 (perdu par Nova, passe dans `luma-host`) |
 | 7.18 Clips | fait | `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, `tests/SequencePageTests.cpp`, captures |
 | 7.19 Éditeur de wavetables | fait | `tests/TableTests.cpp`, `tests/TableFileTests.cpp`, « Wavetable editor: drawn, chosen… », « Capture… », « Undo has no end… » |
 | 7.20 MPE | fait | `mpe`, `param_has_effect`, N12 |
@@ -66,10 +66,10 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est l
 | 8.1 Trajet du signal dessiné | fait | `PathView`, test « Filter panel » (`tests/EditorTests.cpp`) |
 | 8.2 Gestes | fait | « dropping a modulator on a control », « Undo restores everything » |
 | 8.2 Verrou dans le menu | fait | « A locked module stays… », captures |
-| 8.3 Direction visuelle, animations réductibles | fait | captures de `houle-shot`, « Reduce animations » (page GLOBAL), une planche ouverte à chaque phase |
+| 8.3 Direction visuelle (remplacée par celle inspirée de Nova, à la demande de l'utilisateur : `docs/DECISIONS.md`), animations réductibles | fait | captures de `luma-shot`, « Fewer animations » (page GLOBAL), une planche ouverte à chaque phase |
 | 8.4 Taille libre 75 à 200 %, mémorisée | fait | « Editor: opens at its normal size », N2 |
 | 8.4 Accessibilité, clavier, contraste | fait | `accessible_controls`, `text_contrast` |
-| 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Houle » |
+| 9 Contenu pour la 0.5 : 46 tables, 83 presets | fait | `factory_presets`, « The wavetables that come with Luma » |
 | 9 Contenu pour la 1.0 : 80 tables, 30 bruits, 20 réponses, 60 formes et motifs, 200 presets | fait | `factory_content`, `factory_presets`, `tools/factory/` |
 | 12 Installateurs provisoires | fait | `tools/package.py`, CI |
 | 11 Rendus de référence, états conservés de la 0.5 | fait | `reference_renders`, `old_projects` |

@@ -1,10 +1,13 @@
 #pragma once
 #include "ui/Ui.h"
 
-namespace houle
+namespace luma
 {
-// The project's knob: a disc in which a level rises and falls, like the water in a tide gauge.
-// Each modulation is a coloured band on the rim, between the two levels it goes through.
+juce::Colour parameterColour (int param); // that of its module
+int switchOf (int param);                 // what turns its module on, or -1
+
+// The knob: an arc that starts from zero, in the colour of the module it belongs to. Its name and its value are beside it
+// where there is room, else under it. Each modulation is a band around the arc, between the two values it goes through.
 class Floater final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
 {
 public:
@@ -25,12 +28,19 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     int dropParam() const override { return param.index; }
     juce::Rectangle<float> disc() const;
+    juce::Rectangle<int> captionArea() const, valueArea() const; // empty where there is no room for it
+    Floater& asFader() { fader = true; return *this; } // drawn standing, for a level
     void setCaption (const juce::String& c) { caption = c; repaint(); }
 
 private:
-    bool compact() const { return caption.isNotEmpty() && getHeight() < 54; } // one line of text: the caption, or the value under the mouse
-    bool flat() const { return caption.isNotEmpty() && getHeight() < 40; }      // too low for a disc: a field, its modulations side by side under it
+    bool beside() const { return ! fader && caption.isNotEmpty() && getHeight() >= 28 && getWidth() >= 76 && getWidth() * 10 >= getHeight() * 16; }
+    bool compact() const { return ! fader && caption.isNotEmpty() && ! beside() && getHeight() < 54; } // one line of text: the caption, or the value under the mouse
+    bool flat() const { return ! fader && caption.isNotEmpty() && ! beside() && getHeight() < 40; }    // too low for a knob: a field, its modulations side by side under it
+    juce::Colour colour() const { return heard ? parameterColour (param.index) : theme::dim; }
+    float ring (int count) const;         // between two bands
     void paintField (juce::Graphics&);
+    void paintFader (juce::Graphics&, float strength);
+    void paintKnob (juce::Graphics&, float strength);
     void tick() override;
     void set (float norm);
     void editText();
@@ -40,11 +50,11 @@ private:
     juce::String caption;
     float shown = -1, live = -1, dragValue = 0;
     int version = -1, lastY = 0, line = -1;
-    bool toggled = false, overRim = false;
+    bool toggled = false, overRim = false, fader = false, heard = true;
     std::unique_ptr<Gesture> gesture;
 };
 
-// A switch bound to a parameter.
+// A switch bound to a parameter: a pill with its name beside, for what works or not, or a key that lights up.
 class Switch final : public juce::Button, private Live
 {
 public:
@@ -52,9 +62,12 @@ public:
     void paintButton (juce::Graphics&, bool over, bool down) override;
     void clicked() override;
     void mouseDown (const juce::MouseEvent&) override;
+    Switch& asPill() { pill = true; return *this; }
+    juce::Colour colour;
 private:
     void tick() override;
     Parameter& param;
+    bool pill = false;
 };
 
 // A list bound to a parameter. The wheel goes from one item to the next.
@@ -83,7 +96,8 @@ public:
     Push (juce::String text, std::function<void()> action, juce::String help = {});
     void paintButton (juce::Graphics&, bool over, bool down) override;
     bool selected = false, flat = false;
-    juce::Colour colour = theme::action;
+    juce::Colour colour = theme::accent;
+    theme::Icon icon = theme::Icon::None; // instead of the text
 };
 
 // The tab of a modulator: dragging it onto a control creates a modulation.

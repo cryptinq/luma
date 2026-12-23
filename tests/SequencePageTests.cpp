@@ -4,7 +4,7 @@
 #include "plugin/Processor.h"
 #include "state/ClipFile.h"
 #include "ui/Editor.h"
-using namespace houle;
+using namespace luma;
 
 template <typename T> static T* find (juce::Component& c)
 {
@@ -86,10 +86,10 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     drag (*roll, at (2.3f, y - 20), at (2.3f, y)); drag (*roll, at (2.3f, y), at (2.3f, y - 20)); // up and down again
     { // out and back in one gesture: where it was
         const Clip was = clip();
-        const auto from = at (2.3f, y - 20), far = at (3.1f, y + 20);
-        roll->mouseDown (event (*roll, from, from)); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was));
+        const auto from = at (2.3f, y - 20), farther = at (3.1f, y + 20);
+        roll->mouseDown (event (*roll, from, from)); roll->mouseDrag (event (*roll, from, farther)); CHECK (! (clip() == was));
         editor.frame(); roll->mouseDrag (event (*roll, from, from)); CHECK (clip() == was);
-        editor.frame(); roll->mouseDrag (event (*roll, from, far)); CHECK (! (clip() == was)); roll->mouseDrag (event (*roll, from, from)); roll->mouseUp (event (*roll, from, from));
+        editor.frame(); roll->mouseDrag (event (*roll, from, farther)); CHECK (! (clip() == was)); roll->mouseDrag (event (*roll, from, from)); roll->mouseUp (event (*roll, from, from));
         CHECK (clip() == was);
     }
 
@@ -133,11 +133,34 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     // The window is closed while the clip gets longer and longer: it loops again.
     p.setParam (P::clip (1, P::ClipShift), 0.5f); p.setParam (P::clip (1, P::ClipLaunch), 0);
     play (p, 1, { juce::MidiMessage::noteOff (1, 66) });
-    for (auto* c : page->getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "OVERDUB") { b->onClick(); break; }
+    for (auto* c : page->getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "Overdub") { b->onClick(); break; }
     page->record (true); play (p, 20);
     e.reset(); play (p, 2);
     float most = 0; for (int i = 0; i < 500; ++i) { play (p, 1); most = std::max (most, p.engine.player().shownPosition()); }
     CHECK (p.engine.player().shownClip() == 1); CHECK (most <= p.patch().score.clips[1]->length); CHECK (p.engine.player().recordingMode() == Player::NotRecording);
+}
+
+TEST_CASE ("Recording in a clip stops when another sound comes, which stays as it is", "[quick]")
+{
+    for (int with : { 0, 1 }) // a preset on the same clip, or on another
+    {
+        CAPTURE (with);
+        Processor p; p.prepareToPlay (48000, 480);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& editor = dynamic_cast<Editor&> (*e);
+        auto preset = p.sound(); preset.patch.name = "New"; preset.values[size_t (P::ClipSlot)] = with ? 0.0f : 2.0f / 11;
+        editor.content.showPage ("clip"); p.setParam (P::ClipSlot, 2.0f / 11); editor.frame();
+        auto* page = find<ClipPage> (editor.content); REQUIRE (page != nullptr);
+        page->record (true);
+        play (p, 5); play (p, 20, { juce::MidiMessage::noteOn (1, 64, 0.5f) }); play (p, 5, { juce::MidiMessage::noteOff (1, 64) }); editor.frame();
+        CHECK (find<PianoRoll> (*page)->recorded.size() == 1);
+        p.load (preset); editor.frame(); play (p, 2); editor.frame();
+        CHECK (p.patch() == preset.patch); CHECK (p.engine.player().recordingMode() == Player::NotRecording);
+        REQUIRE (p.undo()); CHECK (p.patch().name != "New"); // the preset was the last step
+        // And one records again.
+        editor.frame(); page->record (true); play (p, 5); play (p, 20, { juce::MidiMessage::noteOn (1, 64, 0.5f) }); play (p, 5, { juce::MidiMessage::noteOff (1, 64) });
+        page->record (false); CHECK (p.patch().score.clips[2]->notes.size() == 1);
+    }
 }
 
 TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
@@ -145,7 +168,7 @@ TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
     Processor p; std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e); editor.content.showPage ("osc"); editor.content.showModulator (Source::Lfo1); editor.frame();
     int found = 0;
-    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "SWING") ++found; for (auto* x : c.getChildren()) look (*x); };
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "Swing") ++found; for (auto* x : c.getChildren()) look (*x); };
     look (*e); CHECK (found >= 1);
 }
 

@@ -5,7 +5,7 @@
 #include <array>
 #include <atomic>
 
-namespace houle
+namespace luma
 {
 // Between the keyboard and the voices: transposition, scale, clips and arpeggiator. Everything it
 // plays is placed on the song, or on a clock of its own when the song is stopped, to the sample.

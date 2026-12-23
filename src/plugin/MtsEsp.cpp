@@ -1,7 +1,7 @@
 #include "plugin/MtsEsp.h"
 #include <MtsEspClient.h>
 
-namespace houle
+namespace luma
 {
 MtsEsp::MtsEsp() : client (MTS_RegisterClient()) {}
 MtsEsp::~MtsEsp() { MTS_DeregisterClient (client); }

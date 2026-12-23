@@ -1,26 +1,26 @@
 #include "core/Warp.h"
 #include "core/Shaper.h"
 
-namespace houle
+namespace luma
 {
 static const WarpInfo table[] = {
     { "off", "Off", "", "", 0 },
-    { "sync", "Sync", "Sync", "", 0 }, { "soft_sync", "Soft Sync", "Sync", "SOFT", 0 },
+    { "sync", "Sync", "Sync", "", 0 }, { "soft_sync", "Soft Sync", "Sync", "Soft", 0 },
     { "bend_in", "Bend +", "Phase", "", 0 }, { "bend_out", "Bend -", "Phase", "", 0 }, { "bend", "Bend +/-", "Phase", "", 0.5f },
     { "pwm", "PWM", "Phase", "", 0 }, { "asym_up", "Asym +", "Phase", "", 0 }, { "asym_down", "Asym -", "Phase", "", 0 }, { "asym", "Asym +/-", "Phase", "", 0.5f },
     { "flip", "Flip", "Phase", "", 0 }, { "mirror", "Mirror", "Phase", "", 0 },
     { "remap1", "Remap 1", "Remap", "", 0 }, { "remap2", "Remap 2 (mirrored)", "Remap", "", 0 }, { "remap3", "Remap 3 (sine)", "Remap", "", 0 }, { "remap4", "Remap 4 (x4)", "Remap", "", 0 },
     { "quantize", "Quantize", "Phase", "", 0 }, { "odd_even", "Odd/Even", "Phase", "", 0.5f },
-    { "low_pass", "Low-pass", "Filter", "RES", 1 }, { "high_pass", "High-pass", "Filter", "RES", 0 },
+    { "low_pass", "Low-pass", "Filter", "Res", 1 }, { "high_pass", "High-pass", "Filter", "Res", 0 },
     { "tube", "Tube", "Distortion", "", 0 }, { "soft", "Soft", "Distortion", "", 0 }, { "hard", "Hard", "Distortion", "", 0 }, { "diode", "Diode", "Distortion", "", 0 },
     { "fold", "Fold", "Distortion", "", 0 }, { "sine_fold", "Sine Fold", "Distortion", "", 0 }, { "rectify", "Rectify", "Distortion", "", 0 }, { "lopsided", "Lopsided", "Distortion", "", 0 },
     { "downsample", "Downsample", "Distortion", "", 0 },
-#define HOULE_NODES(kind, Name) \
+#define LUMA_NODES(kind, Name) \
     { kind "_a", Name " (Osc A)", Name, "", 0 }, { kind "_b", Name " (Osc B)", Name, "", 0 }, { kind "_c", Name " (Osc C)", Name, "", 0 }, { kind "_sub", Name " (Sub)", Name, "", 0 }, \
     { kind "_noise", Name " (Noise)", Name, "", 0 }, { kind "_filter1", Name " (Filter 1)", Name, "", 0 }, { kind "_filter2", Name " (Filter 2)", Name, "", 0 }
-    HOULE_NODES ("fm", "FM"), HOULE_NODES ("pd", "PD"), HOULE_NODES ("am", "AM"), HOULE_NODES ("rm", "RM"),
+    LUMA_NODES ("fm", "FM"), LUMA_NODES ("pd", "PD"), LUMA_NODES ("am", "AM"), LUMA_NODES ("rm", "RM"),
     { "spec_bend", "Spectral Bend +/-", "Spectral", "", 0.5f }, { "spec_shift", "Spectral Shift", "Spectral", "", 0.5f }, { "spec_smear", "Smear", "Spectral", "", 0 }, { "spec_gate", "Spectral Gate", "Spectral", "", 0 }
-#undef HOULE_NODES
+#undef LUMA_NODES
 };
 static_assert (sizeof table / sizeof *table == WarpMode::Count);
 const WarpInfo& warpInfo (int m) { return table[m >= 0 && m < WarpMode::Count ? m : 0]; }
@@ -28,7 +28,7 @@ const WarpInfo& warpInfo (int m) { return table[m >= 0 && m < WarpMode::Count ? 
 static float shaperGain (Shaper s, float a) noexcept 
 {
     if (s == Shaper::Rectify) return 1 + 2 * a;      // pushed further, a rectified wave is flat
-    return std::exp2 (6 * a) - (s == Shaper::Diode ? 0.0f : 0.9f); // almost nothing of a quiet sound goes through a diode
+    return same::exp2 (6 * a) - (s == Shaper::Diode ? 0.0f : 0.9f); // almost nothing of a quiet sound goes through a diode
 }
 using MakeUps = std::array<std::array<MakeUp, 129>, 8>;
 static const MakeUps& makeUps()
@@ -72,16 +72,16 @@ WarpCoef warpCoef (int mode, float a, double frequency, double rate) noexcept
     switch (mode)
     {
         case M::Off: return {};
-        case M::Sync: case M::SoftSync: return { std::exp2 (4 * a) };
-        case M::BendIn: case M::AsymUp: case M::Mirror: return { std::exp2 (3 * a) };
-        case M::BendOut: case M::AsymDown: return { std::exp2 (-3 * a) };
-        case M::Bend: case M::Asym: return { std::exp2 (6 * a - 3) };
+        case M::Sync: case M::SoftSync: return { same::exp2 (4 * a) };
+        case M::BendIn: case M::AsymUp: case M::Mirror: return { same::exp2 (3 * a) };
+        case M::BendOut: case M::AsymDown: return { same::exp2 (-3 * a) };
+        case M::Bend: case M::Asym: return { same::exp2 (6 * a - 3) };
         case M::Pwm: return { 1 / (1 - std::min (a, 0.98f)) };
         case M::Quantize: return { 0.5f * a * a }; // width of a stair
         case M::OddEven: return { 2 * a - 1 };
         // From one octave under the note to ten above.
-        case M::LowPass: case M::HighPass: return { float (std::tan (kPi * clamp (frequency * double (std::exp2 (11 * a - 1)), 8.0, std::min (22000.0, rate * 0.45)) / rate)) };
-        case M::Downsample: return { float (std::pow (400 / rate, double (a))) };
+        case M::LowPass: case M::HighPass: return { float (std::tan (kPi * clamp (frequency * double (same::exp2 (11 * a - 1)), 8.0, std::min (22000.0, rate * 0.45)) / rate)) };
+        case M::Downsample: return { float (same::pow (400 / rate, double (a))) };
         default: break;
     }
     if (M::isShaper (mode))

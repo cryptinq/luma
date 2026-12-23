@@ -4,7 +4,7 @@
 #include <cmath>
 #include <vector>
 
-// Measurements shared by houle-render and the tests.
+// Measurements shared by luma-render and the tests.
 namespace analysis
 {
 struct Level { double peak = 0, rms = 0, dc = 0; int nan = 0; };
@@ -32,7 +32,7 @@ inline std::vector<double> spectrum (const float* x, size_t n)
         for (int k = 0; k < 7; ++k) w += (k & 1 ? -1 : 1) * a[k] * std::cos (2 * 3.14159265358979323846 * k * double (i) / double (n));
         b[i] = std::isfinite (x[i]) ? x[i] * w : 0;
     }
-    houle::Fft (n).forward (b.data());
+    luma::Fft (n).forward (b.data());
     std::vector<double> m (n / 2);
     for (size_t i = 0; i < m.size(); ++i) m[i] = std::abs (b[i]) * 2 / (double (n) * a[0]);
     return m;
@@ -57,10 +57,10 @@ inline double peakFrequency (const std::vector<double>& m, double rate, double g
 
 inline double cents (double f, double reference) { return 1200 * std::log2 (std::max (f, 1e-9) / reference); }
 // Precise frequency of the partial within a semitone of a guess, on the longest power of two that fits.
-inline double pitch (const float* x, size_t n, double rate, double near)
+inline double pitch (const float* x, size_t n, double rate, double nearby)
 {
     size_t size = 1024; while (size * 2 <= n) size *= 2;
-    return n < size ? 0 : peakFrequency (spectrum (x, size), rate, near);
+    return n < size ? 0 : peakFrequency (spectrum (x, size), rate, nearby);
 }
 
 // Pitch by autocorrelation (via FFT), refined on the spectrum: finds weak or missing fundamentals too.
@@ -70,7 +70,7 @@ inline double fundamental (const float* x, size_t n, double rate)
     std::vector<std::complex<double>> b (size);
     double mean = 0; for (size_t i = 0; i < n; ++i) mean += x[i]; mean /= double (n);
     for (size_t i = 0; i < n; ++i) b[i] = x[i] - mean;
-    const houle::Fft f (size);
+    const luma::Fft f (size);
     f.forward (b.data());
     for (auto& c : b) c = std::norm (c);
     f.inverse (b.data());

@@ -3,11 +3,12 @@
 #include "plugin/Processor.h"
 #include "state/State.h"
 #include "state/Factory.h"
+#include "state/ModuleFile.h"
 #include "state/TableFile.h"
 #include "ui/Editor.h"
 #include <catch2/catch_approx.hpp>
 #include <random>
-using namespace houle;
+using namespace luma;
 using table::Frames;
 static constexpr int N = kFrameSize;
 
@@ -119,9 +120,9 @@ TEST_CASE ("A WAV with a clm block from another program is read as it is", "[qui
             CHECK (worst < 1e-4);
         }
     // Images of another size: each one is a cycle, brought to 2048 samples.
-    std::vector<float> small (256 * 4);
-    for (size_t i = 0; i < small.size(); ++i) small[i] = std::sin (6.2831853f * float (i % 256) / 256 * float (1 + i / 256)) * 0.9f;
-    const auto b = foreignWav (small, 256, true);
+    std::vector<float> smaller (256 * 4);
+    for (size_t i = 0; i < smaller.size(); ++i) smaller[i] = std::sin (6.2831853f * float (i % 256) / 256 * float (1 + i / 256)) * 0.9f;
+    const auto b = foreignWav (smaller, 256, true);
     const auto file = folder["small.wav"]; REQUIRE (file.replaceWithData (b.getData(), b.getSize()));
     const auto t = state::loadTable (file);
     REQUIRE (t.table); REQUIRE (t.table->frames() == 4);
@@ -524,7 +525,7 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     // "Loading..." stays until the table is there, whatever is drawn meanwhile.
     panel->stepTable (1); o.editor.frame(); if (o.now() == basic) CHECK (name->getButtonText() == "Loading...");
     REQUIRE (wait (o, [&] { return o.now() != basic; })); go (-1); CHECK (o.now() == basic);
-    std::vector<Frames> ours; // those that come with Houle are first
+    std::vector<Frames> ours; // those that come with Luma are first
     for (auto& t : factory::tables()) ours.push_back (factory::table (t.name)->source());
     for (auto& t : ours) CHECK (go (1) == t);
     CHECK (go (1) == a); CHECK (go (1) == b);
@@ -533,6 +534,114 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     CHECK (go (-1) == d); CHECK (go (-1) == d); CHECK (go (-1) == b); CHECK (go (-1) == a); CHECK (go (-1) == ours.back()); CHECK (go (-1) == ours[ours.size() - 2]); CHECK (go (1) == ours.back());
     // Quicker than the files: each click counts.
     panel->stepTable (1); panel->stepTable (1); CHECK (wait (o, [&] { return o.now() == b; }));
+}
+
+TEST_CASE ("A picture dropped on an oscillator that plays recordings becomes its wavetable", "[quick]")
+{
+    const Folder folder;
+    juce::Image i (juce::Image::RGB, 64, 8, true); for (int x = 0; x < 64; ++x) i.setPixelAt (x, x / 8, juce::Colours::white);
+    { juce::FileOutputStream o (folder["hills.png"]); REQUIRE (juce::PNGImageFormat().writeImageToStream (i, o)); }
+    const auto wanted = state::importTable (folder["hills.png"], table::Import (0)); REQUIRE (wanted.table);
+    for (int type : { P::TypeSample, P::TypeMultisample, P::TypeGranular })
+    {
+        Open o; o.editor.content.editTable (-1);
+        auto& q = o.p.parameter (P::osc (0, P::OscType)); o.p.setParam (P::osc (0, P::OscType), q.info().toNorm (float (type))); o.editor.frame();
+        auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
+        panel->loadTable ({ folder["hills.png"] }, table::Import (0)); // what the menu of the drop calls
+        CAPTURE (type); CHECK (wait (o, [&] { return q.getValue() == 0; })); CHECK (o.now() == wanted.table->source());
+        CHECK (o.p.undo()); CHECK (int (q.info().toReal (q.getValue()) + 0.5f) == type); // one step
+    }
+}
+
+TEST_CASE ("Loading does not stay written when what was there is chosen again", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100);
+    Open o; o.editor.content.editTable (-1);
+    o.p.edit ([] (Patch& q) { q.fx.slots[0].type = FxKind::Convolution; q.fx.racks[0] = { 0 }; q.fx.slots[0].impulse = Sample::room (2); q.noise = Sample::noise (0); });
+    int seen = 0;
+    const std::function<void (juce::Component&)> count = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b && b->getButtonText() == "Loading...") ++seen; for (auto* k : c.getChildren()) count (*k); };
+    const auto written = [&] { seen = 0; count (o.editor.content); return seen; };
+    const auto end = [&] { REQUIRE (wait (o, [&] { return ! o.editor.content.ui.working(); })); o.editor.frame(); };
+    o.editor.content.showPage ("osc"); o.editor.frame();
+    auto* noise = part<NoisePanel> (o.editor.content, ""); REQUIRE (noise != nullptr);
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); CHECK (written() == 1);
+    noise->useNoise (0); end(); CHECK (written() == 0); CHECK (o.p.patch().noise == Sample::noise (0));
+    o.editor.content.showPage ("fx"); o.editor.frame();
+    EffectPanel* fx = nullptr; const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* x = dynamic_cast<EffectPanel*> (&c)) fx = x; for (auto* k : c.getChildren()) look (*k); };
+    look (o.editor.content); REQUIRE (fx != nullptr);
+    fx->loadImpulse (folder["long.wav"]); CHECK (written() == 1);
+    fx->useRoom (2); end(); CHECK (written() == 0); CHECK (o.p.patch().fx.slots[0].impulse == Sample::room (2));
+}
+
+TEST_CASE ("What loads arrives where it was asked for, even out of sight", "[quick]")
+{
+    const Folder folder;
+    const UserFolder user (folder.at); // the presets of modules go there
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100); floatWav (folder["short.wav"], tone (100, 48000, 4800), 48000);
+    Open o; auto& ui = o.editor.content.ui;
+    const auto end = [&] { REQUIRE (wait (o, [&] { return ! ui.working(); })); o.editor.frame(); };
+    const auto name = [&] (size_t osc) { return o.p.patch().tables[osc]->name(); };
+    for (bool listens : { false, true })
+    {
+        CAPTURE (listens); o.p.initialise(); o.editor.content.editTable (0); o.editor.frame();
+        const auto before = o.now();
+        if (listens) { o.p.setParam (P::osc (0, P::warp (0, P::WarpKind)), 0.1f); o.t.capture (true); } else o.t.import ({ folder["long.wav"] }, table::Import::Estimate);
+        CHECK (ui.working());
+        o.editor.content.editTable (1); o.t.import ({ folder["short.wav"] }, table::Import::Count); end();
+        CHECK (name (1) == "short"); CHECK (o.now() != before); if (! listens) CHECK (name (0) == "long");
+    }
+    // The response of an effect, while another rack is shown.
+    o.editor.content.editTable (-1);
+    o.p.edit ([] (Patch& q) { q.fx.slots[0].type = FxKind::Convolution; q.fx.racks[0] = { 0 }; q.fx.slots[0].impulse = Sample::room (2); });
+    o.editor.content.showPage ("fx"); o.editor.frame();
+    juce::Component::SafePointer<EffectPanel> fx; const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* x = dynamic_cast<EffectPanel*> (&c)) fx = x; for (auto* k : c.getChildren()) look (*k); };
+    look (o.editor.content); REQUIRE (fx != nullptr); REQUIRE (ui.showRack);
+    fx->loadImpulse (folder["long.wav"]); ui.showRack (1); o.editor.frame(); CHECK (fx == nullptr);
+    end(); CHECK (o.p.patch().fx.slots[0].impulse->name() == "long");
+
+    // Adding the effect is undone before its response has come: nothing is written there, and it can be redone.
+    const Sound withPreset = o.p.sound(); const auto kept = state::moduleFolder (module::Fx1, FxKind::Convolution).getChildFile ("Kept.luma"); REQUIRE (state::saveModule (kept, withPreset, module::Fx1).wasOk());
+    for (int way : { 0, 1, 2 }) // a response; the same, then another effect in the same place; a preset of the module
+    {
+        CAPTURE (way); o.p.initialise(); ui.showRack (0); o.editor.frame();
+        const int slot = module::addEffect (o.p, {}, FxKind::Convolution); REQUIRE (slot >= 0); o.editor.frame(); fx = nullptr; look (o.editor.content); REQUIRE (fx != nullptr);
+        if (way == 2) loadModulePreset (ui, module::Fx1 + slot, kept, o.editor); else fx->loadImpulse (folder["long.wav"]);
+        REQUIRE (o.p.undo()); o.editor.frame();
+        if (way == 1) REQUIRE (module::addEffect (o.p, {}, FxKind::Convolution) == slot);
+        const auto then = o.p.patch(); end(); CHECK (o.p.patch() == then);
+        if (way == 1) continue;
+        CHECK (o.p.canRedo()); REQUIRE (o.p.redo()); CHECK (o.p.patch().fx.slots[size_t (slot)].type == FxKind::Convolution);
+    }
+    // One image dropped on a table, and a long formula, while another oscillator is shown.
+    o.p.initialise(); o.editor.content.showPage ("osc"); o.editor.content.editTable (0); o.t.import ({ folder["long.wav"] }, table::Import::Estimate); end();
+    const auto first = o.p.patch().tables[0]; REQUIRE (first->frames() > 1);
+    o.t.replaceImage (folder["short.wav"], 1); o.editor.content.editTable (1); o.editor.frame(); end();
+    const auto second = o.p.patch().tables[0]; CHECK (second != first); CHECK (second->frames() == first->frames()); CHECK (second->source() != first->source());
+    o.editor.content.editTable (0); o.editor.frame(); REQUIRE (o.t.applyFormula ("z = sin(2*pi*w + 6*y * sin(4*pi*w))")); const bool later = ui.working();
+    o.editor.content.editTable (1); o.t.import ({ folder["short.wav"] }, table::Import::Count); end(); CHECK (later); CHECK (o.p.patch().tables[0] != second); CHECK (name (1) == "short");
+}
+
+TEST_CASE ("What was still loading when a preset came does not change it", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100);
+    Open o;
+    Sound preset = o.p.sound(); preset.patch.name = "New"; preset.patch.tables[0] = Wavetable::create ("Its own", anyFrames (2, 9)); preset.patch.noise = Sample::noise (3);
+    const auto quiet = [&] { CHECK (o.editor.content.ui.working()); CHECK (wait (o, [&] { return ! o.editor.content.ui.working(); })); o.editor.frame(); };
+    const auto same = [&] { const auto s = o.p.sound(); CHECK (s.patch == preset.patch); CHECK (s.values == preset.values); };
+    auto* noise = part<NoisePanel> (o.editor.content, ""); REQUIRE (noise != nullptr);
+    auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
+    o.t.import ({ folder["long.wav"] }, table::Import::Estimate); o.p.load (preset); quiet(); same();
+    o.t.capture (true); o.p.load (preset); quiet(); same();
+    o.editor.content.editTable (-1);
+    panel->loadTable ({ folder["long.wav"] }, table::Import::Estimate); o.p.load (preset); o.editor.frame();
+    CHECK (part<juce::Button> (*panel, "Wavetable")->getButtonText() == "Its own"); // at once
+    quiet(); same(); CHECK (part<juce::Button> (*panel, "Wavetable")->getButtonText() == "Its own");
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.load (preset); quiet(); same();
+    // The project of the host, and undo of a preset, are other sounds too. An ordinary change is not.
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.setSound (preset); quiet(); same();
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.setParam (P::Amp, 0.3f); CHECK (wait (o, [&] { return o.p.patch().noise->name() == "long"; }));
 }
 
 TEST_CASE ("A sound dropped on an oscillator is cut at the size typed next", "[quick]")

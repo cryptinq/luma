@@ -5,7 +5,7 @@
 #include <cstring>
 #include <cstdlib>
 
-namespace houle::table
+namespace luma::table
 {
 namespace
 {
@@ -126,13 +126,13 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     {
         // Short looks at the sound: band k becomes harmonic k.
         const int m = 256 << (int (how) - int (Import::Fft256)), count = clamp (int (std::ceil (n / (m / 2))), 1, kMaxFrames);
-        const Fft small { size_t (m) }, whole { size_t (N) };
+        const Fft smaller { size_t (m) }, whole { size_t (N) };
         for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double start = count > 1 ? (n - m) * k / (count - 1) : (n - m) / 2;
             std::vector<Fft::C> s (size_t (m), 0), t (size_t (N), 0);
             for (int i = 0; i < m; ++i) { const int at = int (start) + i; if (at >= 0 && at < int (n)) s[size_t (i)] = double (x[size_t (at)]) * (0.5 - 0.5 * std::cos (2 * kPi * i / m)) * 2; }
-            small.forward (s.data());
+            smaller.forward (s.data());
             for (int h = 1; h < m / 2; ++h) { t[size_t (h)] = s[size_t (h)] * double (N) / double (m); t[size_t (N - h)] = std::conj (t[size_t (h)]); }
             whole.inverse (t.data());
             for (auto& c : t) r.frames.push_back (float (c.real()));
@@ -287,7 +287,7 @@ double sizeFromText (const std::string& given, double rate)
     if (below) ++i;
     if (i + 1 != t.size() || t[i] < '0' || t[i] > '9') return 0;
     const int octave = below ? '0' - t[i] : t[i] - '0';
-    return rate / (440 * std::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Houle
+    return rate / (440 * same::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Luma
 }
 
 std::vector<unsigned char> toWav (const Frames& f)
@@ -295,7 +295,7 @@ std::vector<unsigned char> toWav (const Frames& f)
     std::vector<unsigned char> o;
     const auto word = [&] (uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) o.push_back ((unsigned char) (v >> (8 * i))); };
     const auto text = [&] (const char* t) { o.insert (o.end(), t, t + std::strlen (t)); };
-    const char* clm = "<!>2048 00000000 wavetable (Houle)";
+    const char* clm = "<!>2048 00000000 wavetable (Luma)";
     const uint32_t clmSize = uint32_t (std::strlen (clm)), dataSize = uint32_t (f.size() * 4), samples = uint32_t (f.size());
     text ("RIFF"); word (4 + (8 + 18) + (8 + 4) + (8 + clmSize + clmSize % 2) + (8 + dataSize), 4); text ("WAVE");
     text ("fmt "); word (18, 4); word (3, 2); word (1, 2); word (44100, 4); word (44100 * 4, 4); word (4, 2); word (32, 2); word (0, 2);

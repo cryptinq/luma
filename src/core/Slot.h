@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // Hands a prepared object (wavetable, sample, modulation plan…) to the audio thread without a lock.
 // The audio thread announces what it uses (a hazard pointer) and never frees anything: objects are

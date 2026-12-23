@@ -6,7 +6,7 @@
 #include "state/TableFile.h"
 #include "plugin/Processor.h"
 
-namespace houle::state
+namespace luma::state
 {
 using juce::var;
 using Object = juce::DynamicObject;
@@ -158,19 +158,19 @@ bool textToShape (const juce::String& t, Shape& s)
 }
 juce::File userFolder()
 {
-    if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
+    if (const auto d = juce::SystemStats::getEnvironmentVariable ("LUMA_USER_DIR", {}); d.isNotEmpty()) return juce::File (d);
     if (const auto p = preferences(); p.content.isNotEmpty()) return juce::File (p.content);
     return usualFolder();
 }
 juce::File usualFolder()
 {
 #if JUCE_MAC
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (HOULE_NAME);
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (LUMA_NAME);
 #elif JUCE_LINUX || JUCE_BSD
     const auto data = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
-    return (data.isNotEmpty() ? juce::File (data) : juce::File ("~/.local/share")).getChildFile (juce::String (HOULE_NAME).toLowerCase());
+    return (data.isNotEmpty() ? juce::File (data) : juce::File ("~/.local/share")).getChildFile (juce::String (LUMA_NAME).toLowerCase());
 #else
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (HOULE_NAME);
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (LUMA_NAME);
 #endif
 }
 
@@ -383,7 +383,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
     if (! computed && ! extras.embed && p.noise)
         noiseFile = fileOfSample ("Noises", *p.noise);
     if (noiseFile.isNotEmpty()) root->setProperty ("noiseFile", noiseFile);
-    // Those that come with Houle are only named.
+    // Those that come with Luma are only named.
     std::array<bool, P::numOscs> named {};
     juce::Array<var> tables;
     for (size_t i = 0; i < p.tables.size(); ++i)
@@ -443,7 +443,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 
     const auto json = juce::JSON::toString (rootVar, true, 17);
     juce::MemoryOutputStream s (out, false);
-    s.write ("HOUL", 4);
+    s.write ("LUMA", 4);
     s.writeInt (formatVersion);
     const auto about = writeAbout (p);
     chunk (s, "META", about.toRawUTF8(), about.getNumBytesAsUTF8());
@@ -471,7 +471,7 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
 
 bool read (const void* data, int size, Sound& sound, Extras& extras)
 {
-    if (data == nullptr || size < 8 || std::memcmp (data, "HOUL", 4) != 0) return false;
+    if (data == nullptr || size < 8 || ! isOurs (data)) return false;
     juce::MemoryInputStream s (data, size_t (size), false);
     s.skipNextBytes (8);
     var root;

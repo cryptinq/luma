@@ -1,10 +1,10 @@
 # The only place where the product's name, publisher and identifiers are defined.
 # Freeze them before the first public release: changing them later breaks users' projects.
-set(HOULE_NAME              "Houle")
-set(HOULE_COMPANY           "Houle Project")
-set(HOULE_BUNDLE_ID         "org.houleproject.houle")
-set(HOULE_MANUFACTURER_CODE "Houl")
-set(HOULE_PLUGIN_CODE       "Hou1")
-set(HOULE_URL               "")
-set(HOULE_PRESET_EXTENSION  "houle")
-set(HOULE_VERSION           "1.0.0")
+set(LUMA_NAME              "Luma")
+set(LUMA_COMPANY           "Luma Project")
+set(LUMA_BUNDLE_ID         "org.lumaproject.luma")
+set(LUMA_MANUFACTURER_CODE "Luma")
+set(LUMA_PLUGIN_CODE       "Lum1")
+set(LUMA_URL               "")
+set(LUMA_PRESET_EXTENSION  "luma")
+set(LUMA_VERSION           "1.0.0")

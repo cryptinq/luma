@@ -1,6 +1,6 @@
 #include "core/FxParts.h"
 
-namespace houle
+namespace luma
 {
 using namespace FxP;
 namespace
@@ -22,8 +22,8 @@ private:
     {
         threshold.to (p[CompThreshold], n, fresh);
         slope.to (p[CompRatio] >= 99.5f ? 1 : 1 - 1 / p[CompRatio], n, fresh);
-        attack = 1 - std::exp (-1 / float (fs * double (p[CompAttack])));
-        release = 1 - std::exp (-1 / float (fs * double (p[CompRelease])));
+        attack = 1 - same::exp (-1 / float (fs * double (p[CompAttack])));
+        release = 1 - same::exp (-1 / float (fs * double (p[CompRelease])));
         gain.to (dbToGain (p[CompGain]), n, fresh);
         up.to (p[CompUp], n, fresh);
         const float goal = p[CompBands], most = float (n) / float (fs * 0.02); // see render()
@@ -46,13 +46,13 @@ private:
     }
     V squeeze (Band& b, V x, float t, float s, float raise) noexcept
     {
-        const float db = 20 * std::log10 (std::max (peak (x), 1e-6f)), over = db - t;
+        const float db = 20 * same::log10 (std::max (peak (x), 1e-6f)), over = db - t;
         // A knee of 6 dB. Above the threshold the level comes down, below it is lifted.
         const float above = over > 3 ? over : over > -3 ? (over + 3) * (over + 3) / 12 : 0, below = -over > 3 ? -over : -over > -3 ? (3 - over) * (3 - over) / 12 : 0;
         float want = -above * s;
         if (raise > 0) want += std::min (below * s, 36.0f) * raise * clamp ((db + 90) / 30, 0.0f, 1.0f); // silence stays silent
         b.change += (want - b.change) * (want < b.change ? attack : release);
-        return x * std::exp (b.change * 0.11512925f);
+        return x * same::exp (b.change * 0.11512925f);
     }
     void render (float* l, float* r, int n) noexcept override
     {
@@ -89,7 +89,7 @@ struct EqBand
     static EqBand make (int kind, bool top, float hz, float q, float db, double rate) noexcept
     {
         EqBand b;
-        const float a = std::pow (10.0f, db / 40);
+        const float a = same::pow (10.0f, db / 40);
         b.g = Svf::warp (hz, rate); b.k = 1 / q;
         if (kind == 1) { b.k = 1 / (q * a); b.m1 = b.k * (a * a - 1); return b; }                 // bell
         if (kind == 2) { if (top) { b.m0 = 0; b.m2 = 1; } else { b.m1 = -b.k; b.m2 = -1; } return b; } // cut
@@ -166,7 +166,7 @@ void eqResponse (const float* p, double rate, const float* f, float* db, int cou
             const auto e = EqBand::make (int (q[EqLowKind]), b == 1, q[EqLowFreq], q[EqLowQ], q[EqLowGain], rate);
             const double t = double (Svf::warp (f[i], rate)) / double (e.g), re = 1 - t * t, im = double (e.k) * t, norm = re * re + im * im; // low = 1 / (1 + kjt - t²), band = jt · low
             const double lr = re / norm, li = -im / norm, a = double (e.m0) + double (e.m2) * lr - double (e.m1) * t * li, c = double (e.m2) * li + double (e.m1) * t * lr;
-            total += 10 * std::log10 (std::max (1e-30, a * a + c * c));
+            total += 10 * same::log10 (std::max (1e-30, a * a + c * c));
         }
         db[i] = float (total);
     }

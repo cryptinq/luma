@@ -1,6 +1,6 @@
 #include "Helpers.h"
 #include "core/Kernels.h"
-using namespace houle;
+using namespace luma;
 
 static void saw (Engine& e) { set (e, "osc_a_position", 2.0f / 7); set (e, "osc_a_phase_random", 0); set (e, "polyphony", 8); }
 
@@ -103,6 +103,12 @@ TEST_CASE ("The audio thread neither allocates, frees nor locks", "[quick]")
         const int before = AudioThreadScope::violations();
         { const AudioThreadScope s; char* volatile p = new char[64]; delete[] p; }
         REQUIRE (AudioThreadScope::violations() > before);
+       #if defined(__linux__) && ! defined(__SANITIZE_ADDRESS__) && ! defined(__SANITIZE_THREAD__)
+        // and what is made on first use, where another thread may have to be waited for
+        const int then = AudioThreadScope::violations();
+        { const AudioThreadScope s; static const int once = std::rand(); volatile int x = once; (void) x; }
+        REQUIRE (AudioThreadScope::violations() > then);
+       #endif
     }
     const int before = AudioThreadScope::violations();
     Engine e;
@@ -122,6 +128,28 @@ TEST_CASE ("SIMD versions agree", "[quick]")
     kernels().readRow (t->row (2, 1), Wavetable::bits (1), ph.data(), 0.3f, 0.01f, a.data(), 99);
     baseKernels().readRow (t->row (2, 1), Wavetable::bits (1), ph.data(), 0.3f, 0.01f, b.data(), 99);
     CHECK (analysis::differenceDb (a, b) < -115);
+
+    // A recording, both sides at once: sums of 8 products, against the same thing written plainly.
+    alignas (32) float curves[6 * 8]; std::vector<float> x (80), y (80);
+    for (int i = 0; i < 48; ++i) curves[i] = float (std::sin (i * 1.7)); for (size_t i = 0; i < 80; ++i) { x[i] = float (std::sin (double (i))); y[i] = float (std::cos (double (i) * 0.7)); }
+    std::vector<float> l (60), r (60), l2 (60), r2 (60), l3 (60), r3 (60);
+    for (const double from : { -3.3, 1.3, 57.0 }) // out at both ends, always inside, backwards
+    {
+    double at = from, step = from < 0 ? 1.3 : from < 2 ? 0.8 : -0.9;
+    const auto read = [&] (const Kernels& k, std::vector<float>& u, std::vector<float>& v) { k.readPair (curves, 4, x.data() + 8, y.data() + 8, 60, 1, at, step, 0.001, nullptr, 0, u.data(), v.data(), 59); };
+    for (auto* v : { &l, &r, &l2, &r2, &l3, &r3 }) std::fill (v->begin(), v->end(), 0.0f);
+    read (kernels(), l, r); read (baseKernels(), l2, r2);
+    for (size_t j = 0; j < 59; ++j, at += step, step += 0.001)
+    {
+        if (at < 0 || at > 60) continue;
+        const int i = int (at); const double f = (at - i) * 4; const int q = int (f);
+        double s = 0, z = 0;
+        for (int k = 0; k < 8; ++k) { const double w = double (curves[q * 8 + k]) + (double (curves[q * 8 + 8 + k]) - double (curves[q * 8 + k])) * (f - q); s += w * double (x[size_t (8 + i - 3 + k)]); z += w * double (y[size_t (8 + i - 3 + k)]); }
+        l3[j] = float (s); r3[j] = float (z);
+    }
+    for (const auto* one : { &l, &l2 }) CHECK (analysis::differenceDb (*one, l3) < -110);
+    for (const auto* one : { &r, &r2 }) CHECK (analysis::differenceDb (*one, r3) < -110);
+    }
 }
 
 TEST_CASE ("Notes start and stop on their sample", "[quick]")
@@ -140,6 +168,34 @@ TEST_CASE ("Notes start and stop on their sample", "[quick]")
         while (first < 2048 && l[size_t (first)] == 0) ++first;
         CHECK (first == at);
     }
+}
+
+TEST_CASE ("The quality changes in the middle of a step: nothing glides past its goal", "[quick]")
+{
+    // The step was prepared for one sample per sample: with four, its gains and its pitch went on four times too far.
+    const auto loudest = [] (bool change)
+    {
+        Engine e;
+        saw (e);
+        set (e, "quality", 0); set (e, "env1_attack", 0);
+        e.prepare (48000);
+        std::vector<float> l (64), r (64);
+        const MidiEvent on { 0, 0x90, 93, 127 };
+        float top = 0;
+        e.process (l.data(), r.data(), 64, nullptr, 0, {});
+        for (int k = 0; k < 40; ++k)
+        {
+            e.process (l.data(), r.data(), k == 0 ? 2 : 15, &on, k == 0 ? 1 : 0, {});
+            if (k == 0 && change) set (e, "quality", 2);
+            for (int i = 0; i < 15; ++i) top = std::max (top, std::fabs (l[size_t (i)]));
+            std::fill (l.begin(), l.end(), 0.0f);
+        }
+        return top;
+    };
+    const float still = loudest (false), changed = loudest (true);
+    CAPTURE (still, changed);
+    CHECK (still > 0.01f);
+    CHECK (changed < still * 1.5f);
 }
 
 TEST_CASE ("Held at every rate and size, changed on the fly: in tune and never stuck")

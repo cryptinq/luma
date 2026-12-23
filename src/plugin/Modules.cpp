@@ -2,7 +2,7 @@
 #include "core/Warp.h"
 #include "plugin/Processor.h"
 
-namespace houle::module
+namespace luma::module
 {
 const char* name (int m)
 {
@@ -61,8 +61,13 @@ Copy copy (const Sound& s, int m)
     else if (m >= Clip1) c.clip = patch.score.clips[size_t (m - Clip1)];
     else if (m >= Arp1) c.pattern = patch.score.patterns[size_t (m - Arp1)];
     else if (m >= Lfo1) { c.curves[0] = patch.lfos[size_t (m - Lfo1)]; c.path = patch.paths[size_t (m - Lfo1)]; }
-    for (int i = 0; i < P::numRoutes; ++i)
-        if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) c.lines.push_back ({ r, s.values[size_t (P::matrix (i))], r.dest - first (m) });
+    std::vector<int> from;
+    const auto take = [&] (int i, int offset, int drives) { from.push_back (i); c.lines.push_back ({ patch.routes[size_t (i)], s.values[size_t (P::matrix (i))], offset, drives }); };
+    for (int i = 0; i < P::numRoutes; ++i) if (const auto& r = patch.routes[size_t (i)]; r.used() && within (m, r.dest)) take (i, r.dest - first (m), -1);
+    // And what drives the amounts of those.
+    for (size_t k = 0; k < from.size(); ++k)
+        for (int i = 0; i < P::numRoutes; ++i)
+            if (const auto& r = patch.routes[size_t (i)]; r.used() && r.dest == P::matrix (from[k]) && std::find (from.begin(), from.end(), i) == from.end()) take (i, 0, int (k));
     return c;
 }
 
@@ -75,6 +80,7 @@ bool takes (const Processor& p, int m, const Copy& c)
 void paste (Processor& p, int m, const Copy& c, bool withModulations)
 {
     if (! takes (p, m, c)) return;
+    p.replaced (m);
     p.beginEdit();
     const EffectsHeld held (p);
     if (m >= Fx1) // the lanes that go take what they hold with them
@@ -108,18 +114,22 @@ void paste (Processor& p, int m, const Copy& c, bool withModulations)
             else if (node == m) p.setParam (P::osc (m, P::warp (s, P::WarpKind)), warpNorm (listening (mode, c.from)));
         }
     if (withModulations)
+    {
+        std::vector<int> made;
         for (const auto& l : c.lines)
         {
-            const int line = p.addRoute (l.route.source, first (m) + l.offset);
-            if (line < 0) break;
-            p.edit ([&] (Patch& q) { auto& r = q.routes[size_t (line)]; r = l.route; r.dest = first (m) + l.offset; });
-            p.setParam (P::matrix (line), l.amount);
+            auto r = l.route;
+            const int driven = l.drives < 0 ? 0 : made[size_t (l.drives)];
+            r.dest = l.drives < 0 ? first (m) + l.offset : P::matrix (driven);
+            made.push_back (driven < 0 ? -1 : p.addRoute (r, l.amount)); // -1: no line is left
         }
+    }
     p.endEdit();
 }
 
 void initialise (Processor& p, int m)
 {
+    p.replaced (m);
     p.beginEdit();
     const auto old = p.patch();
     for (int i = 0; i < P::numRoutes; ++i) if (old.routes[size_t (i)].used() && within (m, old.routes[size_t (i)].dest)) p.removeRoute (i);
@@ -140,9 +150,21 @@ void initialise (Processor& p, int m)
     p.endEdit();
 }
 
+// The automations of the clips follow what they move.
+template <typename F> static void moveLanes (Patch& q, const F& moved)
+{
+    for (auto& c : q.score.clips)
+        if (c && std::any_of (c->lanes.begin(), c->lanes.end(), [&] (const Lane& l) { return moved (l.target) != l.target; }))
+        {
+            auto n = std::make_shared<Clip> (*c);
+            for (auto& l : n->lanes) l.target = moved (l.target);
+            c = n;
+        }
+}
 void swapOscs (Processor& p, int a, int b)
 {
     if (a == b || ! alike (a, b) || a > OscC) return;
+    p.replaced (a); p.replaced (b);
     p.beginEdit();
     const auto x = copy (p, a), y = copy (p, b);
     for (int i = 0; i < P::OscParams; ++i) { p.setParam (P::osc (a, i), y.values[size_t (i)]); p.setParam (P::osc (b, i), x.values[size_t (i)]); }
@@ -151,19 +173,28 @@ void swapOscs (Processor& p, int a, int b)
         const float v = p.parameter (P::strip (a, i)).getValue();
         p.setParam (P::strip (a, i), p.parameter (P::strip (b, i)).getValue()); p.setParam (P::strip (b, i), v);
     }
+    for (int i = 0; i < P::ZoneParams; ++i) // and the keys and velocities it plays
+    {
+        const float v = p.parameter (P::zone (a, i)).getValue();
+        p.setParam (P::zone (a, i), p.parameter (P::zone (b, i)).getValue()); p.setParam (P::zone (b, i), v);
+    }
     const auto other = [&] (int v, int base) { return v == base + a ? base + b : v == base + b ? base + a : v; };
+    const auto moved = [&] (int d) // where a parameter goes
+    {
+        return within (a, d) ? d + first (b) - first (a) : within (b, d) ? d + first (a) - first (b)
+             : d >= P::zone (a, 0) && d < P::zone (a, P::ZoneParams) ? d + P::zone (b, 0) - P::zone (a, 0) : d >= P::zone (b, 0) && d < P::zone (b, P::ZoneParams) ? d + P::zone (a, 0) - P::zone (b, 0)
+             : P::stripOf (d) == a ? d + P::strip (b, 0) - P::strip (a, 0) : P::stripOf (d) == b ? d + P::strip (a, 0) - P::strip (b, 0) : d;
+    };
     p.edit ([&] (Patch& q)
     {
         std::swap (q.tables[size_t (a)], q.tables[size_t (b)]); std::swap (q.recordings[size_t (a)], q.recordings[size_t (b)]);
         for (size_t s = 0; s < 2; ++s) std::swap (q.remaps[size_t (a) * 2 + s], q.remaps[size_t (b) * 2 + s]);
         for (auto& r : q.routes)
         {
-            if (within (a, r.dest)) r.dest += first (b) - first (a);
-            else if (within (b, r.dest)) r.dest += first (a) - first (b);
-            else if (P::stripOf (r.dest) == a) r.dest += P::strip (b, 0) - P::strip (a, 0);
-            else if (P::stripOf (r.dest) == b) r.dest += P::strip (a, 0) - P::strip (b, 0);
+            r.dest = moved (r.dest);
             r.source = other (r.source, Source::OscA); r.aux = other (r.aux, Source::OscA);
         }
+        moveLanes (q, moved);
     });
     for (int o = 0; o < P::numOscs; ++o)
         for (int s = 0; s < 2; ++s)
@@ -184,11 +215,9 @@ void swapWarps (Processor& p, int osc)
     p.edit ([&] (Patch& q)
     {
         std::swap (q.remaps[size_t (osc) * 2], q.remaps[size_t (osc) * 2 + 1]);
-        for (auto& r : q.routes)
-        {
-            if (r.dest >= one && r.dest < two) r.dest += P::WarpParams;
-            else if (r.dest >= two && r.dest < two + P::WarpParams) r.dest -= P::WarpParams;
-        }
+        const auto moved = [&] (int d) { return d >= one && d < two ? d + P::WarpParams : d >= two && d < two + P::WarpParams ? d - P::WarpParams : d; };
+        for (auto& r : q.routes) r.dest = moved (r.dest);
+        moveLanes (q, moved);
     });
     p.endEdit();
 }
@@ -215,6 +244,7 @@ int addEffect (Processor& p, const Place& place, int type, int at)
     const auto now = p.patch();
     for (int i = 0; i < kFxSlots && slot < 0; ++i) if (now.fx.slots[size_t (i)].type < 0) slot = i;
     if (slot < 0 || type < 0 || type >= FxKind::Count || (place.splitter >= 0 && fxLanes (type) > 0)) return -1;
+    p.replaced (Fx1 + slot); // what was loading for the one that was there is not for this one
     p.beginEdit();
     const EffectsHeld held (p);
     for (int i = 0; i < P::numRoutes; ++i) if (now.routes[size_t (i)].used() && within (Fx1 + slot, now.routes[size_t (i)].dest)) p.removeRoute (i);
@@ -230,6 +260,7 @@ int addEffect (Processor& p, const Place& place, int type, int at)
 }
 void removeEffect (Processor& p, int slot)
 {
+    p.replaced (Fx1 + slot);
     p.beginEdit();
     const auto old = p.patch();
     for (auto& lane : old.fx.slots[size_t (slot)].lanes) for (int child : lane) removeEffect (p, child);

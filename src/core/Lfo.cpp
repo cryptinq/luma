@@ -1,7 +1,7 @@
 #include "core/Lfo.h"
 #include "core/Envelope.h"
 
-namespace houle
+namespace luma
 {
 float Shape::at (float x) const
 {
@@ -55,15 +55,15 @@ std::vector<PathPoint> Path::line (int each) const
 LfoCurves::LfoCurves (const Path& p)
 {
     const auto v = p.line();
-    std::vector<double> far (std::max<size_t> (1, v.size()));
-    for (size_t i = 1; i < v.size(); ++i) far[i] = far[i - 1] + std::hypot (double (v[i].x - v[i - 1].x), double (v[i].y - v[i - 1].y));
+    std::vector<double> farther (std::max<size_t> (1, v.size()));
+    for (size_t i = 1; i < v.size(); ++i) farther[i] = farther[i - 1] + std::hypot (double (v[i].x - v[i - 1].x), double (v[i].y - v[i - 1].y));
     size_t k = 0;
     for (int i = 0; i <= ShapeTable::size; ++i)
     {
-        const double d = far.back() * i / ShapeTable::size;
-        while (k + 2 < v.size() && far[k + 1] < d) ++k;
+        const double d = farther.back() * i / ShapeTable::size;
+        while (k + 2 < v.size() && farther[k + 1] < d) ++k;
         PathPoint q = v.empty() ? PathPoint() : v[std::min (k, v.size() - 1)];
-        if (k + 1 < v.size() && far[k + 1] > far[k]) { const float t = float (clamp ((d - far[k]) / (far[k + 1] - far[k]), 0.0, 1.0)); q.x += (v[k + 1].x - q.x) * t; q.y += (v[k + 1].y - q.y) * t; }
+        if (k + 1 < v.size() && farther[k + 1] > farther[k]) { const float t = float (clamp ((d - farther[k]) / (farther[k + 1] - farther[k]), 0.0, 1.0)); q.x += (v[k + 1].x - q.x) * t; q.y += (v[k + 1].y - q.y) * t; }
         x.y[size_t (i)] = q.x; y.y[size_t (i)] = q.y;
     }
     x.y[size_t (ShapeTable::size + 1)] = x.y[size_t (ShapeTable::size)]; y.y[size_t (ShapeTable::size + 1)] = y.y[size_t (ShapeTable::size)];

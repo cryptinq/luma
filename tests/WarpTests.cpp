@@ -1,7 +1,7 @@
 #include "Helpers.h"
 #include <catch2/catch_approx.hpp>
 #include <functional>
-using namespace houle;
+using namespace luma;
 
 static int warpNamed (const std::string& id) { for (int m = 0; m < WarpMode::Count; ++m) if (id == warpInfo (m).id) return m; return -1; }
 static void useWarp (Engine& e, const char* osc, int slot, const std::string& mode, float amount)

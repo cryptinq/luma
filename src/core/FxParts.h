@@ -2,7 +2,7 @@
 #include "core/Fx.h"
 #include "core/Pages.h"
 
-namespace houle
+namespace luma
 {
 inline V vtanh (V x) noexcept { return { std::tanh (x.l), std::tanh (x.r) }; }
 inline float smooth (float x) noexcept { return x * x * (3 - 2 * x); } // a fade without corners
@@ -54,7 +54,7 @@ struct OnePole // low-pass
 {
     V s;
     V tick (V x, float a) noexcept { s = s + (x - s) * a; return s; }
-    static float coef (float hz, double rate) noexcept { return 1 - std::exp (-2 * float (kPi) * std::min (hz, float (rate) * 0.49f) / float (rate)); }
+    static float coef (float hz, double rate) noexcept { return 1 - same::exp (-2 * float (kPi) * std::min (hz, float (rate) * 0.49f) / float (rate)); }
 };
 
 // The oscillator of flangers, phasers and choruses. In tempo, it leans on the position of the song, so

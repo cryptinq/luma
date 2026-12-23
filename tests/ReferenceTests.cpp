@@ -3,11 +3,11 @@
 #include "plugin/Processor.h"
 #include "state/Factory.h"
 #include <juce_audio_formats/juce_audio_formats.h>
-using namespace houle;
+using namespace luma;
 
 // Short renders kept in the repository: a change of the sound that nobody asked for does not go unseen.
 // tests/references/*.flac: both sides in one, at a quarter of the level. Those named 0.5 were made by version 0.5.
-// After a change of the sound that is wanted: HOULE_WRITE_REFERENCES=1 houle-tests "reference_renders".
+// After a change of the sound that is wanted: LUMA_WRITE_REFERENCES=1 luma-tests "reference_renders".
 namespace
 {
 struct Song final : juce::AudioPlayHead
@@ -39,7 +39,7 @@ std::vector<float> play (Processor& p, const std::vector<int>& keys)
     return out;
 }
 
-juce::File folder (const char* name) { return juce::File (juce::String::fromUTF8 (HOULE_SOURCE_DIR)).getChildFile ("tests").getChildFile (name); }
+juce::File folder (const char* name) { return juce::File (juce::String::fromUTF8 (LUMA_SOURCE_DIR)).getChildFile ("tests").getChildFile (name); }
 
 // RMS of the difference, against that of the reference.
 double gap (const juce::File& f, const std::vector<float>& x)
@@ -63,7 +63,7 @@ void keep (const juce::File& f, const std::vector<float>& x)
 
 TEST_CASE ("reference_renders", "[quick]")
 {
-    const bool write = std::getenv ("HOULE_WRITE_REFERENCES") != nullptr;
+    const bool write = std::getenv ("LUMA_WRITE_REFERENCES") != nullptr;
     double worst = -300;
     const auto look = [&] (const juce::String& name, Processor& p, const std::vector<int>& keys)
     {
@@ -90,7 +90,7 @@ TEST_CASE ("reference_renders", "[quick]")
 TEST_CASE ("old_projects", "[quick]")
 {
     double worst = -300; int files = 0;
-    for (const auto& f : folder ("fixtures/0.5").findChildFiles (juce::File::findFiles, false, "*.houle"))
+    for (const auto& f : folder ("fixtures/0.5").findChildFiles (juce::File::findFiles, false, "*.luma"))
     {
         ++files; CAPTURE (f.getFileName().toStdString());
         juce::MemoryBlock data; REQUIRE (f.loadFileAsData (data));

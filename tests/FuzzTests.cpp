@@ -3,7 +3,7 @@
 #include "state/Factory.h"
 #include "state/State.h"
 #include <random>
-using namespace houle;
+using namespace luma;
 
 // Something to read for the oscillators: short, long, loud, empty zones, slices anywhere.
 static void anyRecording (Processor& p, std::mt19937& g)
@@ -32,7 +32,7 @@ static void anyRecording (Processor& p, std::mt19937& g)
 // itself. Never a NaN nor an infinity, and silence once the notes are released.
 TEST_CASE ("fuzz")
 {
-    const char* given = std::getenv ("HOULE_SEED");
+    const char* given = std::getenv ("LUMA_SEED");
     double played = 0, loudest = 0;
     int wrong = 0, left = 0;
     const unsigned only = given ? unsigned (std::atoi (given)) - 1000 : 0; // the same round, alone
@@ -57,7 +57,7 @@ TEST_CASE ("fuzz")
             if (pick (4) == 0) p.engine.collect(); // what the background made arrives during the notes
             p.processBlock (part, m);
             double top = 0;
-            for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) ++wrong; else top = std::max (top, double (std::fabs (v))); }
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) { if (wrong++ == 0) WARN ("not a number, sample " << i << " of " << n << ", after " << played << " s in all, rate " << rate << ", seed " << seed); } else top = std::max (top, double (std::fabs (v))); }
             played += n / rate;
             return top;
         };
@@ -127,7 +127,7 @@ TEST_CASE ("fuzz")
         double top = 1;
         double waited = 0;
         for (; waited < 60 && (waited < 8 || top > 1e-6); waited += most / rate) { juce::MidiBuffer m; if (waited > 0) off.clear(); top = block (off, most); }
-        if (top > 1e-6) { ++left; WARN ("still " << top << " after " << waited << " s, " << p.engine.activeVoices() << " voices, seed " << seed); if (std::getenv ("HOULE_DUMP")) { juce::MemoryBlock b; p.getStateInformation (b); juce::File::getCurrentWorkingDirectory().getChildFile ("out/fuzz.state").replaceWithData (b.getData(), b.getSize()); } }
+        if (top > 1e-6) { ++left; WARN ("still " << top << " after " << waited << " s, " << p.engine.activeVoices() << " voices, seed " << seed); if (std::getenv ("LUMA_DUMP")) { juce::MemoryBlock b; p.getStateInformation (b); juce::File::getCurrentWorkingDirectory().getChildFile ("out/fuzz.state").replaceWithData (b.getData(), b.getSize()); } }
         if (given) break;
     }
     CAPTURE (loudest);

@@ -1,10 +1,11 @@
 #include "core/Formula.h"
+#include "core/Math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iterator>
 
-namespace houle
+namespace luma
 {
 namespace
 {
@@ -98,7 +99,7 @@ struct Formula::Parser
             {
                 const bool minus = s[++p] == '-'; if (! digit (s[p])) ++p;
                 int e = 0; while (p < s.size() && digit (s[p])) e = std::min (400, e * 10 + (s[p++] - '0'));
-                v *= std::pow (10.0, minus ? -e : e);
+                v *= same::pow (10.0, minus ? -e : e);
             }
             put (Number, 0, finite (v));
             return;
@@ -166,7 +167,7 @@ double Formula::eval (const Values& v) const noexcept
             case Mul: r = a[0] * a[1]; break;
             case Div: r = a[0] / a[1]; break;
             case Mod: r = std::fmod (a[0], a[1]); break;
-            case Pow: r = std::pow (a[0], a[1]); break;
+            case Pow: r = same::pow (a[0], a[1]); break;
             case Lt: r = a[0] < a[1]; break;
             case Gt: r = a[0] > a[1]; break;
             case Le: r = a[0] <= a[1]; break;
@@ -188,10 +189,10 @@ double Formula::eval (const Values& v) const noexcept
             case Asinh: r = std::asinh (a[0]); break;
             case Acosh: r = std::acosh (a[0]); break;
             case Atanh: r = std::atanh (a[0]); break;
-            case Log2: r = std::log2 (a[0]); break;
-            case Log10: r = std::log10 (a[0]); break;
-            case Ln: r = std::log (a[0]); break;
-            case Exp: r = std::exp (a[0]); break;
+            case Log2: r = same::log2 (a[0]); break;
+            case Log10: r = same::log10 (a[0]); break;
+            case Ln: r = same::log (a[0]); break;
+            case Exp: r = same::exp (a[0]); break;
             case Sqrt: r = std::sqrt (a[0]); break;
             case Sign: r = a[0] > 0 ? 1 : a[0] < 0 ? -1 : 0; break;
             case Rint: r = std::nearbyint (a[0]); break;

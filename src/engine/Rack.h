@@ -4,7 +4,7 @@
 #include "engine/FxPatch.h"
 #include <array>
 
-namespace houle
+namespace luma
 {
 // The modules of a sound, as the audio thread runs them. Changing their order, adding or removing one
 // never clicks: what goes or moves fades out first, then the new arrangement is taken, then it comes back.

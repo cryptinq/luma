@@ -2,7 +2,7 @@
 #include "plugin/Mix.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 static juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
@@ -64,11 +64,11 @@ struct Browser::Lists final : juce::ListBoxModel
 
 Browser::Browser (Ui& u, std::function<void()> c)
     : Live (u), close (std::move (c)),
-      play ("PLAY", [this] { togglePreview(); }, "Plays a phrase over and over with the present sound"),
+      play ("Play", [this] { togglePreview(); }, "Plays a phrase over and over with the present sound"),
       clipName ("", [this] { clipMenu(); }, "The phrase"),
-      embed ("CONTENT INSIDE", [this] { embed.selected ^= true; embed.setButtonText (embed.selected ? "CONTENT INSIDE" : "CONTENT NAMED ONLY"); }, "Your wavetables and noises go inside the preset, or are only named: then it is smaller, but needs them in your folder"),
-      saveIt ("SAVE", [this] { if (! save (saveIt.getButtonText() == "REPLACE")) { saveIt.setButtonText ("REPLACE"); saveIt.repaint(); } }, "Writes the preset"),
-      cancel ("CANCEL", [this] { saving = false; arrange(); }, "Back to the list")
+      embed ("Content inside", [this] { embed.selected ^= true; embed.setButtonText (embed.selected ? "Content inside" : "Content named only"); }, "Your wavetables and noises go inside the preset, or are only named: then it is smaller, but needs them in your folder"),
+      saveIt ("Save", [this] { if (! save (saveIt.getButtonText() == "Replace")) { saveIt.setButtonText ("Replace"); saveIt.repaint(); } }, "Writes the preset"),
+      cancel ("Cancel", [this] { saving = false; arrange(); }, "Back to the list")
 {
     setTitle ("Preset browser");
     setWantsKeyboardFocus (true);
@@ -82,7 +82,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
 
     const auto prepare = [this] (juce::TextEditor& t, const char* title, const char* empty)
     {
-        t.setTitle (title); t.setTextToShowWhenEmpty (empty, theme::dim); t.setFont (theme::label (13)); t.setSelectAllWhenFocused (true);
+        t.setTitle (title); t.setTextToShowWhenEmpty (empty, theme::dim); t.setFont (theme::label (13)); t.setSelectAllWhenFocused (true); if (&t != &notes) t.setJustification (Justification::centredLeft);
         t.onEscapeKey = [this] { grabKeyboardFocus(); };
         addChildComponent (t);
     };
@@ -94,21 +94,21 @@ Browser::Browser (Ui& u, std::function<void()> c)
     prepare (author, "Author", "Author"); prepare (folder, "Folder", "Folder"); prepare (notes, "Notes", "Notes");
     for (auto* t : { &field, &name, &kind, &tags, &author, &folder }) t->setJustification (Justification::centredLeft);
     notes.setMultiLine (true); notes.setReturnKeyStartsNewLine (true); notes.setSelectAllWhenFocused (false);
-    for (auto* t : { &name, &folder }) t->onTextChange = [this] { saveIt.setButtonText ("SAVE"); };
+    for (auto* t : { &name, &folder }) t->onTextChange = [this] { saveIt.setButtonText ("Save"); };
 
     const auto add = [this] (const char* n, std::function<void()> f, const char* h) { addAndMakeVisible (buttons.add (new Push (n, std::move (f), h))); };
-    add ("RANDOM", [this] { random(); }, "A new sound, made from several presets of the list. Locked modules stay");
-    add ("VARY", [this] { vary(); }, "The present sound, a little different. Locked modules stay");
-    add ("HYBRID", [this] { hybrid(); }, "Mixes the present sound with the next preset you choose. Locked modules stay");
-    add ("REVERT", [this] { revert(); }, "Back to the sound that was there when the browser opened");
-    add ("SAVE...", [this] { saveForm(); }, "Saves the present sound as a preset of yours");
-    add ("IMPORT...", [this]
+    add ("Random", [this] { random(); }, "A new sound, made from several presets of the list. Locked modules stay");
+    add ("Vary", [this] { vary(); }, "The present sound, a little different. Locked modules stay");
+    add ("Hybrid", [this] { hybrid(); }, "Mixes the present sound with the next preset you choose. Locked modules stay");
+    add ("Revert", [this] { revert(); }, "Back to the sound that was there when the browser opened");
+    add ("Save...", [this] { saveForm(); }, "Saves the present sound as a preset of yours");
+    add ("Import...", [this]
     {
-        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*." HOULE_PRESET_EXTENSION ";*.zip");
+        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), juce::String (state::presetFiles) + ";*.zip");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [this] (const juce::FileChooser& x) { if (! x.getResults().isEmpty()) importFiles (x.getResults()); });
     }, "Presets or packs. They can also be dropped here");
-    add ("EXPORT...", [this] { exportMenu(); }, "Writes a pack: presets of yours in one file, with all they need");
-    add ("CLOSE", [this] { close(); }, "Back to the sound (Escape)");
+    add ("Export...", [this] { exportMenu(); }, "Writes a pack: presets of yours in one file, with all they need");
+    add ("Close", [this] { close(); }, "Back to the sound (Escape)");
     buttons.getLast()->colour = theme::wave;
     for (juce::Component* x : { (juce::Component*) &play, (juce::Component*) &clipName }) addAndMakeVisible (x);
     for (juce::Component* x : { (juce::Component*) &embed, (juce::Component*) &saveIt, (juce::Component*) &cancel }) addChildComponent (x);
@@ -129,7 +129,7 @@ void Browser::visibilityChanged()
     if (isVisible()) return;
     arm (false);
     stopPreview();
-    play.setButtonText ("PLAY"); play.selected = false;
+    play.setButtonText ("Play"); play.selected = false;
 }
 void Browser::rescan()
 {
@@ -165,8 +165,8 @@ void Browser::filter()
         for (auto f = e.folder; f.isNotEmpty(); f = f.contains ("/") ? f.upToLastOccurrenceOf ("/", false, false) : juce::String()) folders.addIfNotAlreadyThere (f);
         if (const auto c = text (e.about.category); c.isNotEmpty()) kinds.addIfNotAlreadyThere (c);
     }
-    folders.removeString (HOULE_NAME); folders.sortNatural(); kinds.sortNatural();
-    places = { "All", "Favourites", HOULE_NAME }; places.addArray (folders);
+    folders.removeString (LUMA_NAME); folders.sortNatural(); kinds.sortNatural();
+    places = { "All", "Favourites", LUMA_NAME }; places.addArray (folders);
     categories = { "All" }; categories.addArray (kinds);
     if (inPlace != "*" && ! places.contains (inPlace)) inPlace = {};
     if (! categories.contains (inCategory)) inCategory = {};
@@ -228,7 +228,8 @@ void Browser::make (std::function<Sound (juce::String&)> work, const juce::Strin
 {
     ++working;
     say ("Working...");
-    ui.inBackground ([work, after, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ++asked;
+    ui.forThisSound (-1, [work, after, id = asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         juce::String word;
         auto s = std::make_shared<Sound> (work (word));
@@ -243,7 +244,9 @@ void Browser::make (std::function<Sound (juce::String&)> work, const juce::Strin
             self->restartPreview();
             self->say (word.isNotEmpty() ? word : after);
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
+    }, [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (self) { --self->working; if (mine == self->asked) self->say ("There is not enough memory for this"); } },
+    // Another sound came by another way: INIT, undo, the project. It stays.
+    [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (! self) return; --self->working; if (mine == self->asked) { self->current = {}; self->version = -1; self->say ({}); } }); // tick() finds which it is
 }
 void Browser::load (const juce::String& id)
 {
@@ -264,7 +267,8 @@ void Browser::load (const juce::String& id)
     }
     const auto old = std::exchange (current, id);
     ++working;
-    ui.inBackground ([e = *it, old, id = ++asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
+    ++asked;
+    ui.forThisSound (-1, [e = *it, old, id = asked, rate = ui.p.getSampleRate(), self = juce::Component::SafePointer<Browser> (this)]() -> std::function<void()>
     {
         auto s = std::make_shared<Sound>();
         juce::StringArray missing;
@@ -280,7 +284,9 @@ void Browser::load (const juce::String& id)
             self->restartPreview();
             self->say (without (e.name, missing));
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } });
+    }, [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (self) { --self->working; if (mine == self->asked) self->say ("There is not enough memory for this"); } },
+    // Another sound came by another way: INIT, undo, the project. It stays.
+    [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (! self) return; --self->working; if (mine == self->asked) { self->current = {}; self->version = -1; self->say ({}); } }); // tick() finds which it is
     const juce::ScopedValueSetter<bool> q (quiet, true);
     if (const int r = currentRow(); r >= 0) list.selectRow (r);
 }
@@ -323,7 +329,7 @@ void Browser::togglePreview()
 {
     const bool on = ! previewing();
     wanted = on;
-    play.selected = on; play.setButtonText (on ? "STOP" : "PLAY");
+    play.selected = on; play.setButtonText (on ? "Stop" : "Play");
     if (on) restartPreview(); else stopPreview();
 }
 void Browser::restartPreview()
@@ -365,8 +371,8 @@ void Browser::saveForm()
     for (auto& x : p.about.tags) t.add (text (x));
     tags.setText (t.joinIntoString (", "), false);
     author.setText (settingsFile().loadFileAsString().trim(), false);
-    folder.setText (inPlace.isNotEmpty() && inPlace != "*" && inPlace != HOULE_NAME ? inPlace : "My presets", false);
-    saveIt.setButtonText ("SAVE");
+    folder.setText (inPlace.isNotEmpty() && inPlace != "*" && inPlace != LUMA_NAME ? inPlace : "My presets", false);
+    saveIt.setButtonText ("Save");
     saving = true;
     say ({});
     arrange();
@@ -380,7 +386,7 @@ bool Browser::save (bool replace)
     auto to = state::presetFolder();
     for (auto& part : juce::StringArray::fromTokens (folder.getText().replaceCharacter ('\\', '/'), "/", ""))
         if (const auto x = juce::File::createLegalFileName (part).trimCharactersAtStart (". ").trimCharactersAtEnd (". "); x.isNotEmpty()) to = to.getChildFile (x);
-    to = to.getChildFile (n + "." HOULE_PRESET_EXTENSION);
+    to = to.getChildFile (n + "." LUMA_PRESET_EXTENSION);
     if (to.exists() && ! replace) { say (n + " is already there: click again to replace it"); return false; }
 
     About a;
@@ -400,7 +406,7 @@ bool Browser::save (bool replace)
 }
 
 // --- Files
-bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return juce::File (x).hasFileExtension (HOULE_PRESET_EXTENSION ";zip"); }); }
+bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return state::isPreset (x) || juce::File (x).hasFileExtension ("zip"); }); }
 void Browser::filesDropped (const juce::StringArray& names, int, int)
 {
     juce::Array<juce::File> f;
@@ -418,7 +424,7 @@ void Browser::importFiles (const juce::Array<juce::File>& files)
         for (auto& f : files)
         {
             if (f.hasFileExtension ("zip")) { const auto r = state::importPack (f); added += r.added; kept += r.kept; if (r.error.isNotEmpty()) errors.add (r.error); continue; }
-            if (! f.hasFileExtension (HOULE_PRESET_EXTENSION)) continue;
+            if (! state::isPreset (f.getFileName())) continue;
             Sound s;
             juce::StringArray missing;
             if (const auto r = state::loadPreset (f, s, missing); r.failed()) { errors.add (r.getErrorMessage()); continue; }
@@ -501,7 +507,7 @@ void Browser::paint (juce::Graphics& g)
     auto r = getLocalBounds().reduced (10, 8).removeFromRight (318);
     g.setColour (said.isNotEmpty() ? theme::action : theme::dim); g.setFont (theme::label (12));
     g.drawFittedText (said.isNotEmpty() ? said : juce::String (count()) + (count() == 1 ? " preset" : " presets"), getLocalBounds().reduced (10, 6).removeFromBottom (18).withTrimmedRight (330), Justification::centredLeft, 1);
-    if (saving) { g.setColour (theme::text); g.setFont (theme::label (15, true)); g.drawText ("SAVE THE PRESET", r.removeFromTop (24), Justification::centredLeft); return; }
+    if (saving) { g.setColour (theme::text); g.setFont (theme::label (15, true)); g.drawText ("Save the preset", r.removeFromTop (24), Justification::centredLeft); return; }
     const auto p = ui.p.patch();
     g.setColour (theme::text); g.setFont (theme::label (19, true));
     g.drawFittedText (text (p.name), r.removeFromTop (28), Justification::centredLeft, 1);
@@ -561,7 +567,7 @@ PresetBar::PresetBar (Ui& u, Browser& b, std::function<void()> toggle)
       previous ("<", [this] { browser.step (-1); }, "The preset before, in the list of the browser"),
       name ("", std::move (toggle), "Opens the browser. The wheel goes through the list"),
       next (">", [this] { browser.step (1); }, "The preset after, in the list of the browser"),
-      save ("SAVE", [this] { if (! browser.isVisible()) name.triggerClick(); juce::MessageManager::callAsync ([s = juce::Component::SafePointer<Browser> (&browser)] { if (s) s->saveForm(); }); }, "Saves the present sound as a preset of yours")
+      save ("Save", [this] { if (! browser.isVisible()) name.triggerClick(); juce::MessageManager::callAsync ([s = juce::Component::SafePointer<Browser> (&browser)] { if (s) s->saveForm(); }); }, "Saves the present sound as a preset of yours")
 {
     name.setTitle ("Preset"); previous.setTitle ("Previous preset"); next.setTitle ("Next preset");
     for (auto* c : { &previous, &name, &next, &save }) addAndMakeVisible (c);

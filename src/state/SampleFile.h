@@ -2,7 +2,7 @@
 #include "core/Instrument.h"
 #include <juce_core/juce_core.h>
 
-namespace houle::state
+namespace luma::state
 {
 constexpr double longestNoise = 120; // seconds
 constexpr juce::int64 mostSamples = 600 * 96000;

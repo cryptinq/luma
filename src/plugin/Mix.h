@@ -4,7 +4,7 @@
 
 // Sounds made from others. Any thread but the audio thread: each candidate is played to itself, so
 // that what comes out is neither silent nor too loud.
-namespace houle::mix
+namespace luma::mix
 {
 // Sources, filters, modulators and effects each come from one of the two, with the modulations that
 // aim at them and their macros. Both always give something.

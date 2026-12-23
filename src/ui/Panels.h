@@ -6,7 +6,7 @@
 #include "ui/Sources.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-namespace houle
+namespace luma
 {
 // A wavetable: the present image, or the whole table as the relief of a sea floor.
 class WaveView final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
@@ -65,7 +65,7 @@ private:
     void offer (const juce::Array<juce::File>&); // loads a wavetable at once, asks how to cut anything else
     int loading = 0;
     juce::File asked;                    // the last one asked for
-    int askedOurs = -1;                  // or its index among those that come with Houle; neither: the basic shapes
+    int askedOurs = -1;                  // or its index among those that come with Luma; neither: the basic shapes
     void loadOurs (int index);
     void fetch (std::function<state::LoadedTable()>);
     std::shared_ptr<const Wavetable> askedIn; // the table in use since then: another one makes it void
@@ -84,6 +84,7 @@ private:
     Choice law, stack, memory, tuning;
     juce::String tableName;
     bool fetching = false; // a table is on its way
+    int fetchingFor = 0;   // the sound it is for
 };
 
 struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread, y; }; // where they are in the registry
@@ -152,6 +153,11 @@ public:
 private:
     void tick() override;
     juce::Rectangle<float> box (int part) const; // 0 to 4: sources, 5 and 6: filters, 7: amplifier
+    juce::Point<float> left (int part) const, right (int part) const;
+    bool on (int param) const;
+    int choice (int param) const;
+    void besides (juce::Graphics&, bool* reached, int strip, int from, juce::Colour) const;
+    void send (juce::Graphics&, bool* reached, int strip, int from, juce::Colour, float bend = 0) const;
     std::vector<float> seen;
 };
 

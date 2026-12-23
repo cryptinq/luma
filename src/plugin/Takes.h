@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // Keeps what was just played, to drag it out as a WAV file: from the first sound after a silence to
 // the last one, a minute at most. The memory is only taken once an editor has been opened.

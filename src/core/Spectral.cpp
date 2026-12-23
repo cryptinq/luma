@@ -2,7 +2,7 @@
 #include "core/Fft.h"
 #include <mutex>
 
-namespace houle
+namespace luma
 {
 constexpr int N = kSpectralSize, H = kSpectralHop;
 
@@ -93,13 +93,13 @@ Spectrogram spectrogram (const Sample& s, float from, float to, int columns, int
         const int centre = int ((double (from) + double (to - from) * (c + 0.5) / g.columns) * s.length());
         for (int i = 0; i < size; ++i) { const int at = centre - size / 2 + i; x[size_t (i)] = at >= 0 && at < s.length() ? double (s.channel (0)[at] + s.channel (1)[at]) * 0.5 * (0.5 - 0.5 * std::cos (2 * kPi * i / size)) : 0.0; }
         fft.forward (x.data());
-        const auto place = [&] (double row) { return lowest * std::pow (highest / lowest, row / g.rows) * size / s.rate(); };
+        const auto place = [&] (double row) { return lowest * same::pow (highest / lowest, row / g.rows) * size / s.rate(); };
         for (int r = 0; r < g.rows; ++r)
         {
             const double a = place (r), b = place (r + 1);
             double top = 0;
             for (int k = int (a); k <= std::max (int (a) + 1, int (b)) && k < size / 2; ++k) top = std::max (top, std::abs (x[size_t (k)]));
-            g.level[size_t (c) * size_t (g.rows) + size_t (r)] = float (clamp (1 + 20 * std::log10 (top * 4 / size + 1e-9) / 80, 0.0, 1.0)); // 80 dB from black to white
+            g.level[size_t (c) * size_t (g.rows) + size_t (r)] = float (clamp (1 + 20 * same::log10 (top * 4 / size + 1e-9) / 80, 0.0, 1.0)); // 80 dB from black to white
         }
     }
     return g;
@@ -123,13 +123,13 @@ std::shared_ptr<const Sample> soundOf (const Spectrogram& g, std::string name, d
         const int c0 = int (along), c1 = std::min (c0 + 1, g.columns - 1);
         for (int k = 1; k < size / 2; ++k)
         {
-            const double hz = k * rate / size, row = std::log (hz / lowest) / std::log (highest / lowest) * g.rows - 0.5;
+            const double hz = k * rate / size, row = same::log (hz / lowest) / same::log (highest / lowest) * g.rows - 0.5;
             if (row < -0.5 || row > g.rows - 0.5) continue;
             const int r0 = clamp (int (std::floor (row)), 0, g.rows - 1), r1 = std::min (r0 + 1, g.rows - 1);
             const auto at = [&] (int c, int r) { return double (g.level[size_t (c) * size_t (g.rows) + size_t (r)]); };
             const double t = along - c0, u = clamp (row - r0, 0.0, 1.0), v = (at (c0, r0) * (1 - u) + at (c0, r1) * u) * (1 - t) + (at (c1, r0) * (1 - u) + at (c1, r1) * u) * t;
             if (v <= 0.02) continue;
-            const double level = std::pow (10.0, (v - 1) * 60 / 20) / std::sqrt (double (k)); // 60 dB, and each octave as loud as the next
+            const double level = same::pow (10.0, (v - 1) * 60 / 20) / std::sqrt (double (k)); // 60 dB, and each octave as loud as the next
             const double turn = 2 * kPi * k * f * hop / size;
             const Fft::C l = std::polar (level, phase[0][size_t (k)] + turn), q = std::polar (level, phase[1][size_t (k)] + turn), i (0, 1);
             x[size_t (k)] = l + i * q; x[size_t (size - k)] = std::conj (l) + i * std::conj (q);
@@ -234,7 +234,7 @@ void SpectralPool::frame (SpectralLane& v, const Sample& s, double centre, const
         if (moves && f > 0)
         {
             const float h = f / std::max (10.0f, to.root);
-            const float bent = h > 1 ? to.root * std::pow (h, 1 + 0.4f * to.bend) : f;
+            const float bent = h > 1 ? to.root * same::pow (h, 1 + 0.4f * to.bend) : f;
             shift = (bent + to.shift / std::max (1e-6f, heard) - f) / perBin;
         }
         const int by = int (std::floor (shift + 0.5f)), q = p + by;
@@ -242,7 +242,7 @@ void SpectralPool::frame (SpectralLane& v, const Sample& s, double centre, const
         const float out = (float (p) + shift) * perBin * heard;
         float g = 1;
         if (to.gate > 0) { const float x = power[size_t (p)] / std::max (least, 1e-30f); g *= x >= 1 ? 1.0f : x * x; }
-        if (formants) { const float k = float (p) / to.timbre; const int i = int (k); const float t = k - float (i), e = i < half ? lerp (body[size_t (i)], body[size_t (i + 1)], t) : 0; g *= std::min (30.0f, e / std::max (1e-9f, body[size_t (p)])); }
+        if (formants) { const float k = std::min (float (half), float (p) / std::max (1e-6f, to.timbre)); const int i = int (k); /* far above what there is: nothing */ const float t = k - float (i), e = i < half ? lerp (body[size_t (i)], body[size_t (i + 1)], t) : 0; g *= std::min (30.0f, e / std::max (1e-9f, body[size_t (p)])); }
         if (g <= 0) return;
         float zr = 1, zi = 0;
         if (turns)
@@ -296,7 +296,7 @@ void SpectralPool::frame (SpectralLane& v, const Sample& s, double centre, const
     if (to.smear > 0 && turns)
     {
         // What was there fades slowly. Its phases went on by themselves; only its strength is given back.
-        const float keep = 1 - std::pow (1 - to.smear, 0.35f);
+        const float keep = 1 - same::pow (1 - to.smear, 0.35f);
         for (int k = 0; k <= half; ++k)
         {
             const int m = (N - k) & mask;
@@ -393,7 +393,7 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
     const bool alone = held == 1 && voices > 1;             // one for all: in the middle, in tune
     const float more = kept2 > 0 ? float (std::sqrt (whole2 / kept2)) : 1;
     const float slow = float (1 / (rate * 0.004)), even = float (std::sqrt (whole2 * 0.5));
-    const auto ratio = [&] (int j) { if (semis[j] != u.semis[j]) { semis[j] = u.semis[j]; ratios[j] = std::exp2 (double (semis[j]) / 12); } return ratios[j]; };
+    const auto ratio = [&] (int j) { if (semis[j] != u.semis[j]) { semis[j] = u.semis[j]; ratios[j] = same::exp2 (double (semis[j]) / 12); } return ratios[j]; };
     for (int i = 0; i < count; ++i)
     {
         const bool heard = i < held;
@@ -474,21 +474,21 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
         {
             // Looked for a little ahead of the head, round the loop if it goes round: each stroke starts just before it is due.
             auto h = head; h.move (size, to.bounds, pace > 0 ? early : -early);
-            const double from = h.at, far = std::fabs (ahead); const int way = h.way;
+            const double from = h.at, farther = std::fabs (ahead); const int way = h.way;
             h.move (size, to.bounds, ahead);
             scout = h.at;
-            const bool forward = pace * h.way > 0, turned = h.way != way, round = ! turned && std::fabs (h.at - from) > far * 1.5 + 1;
+            const bool forward = pace * h.way > 0, turned = h.way != way, round = ! turned && std::fabs (h.at - from) > farther * 1.5 + 1;
             double la = 0, lb = 0; ReadingHead::loop (size, to.bounds, la, lb);
             // Going back, the beginning of the loop is met just before the jump or the turn: with the stroke that is there, even
             // when it was found a little before.
             const double edge = std::max (0.0, la - early);
             double a = std::min (from, h.at), b = std::max (from, h.at);
-            if (round) { a = forward ? h.at - far : edge; b = forward ? h.at : from; }
+            if (round) { a = forward ? h.at - farther : edge; b = forward ? h.at : from; }
             else if (turned) { if (forward) a = edge; else b = lb; }
             bool met = false;
             const auto look = [&] (double c, double d, bool any)
             {
-                for (float o : parts->onsets) if (! met && double (o) >= c && double (o) < d && (any || strokes[0].goal <= 0 || std::fabs (strokes[0].at + early - double (o)) > early + far)) { jump (std::max (0.0, double (o) - early), double (o)); met = true; }
+                for (float o : parts->onsets) if (! met && double (o) >= c && double (o) < d && (any || strokes[0].goal <= 0 || std::fabs (strokes[0].at + early - double (o)) > early + farther)) { jump (std::max (0.0, double (o) - early), double (o)); met = true; }
             };
             look (a, b, round);
             if (round && ! forward) look (h.at, lb, true); // and what is at the end of it, after the jump
@@ -501,7 +501,7 @@ void SpectralOsc::step (const Sample& whole, const Spectrum* parts, const Unison
         dhitMono = (to.hits - hitMono) * k;
         const float g[] { to.left * to.hits, to.right * to.hits };
         for (int c = 0; c < 2; ++c) { if (begins && silent) hitGain[c] = g[c]; dhitGain[c] = (g[c] - hitGain[c]) * k; }
-        cut[0] = to.low <= 21 ? 0.0f : 1 - std::exp (-6.2831853f * to.low / float (rate)); cut[1] = to.high >= 19900 ? 1.0f : 1 - std::exp (-6.2831853f * to.high / float (rate));
+        cut[0] = to.low <= 21 ? 0.0f : 1 - same::exp (-6.2831853f * to.low / float (rate)); cut[1] = to.high >= 19900 ? 1.0f : 1 - same::exp (-6.2831853f * to.high / float (rate));
     }
 }
 

@@ -4,7 +4,7 @@
 #include "state/SampleFile.h"
 #include "state/TableFile.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 using namespace P;
@@ -80,14 +80,13 @@ void RecordingView::tick()
 
 void RecordingView::paint (juce::Graphics& g)
 {
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+    theme::display (g, getLocalBounds().toFloat());
     if (seenType == TypeMultisample) drawZones (g); else { if (seenType == TypeSpectral) drawSpectrum (g); drawRecording (g); }
     if (ui.dragging)
     {
         const bool here = ui.hovered == dropParam();
         g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.4f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1), 3, here ? 3.0f : 1.2f);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1), theme::corner, here ? 3.0f : 1.2f);
     }
 }
 
@@ -129,7 +128,7 @@ void RecordingView::drawRecording (juce::Graphics& g)
     if (seenType != TypeSpectral)
     {
         g.setColour (theme::dim.withAlpha (0.35f)); g.fillPath (out);
-        g.setColour (on ? theme::wave.withAlpha (seenType == TypeGranular ? 0.6f : 1.0f) : theme::dim.withAlpha (0.6f)); g.fillPath (in);
+        g.setColour (on ? moduleColour (osc).withAlpha (seenType == TypeGranular ? 0.6f : 1.0f) : theme::dim.withAlpha (0.6f)); g.fillPath (in);
     }
     g.setColour (theme::action);
     for (size_t i = 0; i < grains.size(); ++i) // each at its own height, the same as long as it lasts
@@ -153,7 +152,7 @@ void RecordingView::drawRecording (juce::Graphics& g)
         if (mode != ReadMode::OneShot && mode != ReadMode::Tail)
         {
             const double a = std::min (now (RecLoopStart), now (RecLoopEnd)), b = std::max (now (RecLoopStart), now (RecLoopEnd)), fade = now (RecFade) * (b - a) * 0.5;
-            const auto blue = theme::wave.interpolatedWith (juce::Colours::skyblue, 0.7f);
+            const auto blue = moduleColour (osc).interpolatedWith (juce::Colours::skyblue, 0.7f);
             g.setColour (blue.withAlpha (hover == Loop ? 0.3f : 0.16f));
             g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::max (6.0f, toX (a)), r.getY() + 2, std::min (r.getRight() - 6, toX (b)), r.getY() + 12));
             line (a, blue, hover == LoopStart ? 2.5f : 1.3f); line (b, blue, hover == LoopEnd ? 2.5f : 1.3f);
@@ -180,13 +179,13 @@ void RecordingView::lookAtSpectrum()
     if (spectrumFrom == from && spectrumTo == to && spectrumTurn < 0) return; // on its way
     if (held == View) return;
     spectrumFrom = from; spectrumTo = to; spectrumTurn = -1;
-    ui.inBackground ([s = seenSample, a = from, b = to, w = (getWidth() - 12) / 2, h = std::max (8, getHeight() / 2), self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.inBackground ([colour = moduleColour (osc), s = seenSample, a = from, b = to, w = (getWidth() - 12) / 2, h = std::max (8, getHeight() / 2), self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto g = spectrogram (*s, float (a), float (b), w, h, double (lowest), double (highest));
         juce::Image picture (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
         {
             juce::Image::BitmapData d (picture, juce::Image::BitmapData::writeOnly);
-            for (int x = 0; x < w; ++x) for (int y = 0; y < h; ++y) { const float v = g.level[size_t (x) * size_t (h) + size_t (h - 1 - y)]; d.setPixelColour (x, y, theme::wave.interpolatedWith (theme::text, v * v * 0.6f).withAlpha (v * v)); }
+            for (int x = 0; x < w; ++x) for (int y = 0; y < h; ++y) { const float v = g.level[size_t (x) * size_t (h) + size_t (h - 1 - y)]; d.setPixelColour (x, y, colour.interpolatedWith (theme::text, v * v * 0.6f).withAlpha (v * v)); }
         }
         return [=] { if (self != nullptr && self->seenSample == s && self->spectrumFrom == a && self->spectrumTo == b) { self->spectrum = picture; self->spectrumTurn = 0; self->repaint(); } };
     }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->spectrumTurn = 0; });
@@ -229,8 +228,8 @@ void RecordingView::drawZones (juce::Graphics& g)
     for (size_t i = 0; i < all.size(); ++i)
     {
         const auto a = zoneArea (all[i]).reduced (0.5f);
-        g.setColour (theme::wave.withAlpha (0.16f)); g.fillRect (a);
-        g.setColour (theme::wave.withAlpha (0.55f)); g.drawRect (a, 0.8f);
+        g.setColour (moduleColour (osc).withAlpha (0.16f)); g.fillRect (a);
+        g.setColour (moduleColour (osc).withAlpha (0.55f)); g.drawRect (a, 0.8f);
     }
     if (zone >= 0 && zone < int (all.size()))
     {
@@ -248,12 +247,12 @@ void RecordingView::drawZones (juce::Graphics& g)
 RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) const
 {
     if (type() == TypeMultisample || ! seenSample) return None;
-    const auto near = [&] (double at) { return std::fabs (toX (at) - p.x) < 5; };
+    const auto nearby = [&] (double at) { return std::fabs (toX (at) - p.x) < 5; };
     if (type() == TypeSpectral)              // the edges of the view when nothing is cut
         for (auto m : { Low, High }) if (std::fabs (clamp (toY (value (paramOf (m))), 0.0f, float (getHeight())) - p.y) < 4) return m;
     if (value (P::osc (osc, RecSlicing)) > 0.5f && ! slices.empty())
     {
-        for (size_t i = 1; i < slices.size(); ++i) if (near (double (slices[i]))) { if (which) *which = int (i); return SliceMark; }
+        for (size_t i = 1; i < slices.size(); ++i) if (nearby (double (slices[i]))) { if (which) *which = int (i); return SliceMark; }
         if (automatic && std::fabs (p.y - (float (getHeight()) - 6 - threshold * float (getHeight() - 12))) < 5) return Threshold;
         return View;
     }
@@ -263,13 +262,13 @@ RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) con
     // Where they stand on each other, the loop is taken at the top and the ends below.
     if (loops && p.y < float (getHeight()) * 0.5f)
     {
-        if (near (at (LoopStart)) && ! (near (at (LoopEnd)) && toPlace (p.x) > at (LoopEnd))) return LoopStart;
-        if (near (at (LoopEnd))) return LoopEnd;
+        if (nearby (at (LoopStart)) && ! (nearby (at (LoopEnd)) && toPlace (p.x) > at (LoopEnd))) return LoopStart;
+        if (nearby (at (LoopEnd))) return LoopEnd;
         if (p.y < 14 && p.x > toX (std::min (at (LoopStart), at (LoopEnd))) && p.x < toX (std::max (at (LoopStart), at (LoopEnd)))) return Loop;
     }
-    if (near (at (Start)) && ! (near (at (End)) && toPlace (p.x) > at (End))) return Start;
-    if (near (at (End))) return End;
-    if (loops) { if (near (at (LoopStart))) return LoopStart; if (near (at (LoopEnd))) return LoopEnd; }
+    if (nearby (at (Start)) && ! (nearby (at (End)) && toPlace (p.x) > at (End))) return Start;
+    if (nearby (at (End))) return End;
+    if (loops) { if (nearby (at (LoopStart))) return LoopStart; if (nearby (at (LoopEnd))) return LoopEnd; }
     return View;
 }
 void RecordingView::mouseMove (const juce::MouseEvent& e)
@@ -396,17 +395,19 @@ void RecordingView::sliceAtThreshold()
     if (attacksOf == seenSample) { slices = recording::slices (*seenSample, *attacks, threshold); return; }
     if (attacksAsked == seenSample) return;
     attacksAsked = seenSample;
-    ui.inBackground ([s = seenSample, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s = seenSample, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         auto found = std::make_shared<const recording::Attacks> (recording::attacks (*s));
         return [=]
         {
-            if (self == nullptr || self->seenSample != s) return;
-            self->attacks = found; self->attacksOf = s; self->attacksAsked = nullptr;
+            if (self == nullptr) return;
+            if (self->attacksAsked == s) self->attacksAsked = nullptr; // it may be asked again
+            if (self->seenSample != s || self->ui.patch().recordings[size_t (self->osc)].sample != s) return;
+            self->attacks = found; self->attacksOf = s;
             self->sliceAtThreshold(); self->repaint();
             if (self->held != Threshold) { self->setSlices (self->slices); self->automatic = true; } // already let go
         };
-    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; });
+    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; });
 }
 // --- What changes the recording. The file is never touched, and undo brings the old one back.
 void RecordingView::apply (std::shared_ptr<const Sample> s, bool keepMarks)
@@ -422,7 +423,7 @@ void RecordingView::change (Change c)
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
     const float a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd));
-    ui.inBackground ([s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto made = c == Change::Trim ? recording::cut (*s, a, b) : c == Change::Normalise ? recording::normalise (*s) : c == Change::Reverse ? recording::reverse (*s) : recording::fadeEdges (*s, 0.01);
         return [=] { if (self != nullptr && id == self->working && self->ui.patch().recordings[size_t (self->osc)].sample == s) self->apply (made, c == Change::Normalise || c == Change::FadeEdges); };
@@ -432,7 +433,7 @@ void RecordingView::loopItself()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto l = recording::findLoop (*s, std::min (a, b), std::max (a, b));
         return [=]
@@ -450,7 +451,7 @@ void RecordingView::slice (int parts)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto v = parts > 0 ? recording::grid (*s, parts) : recording::slices (*s, t);
         return [=]
@@ -469,7 +470,7 @@ void RecordingView::findRoot()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const double hz = recording::pitchOf (*s);
         return [=]
@@ -485,7 +486,7 @@ void RecordingView::toWavetable (table::Import how)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound (osc, [s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const int n = s->length(), i0 = clamp (int (std::min (a, b) * float (n)), 0, n - 1), i1 = clamp (int (std::max (a, b) * float (n)), i0 + 1, n);
         // Both sides, or the louder one where they cancel each other.
@@ -561,7 +562,7 @@ void RecordingView::showMenu (juce::Component& at)
         ui.p.setParam (P::osc (osc, RecSlicing), ui.p.parameter (P::osc (osc, RecSlicing)).info().toNorm (SliceKeys));
         ui.p.setParam (P::ClipSlot, float (slot) / (P::numClips - 1));
         ui.p.endEdit();
-        if (ui.showPage) ui.showPage ("CLIP");
+        if (ui.showPage) ui.showPage ("Clip");
     });
     juce::PopupMenu into;
     for (int i = 0; i < int (table::Import::Count); ++i) if (table::Import (i) != table::Import::Fixed) into.addItem (table::name (table::Import (i)), [this, i] { toWavetable (table::Import (i)); });
@@ -572,21 +573,21 @@ void RecordingView::showMenu (juce::Component& at)
 
 // --- RecordingPart
 RecordingPart::RecordingPart (Ui& u, int o)
-    : Live (u), view (u, o), osc (o), mode (u, P::osc (o, RecMode), "LOOP", "what happens at the end of the loop"), how (u, P::osc (o, RecSlicing), "SLICES", "a slice for each key, or one slice that all the keys play"), window (u, P::osc (o, GrnWindow), "WINDOW", "how each grain comes and goes"),
-      leave (u, P::osc (o, RecLeave), "EXIT", "once the key is up, plays on to the end"), toEnd (u, P::osc (o, RecSliceToEnd), "TO END", "a slice plays on to the end of the recording"),
-      ownEnv (u, P::osc (o, SetOwnEnv), "ENVELOPE", "this envelope, instead of those of the instrument"),
-      follows (u, P::osc (o, GrnTrack), "KEY", "grains are shorter for higher notes"), keeps (u, P::osc (o, SpecKeep), "KEEP", "the formants stay where they are, whatever the note"),
-      strips { { "MARKS", [this] { showStrip (0); }, "Where it begins, ends and turns back" }, { "GRAINS", [this] { showStrip (1); }, "What the grains are like" }, { "RANDOM", [this] { showStrip (2); }, "By how much each grain differs" } }, locate ("LOOK IN A FOLDER...", [this] { lookElsewhere(); }, "Where the instrument is now, or its recordings")
+    : Live (u), view (u, o), osc (o), mode (u, P::osc (o, RecMode), "Loop", "what happens at the end of the loop"), how (u, P::osc (o, RecSlicing), "Slices", "a slice for each key, or one slice that all the keys play"), window (u, P::osc (o, GrnWindow), "Window", "how each grain comes and goes"),
+      leave (u, P::osc (o, RecLeave), "Exit", "once the key is up, plays on to the end"), toEnd (u, P::osc (o, RecSliceToEnd), "To end", "a slice plays on to the end of the recording"),
+      ownEnv (u, P::osc (o, SetOwnEnv), "Envelope", "this envelope, instead of those of the instrument"),
+      follows (u, P::osc (o, GrnTrack), "Key", "grains are shorter for higher notes"), keeps (u, P::osc (o, SpecKeep), "Keep", "the formants stay where they are, whatever the note"),
+      strips { { "Marks", [this] { showStrip (0); }, "Where it begins, ends and turns back" }, { "Grains", [this] { showStrip (1); }, "What the grains are like" }, { "Random", [this] { showStrip (2); }, "By how much each grain differs" } }, locate ("LOOK IN A FOLDER...", [this] { lookElsewhere(); }, "Where the instrument is now, or its recordings")
 {
     for (juce::Component* c : { (juce::Component*) &view, (juce::Component*) &mode, (juce::Component*) &how, (juce::Component*) &leave, (juce::Component*) &toEnd, (juce::Component*) &window, (juce::Component*) &follows, (juce::Component*) &keeps, (juce::Component*) &strips[0], (juce::Component*) &strips[1], (juce::Component*) &strips[2], (juce::Component*) &ownEnv, (juce::Component*) &locate }) addChildComponent (c);
     view.setVisible (true);
     const auto add = [&] (juce::OwnedArray<Floater>& to, int p, const char* c, const char* h) { addChildComponent (to.add (new Floater (u, P::osc (o, p), c, h))); };
-    add (marks, RecStart, "START", "where a note begins"); add (marks, RecEnd, "END", "where it stops"); add (marks, RecLoopStart, "IN", "where the loop begins"); add (marks, RecLoopEnd, "OUT", "where it turns back"); add (marks, RecFade, "FADE", "how long both ends of the loop are heard together");
-    add (sliced, RecSliceKey, "KEY", "the key of the first slice"); add (sliced, RecSlice, "SLICE", "which one is played");
-    add (cloud, GrnLength, "LENGTH", "of a grain"); add (cloud, GrnPosition, "OFFSET", "where grains are taken, from the reading head"); add (cloud, GrnBackwards, "BACK", "how many grains play backwards"); add (cloud, GrnShape, "SHAPE", "of the window: from very soft to nearly square");
-    add (chance, GrnRandPosition, "OFFSET", "where each grain begins"); add (chance, GrnRandLength, "LENGTH", "of each grain"); add (chance, GrnRandPitch, "PITCH", "of each grain"); add (chance, GrnRandPan, "PAN", "of each grain"); add (chance, GrnRandWarp, "WARP", "amount for each grain");
-    add (bands, SpecLow, "LOW", "nothing is heard below"); add (bands, SpecHigh, "HIGH", "nothing is heard above"); add (bands, SpecFormant, "FORMANT", "moves the timbre without the pitch"); add (bands, SpecHits, "TRANSIENTS", "how loud the strokes are, apart from what lasts");
-    add (envelope, SetDelay, "DELAY", "before the envelope begins"); add (envelope, SetAttack, "ATTACK", ""); add (envelope, SetHold, "HOLD", ""); add (envelope, SetDecay, "DECAY", ""); add (envelope, SetSustain, "SUSTAIN", ""); add (envelope, SetRelease, "RELEASE", "");
+    add (marks, RecStart, "Start", "where a note begins"); add (marks, RecEnd, "End", "where it stops"); add (marks, RecLoopStart, "In", "where the loop begins"); add (marks, RecLoopEnd, "Out", "where it turns back"); add (marks, RecFade, "Fade", "how long both ends of the loop are heard together");
+    add (sliced, RecSliceKey, "Key", "the key of the first slice"); add (sliced, RecSlice, "Slice", "which one is played");
+    add (cloud, GrnLength, "Length", "of a grain"); add (cloud, GrnPosition, "Offset", "where grains are taken, from the reading head"); add (cloud, GrnBackwards, "Back", "how many grains play backwards"); add (cloud, GrnShape, "Shape", "of the window: from very soft to nearly square");
+    add (chance, GrnRandPosition, "Offset", "where each grain begins"); add (chance, GrnRandLength, "Length", "of each grain"); add (chance, GrnRandPitch, "Pitch", "of each grain"); add (chance, GrnRandPan, "Pan", "of each grain"); add (chance, GrnRandWarp, "Warp", "amount for each grain");
+    add (bands, SpecLow, "Low", "nothing is heard below"); add (bands, SpecHigh, "High", "nothing is heard above"); add (bands, SpecFormant, "Formant", "moves the timbre without the pitch"); add (bands, SpecHits, "Transients", "how loud the strokes are, apart from what lasts");
+    add (envelope, SetDelay, "Delay", "before the envelope begins"); add (envelope, SetAttack, "Attack", ""); add (envelope, SetHold, "Hold", ""); add (envelope, SetDecay, "Decay", ""); add (envelope, SetSustain, "Sustain", ""); add (envelope, SetRelease, "Release", "");
 }
 void RecordingPart::tick()
 {
@@ -611,7 +612,7 @@ void RecordingPart::arrange()
 {
     const bool grainy = type == TypeGranular && ! compact, spectral = type == TypeSpectral && ! compact;
     if ((strip == 1 && ! grainy && ! spectral) || (strip == 2 && ! grainy)) strip = 0;
-    strips[1].setButtonText (spectral ? "SPECTRUM" : "GRAINS");
+    strips[1].setButtonText (spectral ? "Spectrum" : "Grains");
     for (int i = 0; i < 3; ++i) { strips[i].setVisible (grainy || (spectral && i < 2)); strips[i].selected = strip == i; strips[i].repaint(); }
     for (auto* c : cloud) c->setVisible (grainy && strip == 1);
     for (auto* c : chance) c->setVisible (grainy && strip == 2);
@@ -628,7 +629,7 @@ void RecordingPart::arrange()
 void RecordingPart::resized()
 {
     auto r = getLocalBounds();
-    auto low = r.removeFromBottom (compact ? 0 : 34).withTrimmedTop (compact ? 0 : 4);
+    auto low = r.removeFromBottom (compact ? 0 : 40).withTrimmedTop (compact ? 0 : 4);
     if (! compact && (type == TypeGranular || type == TypeSpectral)) // three rows of settings for one place: their names above
     {
         auto names = r.removeFromBottom (16); r.removeFromBottom (3);
@@ -638,7 +639,7 @@ void RecordingPart::resized()
     locate.setBounds (r.removeFromBottom (26).withSizeKeepingCentre (150, 20));
     if (type == TypeMultisample)
     {
-        ownEnv.setBounds (low.removeFromLeft (72).reduced (0, 5)); low.removeFromLeft (6);
+        ownEnv.setBounds (low.removeFromLeft (72).withTrimmedTop (14)); low.removeFromLeft (6);
         for (auto* e : envelope) e->setBounds (low.removeFromLeft (low.getWidth() / (envelope.size() - envelope.indexOf (e))).withTrimmedRight (3));
         return;
     }
@@ -647,15 +648,15 @@ void RecordingPart::resized()
         const auto row = [] (juce::OwnedArray<Floater>& all, juce::Rectangle<int> r2) { for (auto* x : all) x->setBounds (r2.removeFromLeft (r2.getWidth() / (all.size() - all.indexOf (x)))); };
         row (chance, low);
         auto rest = low;
-        follows.setBounds (rest.removeFromRight (44).reduced (0, 5)); rest.removeFromRight (4);
+        follows.setBounds (rest.removeFromRight (44).withTrimmedTop (14)); rest.removeFromRight (4);
         window.setBounds (rest.removeFromRight (86)); rest.removeFromRight (4);
         row (cloud, rest);
-        rest = low; keeps.setBounds (rest.removeFromRight (48).reduced (0, 5)); rest.removeFromRight (4);
+        rest = low; keeps.setBounds (rest.removeFromRight (48).withTrimmedTop (14)); rest.removeFromRight (4);
         row (bands, rest);
     }
     mode.setBounds (low.removeFromLeft (86)); low.removeFromLeft (4);
     how.setBounds (low.removeFromRight (86)); low.removeFromRight (4);
-    const auto switches = low.removeFromRight (52).reduced (0, 5);
+    const auto switches = low.removeFromRight (52).withTrimmedTop (14);
     leave.setBounds (switches); toEnd.setBounds (switches); low.removeFromRight (4);
     for (auto* s : sliced) s->setBounds (low.withWidth (70));
     for (auto* m : marks) m->setBounds (low.removeFromLeft (low.getWidth() / (marks.size() - marks.indexOf (m))).withTrimmedRight (2));
@@ -665,7 +666,7 @@ void RecordingPart::paint (juce::Graphics&) {}
 juce::String RecordingPart::title() const
 {
     if (loading.isNotEmpty()) return loading;
-    const auto& r = ui.p.patch().recordings[size_t (osc)];
+    const auto r = ui.p.patch().recordings[size_t (osc)]; // a copy: the patch is one too, gone at the end of the line
     if (type == TypeMultisample) return r.instrument ? utf8 (r.instrument->name) : "Choose an instrument";
     return r.sample ? utf8 (r.sample->name()) : "Choose a sound";
 }
@@ -733,7 +734,8 @@ void RecordingPart::load (const juce::File& f)
     const bool many = f.hasFileExtension ("sfz");
     loading = "Loading " + f.getFileNameWithoutExtension() + "...";
     struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; std::shared_ptr<const Spectrum> ready; };
-    ui.inBackground ([f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
+    ui.p.replaced (osc); ++request; // the last thing asked for wins
+    ui.forThisSound (osc, [f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
     {
         auto r = std::make_shared<Read>();
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }
@@ -775,6 +777,7 @@ void RecordingPart::load (const juce::File& f)
             if (! r->set.missing.isEmpty()) { self->failed = f; self->ui.p.setParam (P::osc (o, OscType), self->ui.p.parameter (P::osc (o, OscType)).info().toNorm (TypeMultisample)); self->arrange(); }
             tell (self->ui, r->error + (self->failed == f ? " Choose the folder they are in with LOOK IN A FOLDER" : ""), *self);
         };
-    }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } });
+    }, [mine = request, self = juce::Component::SafePointer<RecordingPart> (this)] { if (self && mine == self->request) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } },
+    [mine = request, self = juce::Component::SafePointer<RecordingPart> (this)] { if (self && mine == self->request) self->loading = {}; });
 }
 }

@@ -4,7 +4,7 @@
 #include "core/Wavetable.h"
 #include <utility>
 
-namespace houle
+namespace luma
 {
 constexpr int kMaxUnison = 16;
 constexpr int kMaxSegment = kTick * 4; // a step, at the highest oversampling

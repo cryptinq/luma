@@ -5,7 +5,7 @@
 #include <string>
 struct MTSClient;
 
-namespace houle
+namespace luma
 {
 // The tuning shared by the instruments of a session, when a program gives one.
 class MtsEsp final : public Retuner

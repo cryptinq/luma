@@ -2,7 +2,7 @@
 #include "core/Instrument.h"
 #include <juce_core/juce_core.h>
 
-namespace houle::state
+namespace luma::state
 {
 constexpr double longestSample = 600;              // seconds
 constexpr double largestInstrument = 3e9;          // bytes in memory

@@ -2,7 +2,7 @@
 #include "ui/Panels.h"
 #include "ui/Sources.h"
 
-namespace houle
+namespace luma
 {
 // The steps of a drawn arpeggio: which note of the chord, then a lane for each of their settings.
 class StepEditor final : public juce::Component, public juce::SettableTooltipClient, private Live
@@ -128,7 +128,7 @@ private:
     struct Midi;
     void tick() override;
     void laneMenu();
-    int slot = -1, recording = 0;
+    int slot = -1, recording = 0, recordedFor = 0; // the last: Processor::soundNumber()
     juce::OwnedArray<Slot> slots;
     Choice octave, out;
     Push bank, rec, how, keepIt, drop;

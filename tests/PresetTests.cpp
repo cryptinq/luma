@@ -1,10 +1,13 @@
 #include "Helpers.h"
+#include "ui/Ui.h"
+#include "ui/Browser.h"
 #include "UserFolder.h"
 #include "plugin/Mix.h"
 #include "state/Audition.h"
 #include "state/Factory.h"
 #include "state/Library.h"
 #include "state/ModuleFile.h"
+#include "state/SampleFile.h"
 #include "state/State.h"
 #include "state/TableFile.h"
 #include "ui/Editor.h"
@@ -13,9 +16,9 @@
 #include <set>
 #include <thread>
 #include "ui/Curves.h"
-using namespace houle;
+using namespace luma;
 
-namespace houle { template <class T> struct SlotProbe { static void announce (Slot<T>& s, const T* p) { s.inUse = p; } }; }
+namespace luma { template <class T> struct SlotProbe { static void announce (Slot<T>& s, const T* p) { s.inUse = p; } }; }
 TEST_CASE ("What the audio thread announces too late is not read", "[quick]")
 {
     // It had looked, then something else was published: it announces what is gone already, and will look again.
@@ -29,9 +32,9 @@ TEST_CASE ("What the audio thread announces too late is not read", "[quick]")
 
 namespace
 {
-struct Home // a folder of Houle's own, gone with the test
+struct Home // a folder of Luma's own, gone with the test
 {
-    juce::File at = juce::File::createTempFile ("houle");
+    juce::File at = juce::File::createTempFile ("luma");
     UserFolder user { at };
     Home() { at.createDirectory(); }
     ~Home() { at.deleteRecursively(); }
@@ -97,7 +100,7 @@ TEST_CASE ("factory_presets")
     measure ("factory_presets", double (wrong.size() + mistakes.size()), "<=", 0, "to correct");
 }
 
-TEST_CASE ("The wavetables that come with Houle", "[quick]")
+TEST_CASE ("The wavetables that come with Luma", "[quick]")
 {
     const auto& all = factory::tables();
     CHECK (all.size() >= 40);
@@ -179,7 +182,7 @@ TEST_CASE ("A preset file keeps the sound and what is said about it", "[quick]")
     s.patch.tables[1] = state::loadTable (state::tableFolder().getChildFile ("Sub/Mine.wav")).table;
     s.patch.tables[2] = tableOf ("Nowhere", 0.3f);
     put (s, P::Amp, 0.5f);
-    const auto inside = state::presetFolder().getChildFile ("In.houle"), named = state::presetFolder().getChildFile ("Out.houle");
+    const auto inside = state::presetFolder().getChildFile ("In.luma"), named = state::presetFolder().getChildFile ("Out.luma");
     REQUIRE (state::savePreset (inside, s, true).wasOk()); REQUIRE (state::savePreset (named, s, false).wasOk());
     CHECK (named.getSize() < inside.getSize());
 
@@ -206,7 +209,7 @@ TEST_CASE ("A preset file keeps the sound and what is said about it", "[quick]")
     // Damaged, cut, empty, not one of ours, gone: an error, and nothing else.
     juce::MemoryBlock b;
     REQUIRE (inside.loadFileAsData (b));
-    const auto bad = state::presetFolder().getChildFile ("Bad.houle");
+    const auto bad = state::presetFolder().getChildFile ("Bad.luma");
     std::mt19937 g (1);
     for (int k = 0; k < 60; ++k)
     {
@@ -217,7 +220,7 @@ TEST_CASE ("A preset file keeps the sound and what is said about it", "[quick]")
         state::readHead (bad, head);
         if (const auto r = state::loadPreset (bad, u, m); r.failed()) CHECK (r.getErrorMessage().contains ("Bad")); else CHECK (u.values.size() == size_t (P::Count));
     }
-    CHECK (state::loadPreset (home.at.getChildFile ("Gone.houle"), t, missing).getErrorMessage().contains ("not there"));
+    CHECK (state::loadPreset (home.at.getChildFile ("Gone.luma"), t, missing).getErrorMessage().contains ("not there"));
     // A preset never reads outside the folder, whatever it names.
     const auto outside = home.at.getParentDirectory().getChildFile (home.at.getFileName() + " outside.wav");
     REQUIRE (state::saveTable (outside, s.patch.tables[1]->source()));
@@ -246,7 +249,8 @@ TEST_CASE ("Numbers with too many digits in a damaged state are refused", "[quic
 {
     CHECK (state::fromJson (R"({"a": [1.5e-3, -2.25E+2, 0.12345678901234567890123, 123456789012]})")["a"].size() == 4);
     CHECK (double (state::fromJson (R"({"a": 1.5e-3})")["a"]) == 0.0015);
-    CHECK (state::fromJson (R"({"e99999999999 \" 99999999999999999999": 1})").isObject()); // a name is not a number
+    const char* const name = R"({"e99999999999 \" 99999999999999999999": 1})"; // out of the macro, where the compiler of Microsoft misreads it
+    CHECK (state::fromJson (name).isObject()); // a name is not a number
     CHECK (state::fromJson (R"({"a": 1e6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 1.5E-6160051829})").isVoid()); CHECK (state::fromJson (R"({"a": 99999999999999999999})").isVoid());
 }
 
@@ -256,26 +260,26 @@ TEST_CASE ("The library: search, favourites, packs", "[quick]")
     auto s = plain ("Deep One");
     s.patch.about = { "Bass", "Ann", "for the chorus", { "dark blue", "round" } };
     s.patch.tables[0] = tableOf ("Mine", 0.2f);
-    REQUIRE (state::savePreset (state::presetFolder().getChildFile ("Set/Low/Deep One.houle"), s, true).wasOk());
-    REQUIRE (state::presetFolder().getChildFile ("Broken.houle").replaceWithText ("nothing"));
+    REQUIRE (state::savePreset (state::presetFolder().getChildFile ("Set/Low/Deep One.luma"), s, true).wasOk());
+    REQUIRE (state::presetFolder().getChildFile ("Broken.luma").replaceWithText ("nothing"));
     auto all = state::scan();
     REQUIRE (all.size() == factory::presets().size() + 2);
     const auto count = [&] (const char* q) { return std::count_if (all.begin(), all.end(), [&] (auto& e) { return state::matches (e, juce::String (q).toLowerCase()); }); };
     CHECK (count ("") == int (all.size())); CHECK (count ("deep one ann") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
     const auto find = [&] (const char* id) { const auto i = std::find_if (all.begin(), all.end(), [&] (auto& e) { return e.id == id; }); REQUIRE (i != all.end()); return *i; };
-    CHECK (find ("Set/Low/Deep One.houle").folder == "Set/Low");
+    CHECK (find ("Set/Low/Deep One.luma").folder == "Set/Low");
     Sound t; juce::StringArray missing;
-    CHECK (state::load (find ("Broken.houle"), t, missing).failed());
-    REQUIRE (state::setFavourite ("Set/Low/Deep One.houle", true)); REQUIRE (state::setFavourite ("factory/" + juce::String (factory::presets()[0].name), true));
+    CHECK (state::load (find ("Broken.luma"), t, missing).failed());
+    REQUIRE (state::setFavourite ("Set/Low/Deep One.luma", true)); REQUIRE (state::setFavourite ("factory/" + juce::String (factory::presets()[0].name), true));
     all = state::scan();
     CHECK (std::count_if (all.begin(), all.end(), [] (auto& e) { return e.favourite; }) == 2);
-    REQUIRE (state::setFavourite ("Set/Low/Deep One.houle", false));
+    REQUIRE (state::setFavourite ("Set/Low/Deep One.luma", false));
     CHECK (state::favourites().size() == 1);
 
     // Out in a pack, and in again in another folder.
     const auto pack = home.at.getChildFile ("My pack.zip");
     CHECK (state::exportPack (pack, { all[0] }, "My pack").failed()); // ours only
-    REQUIRE (state::exportPack (pack, { find ("Set/Low/Deep One.houle") }, "My pack").wasOk());
+    REQUIRE (state::exportPack (pack, { find ("Set/Low/Deep One.luma") }, "My pack").wasOk());
     {
         const Home other;
         const auto r = state::importPack (pack);
@@ -293,17 +297,41 @@ TEST_CASE ("The library: search, favourites, packs", "[quick]")
 
         // Paths that lead out of the folder, files that have nothing to do there.
         juce::ZipFile::Builder zip;
-        for (const char* n : { "../out.houle", "/abs.houle", "Presets/../../out.houle", "Presets/a/run.sh", ".hidden.houle", "C:\\x.houle", "Presets\\..\\..\\out.houle" }) zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, n, juce::Time());
-        zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, "Kit/good.houle", juce::Time());
+        for (const char* n : { "../out.luma", "/abs.luma", "Presets/../../out.luma", "Presets/a/run.sh", ".hidden.luma", "C:\\x.luma", "Presets\\..\\..\\out.luma" }) zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, n, juce::Time());
+        zip.addEntry (std::make_unique<juce::MemoryInputStream> ("x", 1, true), 0, "Kit/good.luma", juce::Time());
         const auto evil = other.at.getChildFile ("evil.zip");
         { juce::FileOutputStream o (evil); REQUIRE (zip.writeToStream (o, nullptr)); }
-        const auto before = other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.houle");
+        const auto before = other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.luma");
         const auto e = state::importPack (evil);
-        CHECK (e.added == 1); CHECK (state::presetFolder().getChildFile ("evil/Kit/good.houle").existsAsFile());
-        CHECK (other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.houle") == before);
+        CHECK (e.added == 1); CHECK (state::presetFolder().getChildFile ("evil/Kit/good.luma").existsAsFile());
+        CHECK (other.at.getParentDirectory().getNumberOfChildFiles (juce::File::findFiles, "*.luma") == before);
         REQUIRE (evil.replaceWithText ("not a zip"));
         CHECK (state::importPack (evil).error.contains ("damaged")); CHECK (state::importPack (other.at.getChildFile ("none.zip")).error.isNotEmpty());
     }
+}
+
+TEST_CASE ("Files with the extension of the first name are still found, dropped and unpacked", "[quick]")
+{
+    const Home home;
+    const auto made = home.at.getChildFile ("made.luma"), old = state::presetFolder().getChildFile ("Set/Old One.houle");
+    REQUIRE (state::savePreset (made, plain ("Old One"), true).wasOk());
+    REQUIRE (old.getParentDirectory().createDirectory().wasOk());
+    REQUIRE (made.copyFileTo (old));
+    const auto listed = [] (const char* id) { const auto all = state::scan(); return std::any_of (all.begin(), all.end(), [&] (auto& e) { return e.id == id && e.name == "Old One"; }); };
+    CHECK (listed ("Set/Old One.houle"));
+    CHECK (state::filesOf (old.getParentDirectory()).size() == 1); // presets of a module, of a rack
+    Processor p;
+    juce::Component root;
+    Ui ui (p, root);
+    Browser browser (ui, [] {});
+    CHECK (browser.isInterestedInFileDrag ({ old.getFullPathName() })); CHECK (browser.isInterestedInFileDrag ({ made.getFullPathName() })); CHECK (browser.isInterestedInFileDrag ({ "/a/b.zip" })); CHECK (! browser.isInterestedInFileDrag ({ "/a/b.txt" }));
+    juce::ZipFile::Builder zip;
+    zip.addFile (old, 6, "Kit/Old One.houle");
+    const auto pack = home.at.getChildFile ("Kit.zip");
+    { juce::FileOutputStream o (pack); REQUIRE (zip.writeToStream (o, nullptr)); }
+    const auto r = state::importPack (pack);
+    CHECK (r.error == ""); CHECK (r.added == 1);
+    CHECK (listed ("Kit/Kit/Old One.houle"));
 }
 
 TEST_CASE ("A locked module stays when the sound changes", "[quick]")
@@ -553,7 +581,7 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
     Processor p;
     auto s = factory::preset (1);
     p.setSound (s);
-    const auto f = state::moduleFolder (OscA).getChildFile ("Mine.houle");
+    const auto f = state::moduleFolder (OscA).getChildFile ("Mine.luma");
     REQUIRE (state::saveModule (f, p.sound(), OscA).wasOk());
     Copy c; juce::StringArray missing;
     REQUIRE (state::loadModule (f, c, missing).wasOk());
@@ -571,7 +599,7 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
                 auto x = plain();
                 x.values[size_t (P::osc (from, P::OscWarp1))] = registry()[size_t (P::osc (0, P::OscWarp1))].toNorm (float (fm (source)));
                 x.patch.remaps[size_t (from) * 2 + 1].points[0].y = 0.25f;
-                const auto h = state::moduleFolder (from).getChildFile ("Fm.houle");
+                const auto h = state::moduleFolder (from).getChildFile ("Fm.luma");
                 REQUIRE (state::saveModule (h, x, from).wasOk()); REQUIRE (state::loadModule (h, c, missing).wasOk());
                 CHECK (c.from == from); CHECK (c.values == copy (x, from).values); CHECK (c.curves == copy (x, from).curves);
                 Processor q;
@@ -582,12 +610,12 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
     for (int m : { int (Sub), int (Noise), int (Filter2), int (Env1) + 2, int (Lfo1) + 4 })
     {
         CAPTURE (m);
-        const auto g = state::moduleFolder (m).getChildFile ("One.houle");
+        const auto g = state::moduleFolder (m).getChildFile ("One.luma");
         REQUIRE (state::saveModule (g, p.sound(), m).wasOk()); REQUIRE (state::loadModule (g, c, missing).wasOk());
         CHECK (alike (c.from, m)); CHECK (c.values == copy (p, m).values);
     }
     // A rack, over another one.
-    const auto rack = state::rackFolder().getChildFile ("Two.houle");
+    const auto rack = state::rackFolder().getChildFile ("Two.luma");
     auto t = plain();
     t.patch.fx.slots[3].type = FxKind::Delay; t.patch.fx.slots[1].type = FxKind::Drive; t.patch.fx.racks[0] = { 3, 1 };
     t.values[size_t (P::fx (3, P::FxMix))] = 0.3f; t.values[size_t (P::fx (1, P::FxMix))] = 0.7f;
@@ -600,8 +628,8 @@ TEST_CASE ("Presets of a module and of a rack", "[quick]")
     CHECK (p.sound().values[size_t (P::fx (fx.racks[0][1], P::FxMix))] == 0.7f);
     REQUIRE (p.undo()); CHECK (p.sound().values == before.values);
     // A whole sound is not a module.
-    REQUIRE (state::savePreset (state::rackFolder().getChildFile ("Whole.houle"), s, true).wasOk());
-    CHECK (state::loadRack (state::rackFolder().getChildFile ("Whole.houle"), p, 0, missing).getErrorMessage().contains ("browser"));
+    REQUIRE (state::savePreset (state::rackFolder().getChildFile ("Whole.luma"), s, true).wasOk());
+    CHECK (state::loadRack (state::rackFolder().getChildFile ("Whole.luma"), p, 0, missing).getErrorMessage().contains ("browser"));
 }
 
 TEST_CASE ("The arrows work before the browser was ever opened", "[quick]")
@@ -631,20 +659,77 @@ TEST_CASE ("The arrows work before the browser was ever opened", "[quick]")
     CHECK (p.patch().name == b.entry (b.currentRow()).name.toStdString());
 
     // The preset of a module is not a sound.
-    const auto f = state::moduleFolder (module::Env1).getChildFile ("Slow.houle");
+    const auto f = state::moduleFolder (module::Env1).getChildFile ("Slow.luma");
     REQUIRE (state::saveModule (f, p.sound(), module::Env1).wasOk());
     b.importFiles ({ f }); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     CHECK (b.message().contains ("module"));
-    REQUIRE (state::presetFolder().createDirectory()); REQUIRE (f.copyFileTo (state::presetFolder().getChildFile ("Slow.houle")));
+    REQUIRE (state::presetFolder().createDirectory()); REQUIRE (f.copyFileTo (state::presetFolder().getChildFile ("Slow.luma")));
     b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     const auto now = p.sound().values;
-    b.load ("Slow.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.load ("Slow.luma"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     CHECK (b.message().contains ("module")); CHECK (p.sound().values == now);
     // Mixing with a damaged file says that it is damaged.
-    REQUIRE (state::presetFolder().getChildFile ("Bad.houle").replaceWithText ("x"));
+    REQUIRE (state::presetFolder().getChildFile ("Bad.luma").replaceWithText ("x"));
     b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
-    b.hybrid(); b.load ("Bad.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.hybrid(); b.load ("Bad.luma"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
+}
+
+TEST_CASE ("The last thing asked for wins, whatever takes longer to load", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    auto& ui = e.content.ui; auto& b = e.content.presets();
+    const auto end = [&] { CHECK (ui.working()); REQUIRE (wait (e, [&] { return ! ui.working() && ! b.busy(); })); e.frame(); };
+    e.content.browse (true); REQUIRE (wait (e, [&] { return b.count() > 10; }));
+
+    // A preset on its way, then INIT, the project of the host, or undo.
+    b.load (b.entry (3).id); p.initialise(); const auto empty = p.sound(); end(); CHECK (p.sound().values == empty.values); CHECK (p.patch() == empty.patch);
+    const Sound other = factory::preset (7); b.load (b.entry (3).id); p.setSound (other); end(); CHECK (p.patch() == other.patch);
+    b.random(); p.setSound (other); end(); CHECK (p.patch() == other.patch);
+    b.load (b.entry (3).id); end(); CHECK (p.patch().name == b.entry (3).name.toStdString()); // and otherwise it comes
+    const auto third = p.sound(); b.load (b.entry (4).id); end(); b.load (b.entry (5).id); REQUIRE (p.undo()); end(); CHECK (p.sound().values == third.values);
+    CHECK (b.currentRow() == 3); // and the browser knows where it is
+    b.load (b.entry (6).id); REQUIRE (p.redo()); e.frame(); end(); CHECK (b.currentRow() == 4);
+    // Two at once, the first one slower: the arrows go on from the second.
+    Sound heavy = plain ("Heavy"); Random h; h.seed (5); std::vector<float> x (48000 * 60); for (auto& v : x) v = 0.5f * h.uni();
+    heavy.patch.recordings[0].sample = Sample::create ("Heavy", 48000, x, x);
+    REQUIRE (state::savePreset (state::presetFolder().getChildFile ("Heavy.luma"), heavy, true).wasOk());
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.load ("Heavy.luma"); b.load (b.entry (6).id); end(); CHECK (b.currentRow() == 6); CHECK (p.patch().name == b.entry (6).name.toStdString());
+    b.step (1); end(); CHECK (b.currentRow() == 7);
+
+    // Presets of a module: the large one first, then a small one.
+    std::vector<float> noise (48000 * 60); Random r; r.seed (3); for (auto& x : noise) x = 0.5f * r.uni();
+    Sound large = plain ("L"), smaller = plain ("S");
+    large.patch.recordings[0].sample = Sample::create ("Large", 48000, noise, noise); smaller.patch.recordings[0].sample = Sample::create ("Small", 48000, std::vector<float> (4800, 0.1f), {});
+    const auto f = home.at.getChildFile ("Large.luma"), g = home.at.getChildFile ("Small.luma");
+    REQUIRE (state::saveModule (f, large, module::OscA).wasOk()); REQUIRE (state::saveModule (g, smaller, module::OscA).wasOk());
+    const auto name = [&] { const auto s = p.patch().recordings[0].sample; return s ? s->name() : std::string ("none"); };
+    loadModulePreset (ui, module::OscA, f, e); loadModulePreset (ui, module::OscA, g, e); end(); CHECK (name() == "Small");
+    loadModulePreset (ui, module::OscA, g, e); loadModulePreset (ui, module::OscA, f, e); end(); CHECK (name() == "Large");
+    loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscA); end(); CHECK (name() == "none");
+    loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscB); end(); CHECK (name() == "Small"); // another module: it comes
+
+    // A file or a table chosen after it, on the same module; and the other way round.
+    const auto tone = home.at.getChildFile ("Tone.wav"); REQUIRE (state::writeWav (tone, std::vector<float> (4800, 0.1f), std::vector<float> (4800, 0.1f), 48000).wasOk());
+    RecordingPart* part = nullptr; NoisePanel* noisy = nullptr; OscPanel* first = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+    {
+        if (auto* x = dynamic_cast<RecordingPart*> (&c); x && ! part) part = x;
+        if (auto* x = dynamic_cast<NoisePanel*> (&c)) noisy = x;
+        if (auto* x = dynamic_cast<OscPanel*> (&c); x && ! first) first = x;
+        for (auto* k : c.getChildren()) look (*k);
+    };
+    e.content.browse (false); e.content.showPage ("osc"); e.frame(); look (e.content); REQUIRE (part); REQUIRE (noisy); REQUIRE (first);
+    loadModulePreset (ui, module::OscA, f, e); part->load (tone); end(); CHECK (name() == "Tone");
+    part->load (tone); loadModulePreset (ui, module::OscA, g, e); end(); CHECK (name() == "Small");
+    loadModulePreset (ui, module::OscA, f, e); first->loadTable ({ tone }); end(); CHECK (name() == "Small"); CHECK (p.patch().tables[0]->name() == "Tone");
+    large.patch.noise = large.patch.recordings[0].sample; const auto n = state::moduleFolder (module::Noise).getChildFile ("Long.luma"); REQUIRE (state::saveModule (n, large, module::Noise).wasOk());
+    loadModulePreset (ui, module::Noise, n, e); noisy->useNoise (4); end(); CHECK (p.patch().noise == Sample::noise (4));
+    loadModulePreset (ui, module::Noise, n, e); end(); CHECK (p.patch().noise->name() == "Large");
 }
 
 TEST_CASE ("The browser", "[quick]")
@@ -677,7 +762,7 @@ TEST_CASE ("The browser", "[quick]")
     b.name.setText ("Mine/2", false); b.kind.setText ("Lead", false); b.tags.setText ("one, two words", false); b.author.setText ("Me", false); b.folder.setText ("../Set\\Low", false);
     CHECK (b.save (false));
     REQUIRE (wait (e, [&] { return ! b.busy(); }));
-    const auto file = state::presetFolder().getChildFile ("Set/Low/Mine2.houle");
+    const auto file = state::presetFolder().getChildFile ("Set/Low/Mine2.luma");
     CHECK (file.existsAsFile()); CHECK (p.patch().name == "Mine2");
     b.search ("tag:\"two words\" author:me"); REQUIRE (b.count() == 1); CHECK (b.entry (0).folder == "Set/Low");
     b.saveForm(); b.folder.setText ("Set/Low", false); CHECK (! b.save (false)); CHECK (b.message().contains ("already")); CHECK (b.save (true));
@@ -685,11 +770,11 @@ TEST_CASE ("The browser", "[quick]")
     b.search (""); b.place ("Set"); CHECK (b.count() == 1); b.place ("*"); CHECK (b.count() == 0);
 
     // A damaged file says so and changes nothing.
-    REQUIRE (state::presetFolder().getChildFile ("Bad.houle").replaceWithText ("x"));
+    REQUIRE (state::presetFolder().getChildFile ("Bad.luma").replaceWithText ("x"));
     b.place (""); b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     b.search ("bad"); 
     const auto now = p.sound().values;
-    b.load ("Bad.houle"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.load ("Bad.luma"); REQUIRE (wait (e, [&] { return ! b.busy(); }));
     CHECK (b.message().contains ("damaged")); CHECK (p.sound().values == now);
 
     // New sounds; what is locked stays.
@@ -737,7 +822,7 @@ TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "
         if (started) for (int k = 0; k < 40; ++k) p.processBlock (b, m);
         for (int k = 0; k < 4; ++k) p.load (s[size_t (k % 2)]);
         const auto before = pagesHeld.load();
-       #ifdef HOULE_PAGES
+       #ifdef LUMA_PAGES
         CHECK (before > 0); // the sanitizers replace this allocator: nothing is counted there
        #endif
         for (int k = 0; k < 200; ++k) p.load (s[size_t (k % 2)]);

@@ -5,14 +5,14 @@
 #include "state/State.h"
 #include "ui/Curves.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 using namespace FxP;
 
 static float frequencyAt (float x) { return 20 * std::pow (1000.0f, x); }
 static float placeOf (float hz) { return std::log (hz / 20) / std::log (1000.0f); }
-static void drawWell (juce::Graphics& g, juce::Rectangle<float> r) { g.setColour (theme::well); g.fillRoundedRectangle (r, 3); }
+static void drawWell (juce::Graphics& g, juce::Rectangle<float> r) { theme::display (g, r); }
 
 namespace
 {
@@ -101,7 +101,7 @@ struct EqView final : View
         const float* q = values.data() + band * EqHighKind;
         return { placeOf (q[EqLowFreq]) * float (getWidth()), y (q[EqLowKind] > 1.5f ? 0 : q[EqLowGain]) };
     }
-    int near (juce::Point<float> p) const { return handle (0).getDistanceFrom (p) <= handle (1).getDistanceFrom (p) ? 0 : 1; }
+    int nearby (juce::Point<float> p) const { return handle (0).getDistanceFrom (p) <= handle (1).getDistanceFrom (p) ? 0 : 1; }
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
@@ -128,7 +128,7 @@ struct EqView final : View
     void mouseDown (const juce::MouseEvent& e) override
     {
         gesture.reset();
-        const int b = near (e.position), first = param (b * EqHighKind);
+        const int b = nearby (e.position), first = param (b * EqHighKind);
         if (e.mods.isPopupMenu()) { parameterMenu (ui, first + EqLowFreq, *this); return; }
         if (e.mods.isCommandDown()) { ui.p.beginEdit(); for (int k : { EqLowFreq, EqLowQ, EqLowGain }) ui.p.setParam (first + k, ui.p.parameter (first + k).getDefaultValue()); ui.p.endEdit(); return; }
         held = b;
@@ -149,7 +149,7 @@ struct EqView final : View
     {
         const float turn = ui.wheel (w);
         if (turn == 0) { juce::Component::mouseWheelMove (e, w); return; }
-        const int q = param (near (e.position) * EqHighKind) + EqLowQ;
+        const int q = param (nearby (e.position) * EqHighKind) + EqLowQ;
         ui.p.setParam (q, juce::jlimit (0.0f, 1.0f, ui.p.parameter (q).getValue() + (turn > 0 ? 0.03f : -0.03f)));
     }
     Fft fft { size };
@@ -182,7 +182,7 @@ struct ReductionView final : View
     {
         const auto r = getLocalBounds().toFloat();
         drawWell (g, r);
-        static const char* const names[] = { "LOW", "MID", "HIGH" };
+        static const char* const names[] = { "Low", "Mid", "High" };
         const int n = values[CompBands] > 0.5f ? 3 : 1;
         const float h = r.getHeight() / float (n), left = 34, right = r.getWidth() - 44, zero = n == 3 ? (left + right) / 2 : right, unit = (zero - left) / (n == 3 ? 36.0f : 30.0f);
         for (int b = 0; b < n; ++b)
@@ -242,20 +242,20 @@ struct EchoView final : View
 const char* caption (int type, int k)
 {
     static const std::vector<std::vector<const char*>> all {
-        { "", "DRIVE", "OFFSET", "BLEND", "Filter: ", "FREQ", "Q", "LP-BP-HP", "LEVEL" },
-        { "SYNC", "RATE", "Rate: ", "DEPTH", "FEEDBACK", "PHASE" },
-        { "SYNC", "RATE", "Rate: ", "DEPTH", "FEEDBACK", "PHASE", "FREQ", "STAGES" },
-        { "SYNC", "RATE", "Rate: ", "DELAY 1", "DELAY 2", "DEPTH", "FEEDBACK", "LP" },
-        { "SYNC", "LEFT", "RIGHT", "Left: ", "Right: ", "L OFFSET", "R OFFSET", "LINK", "FEEDBACK", "FREQ", "Q", "", "HQ" },
-        { "THRESHOLD", "RATIO", "ATTACK", "RELEASE", "GAIN", "3 BANDS", "LOW", "MID", "HIGH", "UPWARD", "SPLIT 1", "SPLIT 2" },
-        { "", "SIZE", "DECAY", "PRE-DELAY", "LOW CUT", "HIGH CUT", "DAMP", "WIDTH", "MOD", "MOD RATE" },
-        { "Low: ", "LOW FREQ", "LOW Q", "LOW GAIN", "High: ", "HIGH FREQ", "HIGH Q", "HIGH GAIN" },
-        { "", "CUTOFF", "RES", "DRIVE", "CLEAN", "VAR", "OFFSET", "LEVEL", "Y" },
-        { "VOICES", "RATE", "DETUNE", "RETRIG", "CHORUS", "SIZE", "WIDE" },
-        { "SHIFT", "RANGE", "DOWN > UP", "SPREAD", "SYNC", "TIME", "Time: ", "FEEDBACK", "RETRIG", "LEVEL" },
-        { "PRE-DELAY", "LENGTH", "LOW CUT", "HIGH CUT", "GAIN" },
-        { "GAIN", "PAN", "WIDTH", "MONO", "MONO <", "INV L", "INV R", "SWAP", "DC", "LOW CUT", "HIGH CUT" },
-        { "SPLIT", "LOW", "HIGH", "LEVEL" }, { "SPLIT 1", "SPLIT 2", "LOW", "MID", "HIGH", "LEVEL" }, { "MID", "SIDE", "LEVEL" } };
+        { "", "Drive", "Offset", "Blend", "Filter: ", "Freq", "Q", "LP-BP-HP", "Level" },
+        { "Sync", "Rate", "Rate: ", "Depth", "Feedback", "Phase" },
+        { "Sync", "Rate", "Rate: ", "Depth", "Feedback", "Phase", "Freq", "Stages" },
+        { "Sync", "Rate", "Rate: ", "Delay 1", "Delay 2", "Depth", "Feedback", "LP" },
+        { "Sync", "Left", "Right", "Left: ", "Right: ", "L offset", "R offset", "Link", "Feedback", "Freq", "Q", "", "HQ" },
+        { "Threshold", "Ratio", "Attack", "Release", "Gain", "3 bands", "Low", "Mid", "High", "Upward", "Split 1", "Split 2" },
+        { "", "Size", "Decay", "Pre-delay", "Low cut", "High cut", "Damp", "Width", "Mod", "Mod rate" },
+        { "Low: ", "Low freq", "Low Q", "Low gain", "High: ", "High freq", "High Q", "High gain" },
+        { "", "Cutoff", "Res", "Drive", "Clean", "Var", "Offset", "Level", "Y" },
+        { "Voices", "Rate", "Detune", "Retrig", "Chorus", "Size", "Wide" },
+        { "Shift", "Range", "Down > up", "Spread", "Sync", "Time", "Time: ", "Feedback", "Retrig", "Level" },
+        { "Pre-delay", "Length", "Low cut", "High cut", "Gain" },
+        { "Gain", "Pan", "Width", "Mono", "Mono <", "Inv L", "Inv R", "Swap", "DC", "Low cut", "High cut" },
+        { "Split", "Low", "High", "Level" }, { "Split 1", "Split 2", "Low", "Mid", "High", "Level" }, { "Mid", "Side", "Level" } };
     static_assert (FxKind::Count == 16);
     return all[size_t (type)][size_t (k)];
 }
@@ -322,12 +322,12 @@ juce::File impulseFolder() { return state::userFolder().getChildFile ("Impulses"
 
 // --- A module
 EffectPanel::EffectPanel (Ui& u, int s, int t)
-    : Live (u), slot (s), type (t), on (u, P::fx (s, P::FxOn), "ON", "effect on or off"), menu (u, module::Fx1 + s),
+    : Live (u), slot (s), type (t), on (u, P::fx (s, P::FxOn), "", "effect on or off"), menu (u, module::Fx1 + s),
       remove ("x", [this] { module::removeEffect (ui.p, slot); }, "Removes this effect"),
-      mix (u, P::fx (s, P::FxMix), "MIX", "from the original to the effect")
+      mix (u, P::fx (s, P::FxMix), "Mix", "from the original to the effect")
 {
     setTitle (fxTypes()[size_t (t)].name);
-    remove.flat = true;
+    remove.flat = true; on.asPill();
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &menu, (juce::Component*) &remove, (juce::Component*) &mix }) addAndMakeVisible (c);
     if (type == FxKind::Drive) view = std::make_unique<DriveView> (ui, slot, type);
     if (type == FxKind::Eq) view = std::make_unique<EqView> (ui, slot, type);
@@ -365,7 +365,7 @@ EffectPanel::EffectPanel (Ui& u, int s, int t)
         addAndMakeVisible (*part);
         controls.push_back ({ k, std::move (part) });
     }
-    if (type == FxKind::Drive) for (int i = 0; i < 2; ++i) addAndMakeVisible (curves.add (new Push (i ? "CURVE 2" : "CURVE", [this, i] { editCurve (i); }, "Draw the curve")));
+    if (type == FxKind::Drive) for (int i = 0; i < 2; ++i) addAndMakeVisible (curves.add (new Push (i ? "Curve 2" : "Curve", [this, i] { editCurve (i); }, "Draw the curve")));
     if (type == FxKind::Convolution) addAndMakeVisible (curves.add (new Push ("", [this] { impulseMenu(); }, "Which impulse response. An audio file can also be dropped on this module")));
     tick();
 }
@@ -405,7 +405,7 @@ void EffectPanel::impulseMenu()
 {
     juce::PopupMenu m;
     for (int i = 0; i < int (Sample::roomNames().size()); ++i)
-        m.addItem (Sample::roomNames()[size_t (i)], true, response && response->name() == Sample::roomNames()[size_t (i)], [this, i] { ++loading; setImpulse (Sample::room (i)); });
+        m.addItem (Sample::roomNames()[size_t (i)], true, response && response->name() == Sample::roomNames()[size_t (i)], [this, i] { useRoom (i); });
     auto files = impulseFolder().findChildFiles (juce::File::findFiles, true, audioFiles);
     files.sort();
     if (! files.isEmpty()) m.addSeparator();
@@ -419,22 +419,26 @@ void EffectPanel::impulseMenu()
     ui.showMenu (m, *curves[0]);
 }
 void EffectPanel::setImpulse (std::shared_ptr<const Sample> s) { ui.p.edit ([&] (Patch& p) { p.fx.slots[size_t (slot)].impulse = s; }); }
+void EffectPanel::useRoom (int i) { ui.p.replaced (module()); ++loading; response = nullptr; setImpulse (Sample::room (i)); } // also when it was there already: the name is written again
 void EffectPanel::loadImpulse (const juce::File& f)
 {
     curves[0]->setButtonText ("Loading...");
     juce::Component::SafePointer<EffectPanel> self (this);
-    ui.inBackground ([f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
+    ui.p.replaced (module()); ++loading;
+    const std::function<void()> over = [mine = loading, self] { if (self && mine == self->loading) self->response = nullptr; };
+    ui.forThisSound (module(), [f, to = slot, &all = ui, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
         const auto ready = s && rate > 0 ? Impulse::of (s, rate) : nullptr; // so that the sound does not wait for it
-        return [s, ready, error, id, self]
+        return [s, ready, error, to, &all, self]
         {
-            if (self == nullptr || id != self->loading) return;
-            self->response = nullptr;            // shows the name again, whatever happened
-            if (s) self->setImpulse (s); else tell (self->ui, error, *self->curves[0]);
+            // The effect may be out of sight by now: its response is for it all the same. Or gone, when adding it was undone.
+            if (all.p.patch().fx.slots[size_t (to)].type != FxKind::Convolution) return;
+            if (self) self->response = nullptr;            // shows the name again, whatever happened
+            if (s) all.p.edit ([&] (Patch& p) { p.fx.slots[size_t (to)].impulse = s; }); else tell (all, error, self ? *self->curves[0] : all.root);
         };
-    }, [self] { if (self) self->response = nullptr; });
+    }, over, over);
 }
 bool EffectPanel::isInterestedInFileDrag (const juce::StringArray& f) { return type == FxKind::Convolution && f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void EffectPanel::filesDropped (const juce::StringArray& f, int, int) { loadImpulse (juce::File (f[0])); }
@@ -468,14 +472,14 @@ void EffectPanel::paint (juce::Graphics& g)
     drawPanel (g, getLocalBounds());
     g.setColour (theme::text);
     g.setFont (theme::label (13, true));
-    g.drawText (juce::String (fxTypes()[size_t (type)].name).toUpperCase(), 42, 6, 100, 22, Justification::centredLeft);
+    g.drawText (fxTypes()[size_t (type)].name, 42, 8, 106, 22, Justification::centredLeft);
     drawModuleTarget (g, ui, module(), getLocalBounds());
 }
 void EffectPanel::resized()
 {
-    auto r = getLocalBounds().reduced (6);
+    auto r = getLocalBounds().reduced (8);
     auto top = r.removeFromTop (22);
-    on.setBounds (top.removeFromLeft (30)); top.removeFromLeft (110);
+    on.setBounds (top.removeFromLeft (28)); top.removeFromLeft (114);
     remove.setBounds (top.removeFromRight (20)); menu.setBounds (top.removeFromRight (22));
     r.removeFromTop (6);
     if (view) { view->setBounds (r.removeFromLeft (250)); r.removeFromLeft (8); }
@@ -507,7 +511,8 @@ struct FxPage::Row final : juce::Component, juce::SettableTooltipClient, Live
             setWantsKeyboardFocus (true);
             addAndMakeVisible (on);
         }
-        side.flat = true;
+        side.flat = true; if (e.lane) side.icon = theme::Icon::Plus;
+        on.asPill();
         addAndMakeVisible (side);
     }
     void tick() override {}
@@ -523,12 +528,12 @@ struct FxPage::Row final : juce::Component, juce::SettableTooltipClient, Live
             g.drawText (fxLaneName (entry.type, entry.index), r.withTrimmedLeft (12), Justification::centredLeft);
             return;
         }
-        g.setColour (moving ? theme::line : theme::well); g.fillRoundedRectangle (r, 3);
-        g.setColour (hasKeyboardFocus (false) ? theme::action : theme::line); g.drawRoundedRectangle (r, 3, 1);
+        g.setColour (moving || isMouseOver (true) ? theme::line : theme::control); g.fillRoundedRectangle (r, theme::corner);
+        if (hasKeyboardFocus (false)) theme::focus (g, r);
         g.setColour (theme::text); g.setFont (theme::label (12));
         g.drawText (fxTypes()[size_t (entry.type)].name, indent() + 34, 0, getWidth() - indent() - 76, getHeight(), Justification::centredLeft);
         g.setColour (theme::dim);
-        for (int i = -1; i <= 1; ++i) g.fillRect (float (getWidth()) - 38, float (getHeight()) / 2 + float (i) * 4 - 0.75f, 9.0f, 1.5f);
+        theme::icon (g, theme::Icon::Grip, { float (getWidth()) - 44, 0, 20, float (getHeight()) });
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -616,9 +621,9 @@ bool FxPage::Row::keyPressed (const juce::KeyPress& k)
 }
 
 // --- The page
-FxPage::FxPage (Ui& u) : Live (u), add ("+ ADD", [this] { addMenu (shownRack, add); }, "Adds an effect at the end of the rack"), rack ("...", [this] { rackMenu(); }, "Presets of the whole rack, lock"), list (std::make_unique<List>())
+FxPage::FxPage (Ui& u) : Live (u), add ("+ Add", [this] { addMenu (shownRack, add); }, "Adds an effect at the end of the rack"), rack ("...", [this] { rackMenu(); }, "Presets of the whole rack, lock"), list (std::make_unique<List>())
 {
-    static const char* const names[] = { "MAIN", "BUS 1", "BUS 2" };
+    static const char* const names[] = { "Main", "Bus 1", "Bus 2" };
     for (int i = 0; i < kRacks; ++i) { addAndMakeVisible (racks.add (new Push (names[i], [this, i] { showRack (i); }, "The effects of this mix"))); racks.getLast()->colour = theme::wave; }
     racks[0]->selected = true;
     rack.setTitle ("Rack menu"); addAndMakeVisible (rack);
@@ -709,15 +714,15 @@ void FxPage::show (int slot)
 }
 void FxPage::paint (juce::Graphics& g)
 {
-    drawPanel (g, getLocalBounds().removeFromLeft (210));
+    drawPanel (g, getLocalBounds().removeFromLeft (220));
     if (! built.empty()) return;
     g.setColour (theme::dim); g.setFont (theme::label (13));
-    g.drawText (shownRack == 0 ? "No effect yet. ADD puts one here." : "No effect here. What sources and filters send to this bus goes through as it is.", getLocalBounds().withTrimmedLeft (218), Justification::centred);
+    g.drawText (shownRack == 0 ? "No effect yet. \"+ Add\" puts one here." : "No effect here. What sources and filters send to this bus goes through as it is.", getLocalBounds().withTrimmedLeft (226), Justification::centred);
 }
 void FxPage::resized()
 {
     auto r = getLocalBounds();
-    auto left = r.removeFromLeft (210).reduced (6);
+    auto left = r.removeFromLeft (220).reduced (8);
     auto tabs = left.removeFromTop (22);
     for (auto* t : racks) { t->setBounds (tabs.removeFromLeft (64)); tabs.removeFromLeft (3); }
     left.removeFromTop (6);
@@ -728,7 +733,7 @@ void FxPage::resized()
     const int rows = list->rows.size();
     list->setSize (left.getWidth() - (rows * List::step > left.getHeight() ? 10 : 0), rows * List::step);
     list->resized();
-    r.removeFromLeft (8);
+    r.removeFromLeft (6);
     view.setBounds (r);
     const int total = panels.size() * (EffectPanel::height + 6), w = r.getWidth() - (total > r.getHeight() + 6 ? 14 : 0);
     stack.setSize (w, std::max (0, total - 6));

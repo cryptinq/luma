@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // A mathematical expression, compiled into a list of operations for a small stack machine. No loop and
 // no jump: its time is bounded by its length. Not for the audio thread.

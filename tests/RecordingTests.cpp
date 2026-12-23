@@ -12,7 +12,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <random>
 #include <thread>
-using namespace houle;
+using namespace luma;
 
 namespace
 {
@@ -59,7 +59,7 @@ void writeWav (const juce::File& f, const Sample& s, int loopStart = -1, int loo
 }
 struct Home
 {
-    juce::File at = juce::File::createTempFile ("houle");
+    juce::File at = juce::File::createTempFile ("luma");
     UserFolder user { at };
     Home() { at.createDirectory(); }
     ~Home() { at.deleteRecursively(); }
@@ -98,7 +98,7 @@ TEST_CASE ("A recording: pitch, root, tape stop, exit of the loop", "[quick]")
 {
     const auto s = made ("tone", 44100, 2, sine (440));
     const auto with = [&] (const Setup& more, int key = 60, double seconds = 1) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].sample = s; more (e, p); }, seconds, { { 0, 0.5, key } }); };
-    const auto hz = [] (const Rendered& r, double at, double near) { return analysis::pitch (r.l.data() + size_t (at * 48000), 9600, 48000, near); };
+    const auto hz = [] (const Rendered& r, double at, double nearby) { return analysis::pitch (r.l.data() + size_t (at * 48000), 9600, 48000, nearby); };
     CHECK (std::fabs (hz (with ([] (Engine&, Patch&) {}, 67), 0.1, 660) - 440 * std::exp2 (7.0 / 12)) < 0.1);
     CHECK (std::fabs (hz (with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::RecRoot), 72); }, 67), 0.1, 330) - 440 * std::exp2 (-5.0 / 12)) < 0.1);
     CHECK (std::fabs (hz (with ([] (Engine& e, Patch&) { put (e, P::osc (0, P::OscKeyTrack), 0); }, 90), 0.1, 440) - 440) < 0.1);
@@ -117,6 +117,25 @@ TEST_CASE ("A recording: pitch, root, tape stop, exit of the loop", "[quick]")
     const auto stays = tail (0), goes = tail (1);
     CHECK (level (stays, 1.7, 1.9) > 0.01); CHECK (level (goes, 1.7, 1.9) < 1e-5);
     CHECK (std::fabs (hz (goes, 1.0, 1600) - 1600) < 2);
+}
+
+// Nothing left to read, nothing left to loop: the last 16 samples are what is read. The place in an empty loop was not a
+// number: silence on a PC, not a number either at the output on a Mac.
+TEST_CASE ("A recording read from its very end is still heard", "[quick]")
+{
+    const auto s = made ("buzz", 48000, 0.5, [] (double t) { return 0.5 * std::sin (2 * kPi * 3000 * t); }); // one cycle: 16 samples
+    for (const int mode : { ReadMode::Forward, ReadMode::Backward, ReadMode::PingPong, ReadMode::Tail })
+        for (const float speed : { 1.0f, -1.0f })
+        {
+            const auto r = play ([&] (Engine& e, Patch& p)
+            {
+                p.recordings[0].sample = s;
+                put (e, P::osc (0, P::RecStart), 1); put (e, P::osc (0, P::RecEnd), 1); put (e, P::osc (0, P::RecMode), float (mode)); put (e, P::osc (0, P::RecSpeed), speed);
+            }, 0.5, { { 0, 0.4, 60 } });
+            bool sound = true; for (const auto* side : { &r.l, &r.r }) for (const float x : *side) sound &= std::isfinite (x);
+            INFO ("mode " << mode << ", speed " << speed);
+            CHECK (sound); CHECK (level (r, 0.1, 0.3) > 0.01);
+        }
 }
 
 TEST_CASE ("Slices: where the attacks are, one for each key", "[quick]")
@@ -244,16 +263,16 @@ TEST_CASE ("An instrument: the right recording for each note", "[quick]")
     const auto r1 = zone (700, 80, 80, 80), r2 = zone (900, 80, 80, 80);
     i->zones[r1].sequence = i->zones[r2].sequence = 2; i->zones[r2].position = 2;
     const auto with = [&] (const std::vector<Note>& n, const Setup& more = {}, double seconds = 1) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = i; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
-    const auto near = [] (const Rendered& r, double at, double hz) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 8192, 48000, hz) - hz) < 0.3; };
-    CHECK (near (with ({ { 0, 0.8, 48, 100 } }), 0.1, 440)); CHECK (near (with ({ { 0, 0.8, 53, 100 } }), 0.1, 440 * std::exp2 (5.0 / 12)));
-    CHECK (near (with ({ { 0, 0.8, 60, 40 } }), 0.1, 1000)); CHECK (near (with ({ { 0, 0.8, 60, 90 } }), 0.1, 1500));
+    const auto nearby = [] (const Rendered& r, double at, double hz) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 8192, 48000, hz) - hz) < 0.3; };
+    CHECK (nearby (with ({ { 0, 0.8, 48, 100 } }), 0.1, 440)); CHECK (nearby (with ({ { 0, 0.8, 53, 100 } }), 0.1, 440 * std::exp2 (5.0 / 12)));
+    CHECK (nearby (with ({ { 0, 0.8, 60, 40 } }), 0.1, 1000)); CHECK (nearby (with ({ { 0, 0.8, 60, 90 } }), 0.1, 1500));
     CHECK (level (with ({ { 0, 0.8, 75, 90 } }), 0, 0.5) == 0);
     // Each its turn.
     const auto turns = with ({ { 0, 0.3, 80 }, { 0.4, 0.7, 80 }, { 0.8, 1.1, 80 } }, {}, 1.3);
-    const bool first = near (turns, 0.05, 700);
-    CHECK (near (turns, 0.05, first ? 700 : 900)); CHECK (near (turns, 0.45, first ? 900 : 700)); CHECK (near (turns, 0.85, first ? 700 : 900));
+    const bool first = nearby (turns, 0.05, 700);
+    CHECK (nearby (turns, 0.05, first ? 700 : 900)); CHECK (nearby (turns, 0.45, first ? 900 : 700)); CHECK (nearby (turns, 0.85, first ? 700 : 900));
     // Timbre: the recording of another key, at the pitch of this one.
-    CHECK (near (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); }), 0.1, 1500 * std::exp2 (-2.0 / 12)));
+    CHECK (nearby (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); }), 0.1, 1500 * std::exp2 (-2.0 / 12)));
     // The envelope of the zone, then ours in its place.
     i->zones[0].env.attack = 0.4f; i->zones[0].env.release = 0.2f;
     const auto slow = with ({ { 0, 0.6, 48 } }, [] (Engine& e, Patch&) { put (e, P::env (0, P::EnvRelease), 2); });
@@ -423,7 +442,14 @@ TEST_CASE ("SFZ: turns for each key, one shot, tracking, too many at once", "[qu
     auto i = std::make_shared<Instrument>();
     for (int k : { 48, 60 }) for (int turn : { 1, 2 }) { Zone z; z.sample = made ("z", 48000, 0.3, sine ((k == 48 ? 500 : 900) + 200 * turn)); z.lowKey = z.highKey = z.root = float (k) == 48 ? 48 : 60; z.sequence = 2; z.position = turn; z.velocity = 0; i->zones.push_back (z); }
     const auto with = [&] (const std::shared_ptr<Instrument>& x, const std::vector<Note>& n, double seconds, const Setup& more = {}) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = x; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
-    const auto hz = [] (const Rendered& r, double at, double low, double high) { const auto near = [&] (double f) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 4096, 48000, f) - f) < 1; }; return near (low) ? low : near (high) ? high : 0.0; };
+    // Which of the two is heard: the other one must be far below, or neither counts. A foot of the spectrum of one may peak at the other.
+    const auto hz = [] (const Rendered& r, double at, double low, double high)
+    {
+        const float* x = r.l.data() + size_t (at * 48000);
+        const auto level = [&] (double f) { std::complex<double> s; for (int i = 0; i < 4096; ++i) s += double (x[i]) * (0.5 - 0.5 * std::cos (2 * 3.14159265358979 * i / 4096)) * std::polar (1.0, -2 * 3.14159265358979 * f * i / 48000); return std::abs (s); };
+        const double a = level (low), b = level (high), f = a > b ? low : high;
+        return std::max (a, b) > 100 * std::min (a, b) && std::fabs (analysis::pitch (x, 4096, 48000, f) - f) < 1 ? f : 0.0;
+    };
     std::vector<Note> beat; for (int k = 0; k < 8; ++k) beat.push_back ({ k * 0.2, k * 0.2 + 0.15, k % 2 ? 60 : 48 });
     const auto r = with (i, beat, 1.8);
     for (int k = 0; k < 6; ++k) { const double a = hz (r, k * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900), b = hz (r, (k + 2) * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900); CAPTURE (k, a, b); CHECK (a > 0); CHECK (b > 0); CHECK (a != b); }
@@ -519,7 +545,7 @@ TEST_CASE ("Recordings of an instrument that are elsewhere: same names, kept in 
     { Zone z; z.sample = made ("long", 48000, 180, sine (300)); large->zones.push_back (z); }
     s.patch.recordings[0].instrument = large;
     state::Extras y; juce::MemoryBlock project; state::write (s, y, project);
-    const auto preset = home.at.getChildFile ("Presets/Large.houle"); REQUIRE (state::savePreset (preset, s, true).wasOk());
+    const auto preset = home.at.getChildFile ("Presets/Large.luma"); REQUIRE (state::savePreset (preset, s, true).wasOk());
     CHECK (preset.getSize() > juce::int64 (project.getSize()) + 1000000);
     REQUIRE (home.at.getChildFile ("Set").deleteRecursively());
     Sound u; juce::StringArray missing; REQUIRE (state::loadPreset (preset, u, missing).wasOk()); CHECK (missing.isEmpty()); CHECK (u.patch.recordings[0].instrument->zones.size() == 3); CHECK (u.patch.recordings[0].instrument->ignored == found.instrument->ignored);
@@ -555,4 +581,34 @@ TEST_CASE ("On screen: slices that are asked for, an instrument whose recordings
     const auto mouse = juce::Desktop::getInstance().getMainMouseSource(); auto& view = part->view; const float x = float (view.getWidth()) * 0.4f, y = 30;
     view.mouseDown (juce::MouseEvent (mouse, { x, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier), 0, 0, 0, 0, 0, &view, &view, juce::Time(), { x, y }, juce::Time(), 1, false));
     const auto cut = p.patch().recordings[0].slices; REQUIRE (cut.size() == 2); CHECK (cut[0] == 0); CHECK (std::fabs (cut[1] - 0.4f) < 0.05f);
+}
+
+TEST_CASE ("The threshold of the slices acts again on a recording that went and came back", "[quick]")
+{
+    const Home home;
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    const auto end = [&] { for (int i = 0; i < 2000 && e.content.ui.working(); ++i) { std::this_thread::sleep_for (std::chrono::milliseconds (5)); e.frame(); } CHECK (! e.content.ui.working()); e.frame(); };
+    RecordingPart* part = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* o = dynamic_cast<RecordingPart*> (&c); o && ! part) part = o; for (auto* k : c.getChildren()) look (*k); };
+    look (e.content); REQUIRE (part); auto& view = part->view;
+    const auto a = made ("strokes", 48000, 8, [] (double t) { const double k = std::floor (t * 2), u = t * 2 - k; return (int (k) % 2 ? 0.8 : 0.08) * std::exp (-u * 12) * std::sin (2 * kPi * 300 * u); });
+    const auto b = made ("other", 48000, 1, sine (440));
+    const auto put = [&] (std::shared_ptr<const Sample> s) { p.edit ([&] (Patch& x) { x.recordings[0].sample = s; x.recordings[0].slices.clear(); }); };
+    p.setParam (P::osc (0, P::OscType), p.parameter (P::osc (0, P::OscType)).info().toNorm (float (P::TypeSample)));
+    put (a); e.frame(); end();
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+    const auto event = [&] (juce::Point<float> at, juce::Point<float> from) { return juce::MouseEvent (mouse, at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &view, &view, juce::Time(), from, juce::Time(), 1, true); };
+    const auto drag = [&] (float to) // of the line of the threshold, 0 to 1
+    {
+        const float h = float (view.getHeight()), x = 6 + 0.031f * float (view.getWidth() - 12); // between two slices
+        const juce::Point<float> from { x, h - 6 - view.threshold * (h - 12) }, there { x, h - 6 - to * (h - 12) };
+        view.mouseDown (event (from, from)); view.mouseDrag (event (there, from)); view.mouseUp (event (there, from));
+    };
+    const auto slices = [&] { return p.patch().recordings[0].slices.size(); };
+    view.slice (0); end(); REQUIRE (slices() > 1);
+    drag (0.95f); CHECK (e.content.ui.working()); put (b); end(); CHECK (slices() == 0); // analysed too late: the other recording is left alone
+    put (a); e.frame(); view.slice (0); end();
+    drag (0.95f); end(); const auto few = slices(); drag (0.02f); end(); CHECK (slices() != few);
 }

@@ -1,4 +1,5 @@
 #include "core/Tuning.h"
+#include "core/Math.h"
 #include <cmath>
 #include <sstream>
 #if defined(__GNUC__)
@@ -14,7 +15,7 @@
  #pragma GCC diagnostic pop
 #endif
 
-namespace houle
+namespace luma
 {
 float Tuning::at (int key) const noexcept
 {
@@ -51,7 +52,7 @@ std::shared_ptr<const Tuning> Tuning::make (const std::string& name, const std::
         for (int i = 0; i < 128; ++i)
         {
             const double f = t.isMidiNoteMapped (i) ? t.frequencyForMidiNote (i) : 0;
-            const double p = f > 0 ? 69 + 12 * std::log2 (f / 440) : 0;
+            const double p = f > 0 ? 69 + 12 * same::log2 (f / 440) : 0;
             const bool good = f > 0 && std::isfinite (p) && p > -200 && p < 300;
             out->mapped[size_t (i)] = good;
             out->pitch[size_t (i)] = good ? float (p) : i > 0 ? out->pitch[size_t (i - 1)] : 0; // the note below, for what passes over it

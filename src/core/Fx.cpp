@@ -1,7 +1,7 @@
 #include "core/FxParts.h"
 #include <cassert>
 
-namespace houle
+namespace luma
 {
 const std::vector<std::string>& fxDivisions()
 {
@@ -22,7 +22,7 @@ struct List
     ParamInfo& add (const char* id, const char* name, float mn, float mx, float def, Unit unit = Unit::None, Curve c = Curve::Linear, float skew = 1)
     {
         ParamInfo p;
-        p.id = id; p.name = name; p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? std::log (mx / mn) : 0;
+        p.id = id; p.name = name; p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.curve = c; p.skew = skew; p.octaves = c == Curve::Exponential ? same::log (mx / mn) : 0;
         all.push_back (std::move (p));
         return all.back();
     }

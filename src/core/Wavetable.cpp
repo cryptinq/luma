@@ -5,7 +5,7 @@
 #include <cstring>
 #include <unordered_map>
 
-namespace houle
+namespace luma
 {
 namespace
 {
@@ -154,7 +154,7 @@ std::shared_ptr<const Wavetable> Wavetable::subShapes()
                 Fft::C a = 0;
                 const bool odd = h & 1;
                 if (k == 0) a = h == 1 ? sine : 0;
-                if (k == 1) a = odd ? sine / double (h) * std::exp (-0.35 * (h - 1)) : 0; // square, corners off
+                if (k == 1) a = odd ? sine / double (h) * same::exp (-0.35 * (h - 1)) : 0; // square, corners off
                 if (k == 2) a = odd ? sine * (h & 2 ? -1.0 : 1.0) / double (h * h) : 0;
                 if (k == 3) a = -sine * (odd ? -1.0 : 1.0) / double (h);
                 if (k == 4) a = odd ? sine / double (h) : 0;

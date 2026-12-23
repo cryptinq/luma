@@ -5,12 +5,13 @@
 #include "params/Registry.h"
 #include "plugin/Locks.h"
 #include "plugin/Preview.h"
+#include <map>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
 #include <functional>
 
-namespace houle
+namespace luma
 {
 class Processor;
 class Parameter final : public juce::AudioProcessorParameterWithID
@@ -55,7 +56,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return HOULE_NAME; }
+    const juce::String getName() const override { return LUMA_NAME; }
     double getTailLengthSeconds() const override;
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
@@ -78,6 +79,10 @@ public:
     std::array<std::atomic<bool>, module::NumLocks> locks {};
     void setLock (int which, bool on) { locks[size_t (which)] = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } // the project has changed
     module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
+    // Moves when another whole sound comes: preset, project, undo of one. That of a module moves too when the module is
+    // replaced (initialised, pasted, swapped, removed) or when something else is asked for it. What is loading for the old one then has no place any more.
+    int soundNumber (int module = -1) const { const auto it = replacedModules.find (module); return sounds.load() + (it == replacedModules.end() ? 0 : it->second); }
+    void replaced (int module) { ++replacedModules[module]; } // message thread
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
     // Changes made between the two are one step of undo. Calls may be nested. A step holds only what
     // the user has changed: automation and MIDI controllers are left alone.
@@ -94,7 +99,8 @@ public:
 
     // Modulations. The amount is the parameter of the line.
     int addRoute (int source, int dest, float amount = 0.25f); // the line, or -1 when all 64 are taken
-    void removeRoute (int line);
+    int addRoute (const Route&, float amount);                  // as it is, on a free line; the amount from 0 to 1
+    void removeRoute (int line);                               // and what drives its amount
     void moveRoute (int from, int to);                     // the other lines slide
     enum class RouteOrder { Source, Dest, Amount };
     void sortRoutes (RouteOrder);
@@ -125,7 +131,8 @@ private:
     juce::MidiBuffer outgoing; bool outgoingOurs = false;
     mutable juce::CriticalSection lock;                    // never taken by the audio thread
     Patch current;
-    std::atomic<int> changes { 0 };
+    std::atomic<int> changes { 0 }, sounds { 0 };
+    std::map<int, int> replacedModules;
     int depth = 0;
     bool whole = false;
     struct Step

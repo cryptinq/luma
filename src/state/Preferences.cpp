@@ -1,17 +1,17 @@
 #include "state/Preferences.h"
 
-namespace houle::state
+namespace luma::state
 {
 juce::File preferencesFile()
 {
-    if (const auto d = juce::SystemStats::getEnvironmentVariable ("HOULE_USER_DIR", {}); d.isNotEmpty()) return juce::File (d).getChildFile ("Preferences.json");
+    if (const auto d = juce::SystemStats::getEnvironmentVariable ("LUMA_USER_DIR", {}); d.isNotEmpty()) return juce::File (d).getChildFile ("Preferences.json");
 #if JUCE_MAC
-    const auto folder = juce::File ("~/Library/Application Support").getChildFile (HOULE_NAME);
+    const auto folder = juce::File ("~/Library/Application Support").getChildFile (LUMA_NAME);
 #elif JUCE_LINUX || JUCE_BSD
     const auto config = juce::SystemStats::getEnvironmentVariable ("XDG_CONFIG_HOME", {});
-    const auto folder = (config.isNotEmpty() ? juce::File (config) : juce::File ("~/.config")).getChildFile (juce::String (HOULE_NAME).toLowerCase());
+    const auto folder = (config.isNotEmpty() ? juce::File (config) : juce::File ("~/.config")).getChildFile (juce::String (LUMA_NAME).toLowerCase());
 #else
-    const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (HOULE_NAME);
+    const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (LUMA_NAME);
 #endif
     return folder.getChildFile ("Preferences.json");
 }

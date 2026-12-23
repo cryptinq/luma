@@ -1,5 +1,5 @@
 name: CI
-# Private repository: minutes are counted. CI runs on main (end of phase) and on demand.
+# CI runs on main (end of phase) and on demand.
 on:
   push:
     branches: [main]
@@ -45,7 +45,7 @@ jobs:
       - run: python3 tools/verify.py
       - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-Linux, path: out/dist, retention-days: 14 }
+        with: { name: Luma-Linux, path: out/dist, retention-days: 14 }
 
   macos:
     name: macOS
@@ -68,7 +68,7 @@ jobs:
       - run: python3 tools/verify.py
       - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-macOS, path: out/dist, retention-days: 14 }
+        with: { name: Luma-macOS, path: out/dist, retention-days: 14 }
 
   windows:
     name: Windows
@@ -88,7 +88,7 @@ jobs:
       - run: python tools/verify.py
       - run: python tools/package.py
       - uses: actions/upload-artifact@v4
-        with: { name: Houle-Windows, path: out/dist, retention-days: 14 }
+        with: { name: Luma-Windows, path: out/dist, retention-days: 14 }
 
   # The names do not start with a system's: verify.py --final looks for "Linux", "macOS", "Windows"
   # and for "Sanitizer".
@@ -96,7 +96,7 @@ jobs:
     name: Sanitizer ${{ matrix.kind }}
     if: ${{ !inputs.only || inputs.only == 'sanitizers' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -119,8 +119,8 @@ jobs:
           path: .ccache
           key: san-${{ matrix.kind }}-${{ github.sha }}
           restore-keys: san-${{ matrix.kind }}-
-      - run: cmake -S . -B build -G Ninja -DHOULE_SANITIZE=${{ matrix.kind }} -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - run: cmake --build build --target houle-tests
+      - run: cmake -S . -B build -G Ninja -DLUMA_SANITIZE=${{ matrix.kind }} -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build --target luma-tests
       # Speed is not measured here: the sanitizers slow everything down. The two longest tests share nothing
       # between threads: the thread sanitizer, ten times slower, has nothing to see there.
-      - run: tools/headless setarch -R build/bin/houle-tests "~cpu_*" ${{ matrix.kind == 'thread' && '"~fuzz" "~factory_presets"' || '' }}
+      - run: tools/headless setarch -R build/bin/luma-tests "~cpu_*" ${{ matrix.kind == 'thread' && '"~fuzz" "~factory_presets"' || '' }}
