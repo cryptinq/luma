@@ -423,6 +423,7 @@ void TableEditor::say (const juce::String& s, int at)
     if (at >= 0) { formula.setCaretPosition (at); formula.setHighlightedRegion ({ at, std::min (formula.getTotalNumChars(), at + 1) }); }
     repaint();
 }
+static juce::String elsewhere (int osc) { return juce::String (module::name (osc)) + ": "; } // a message about one that is not shown
 bool TableEditor::applyFormula (const juce::String& text)
 {
     if (formula.getText() != text) formula.setText (text, false);
@@ -442,17 +443,19 @@ bool TableEditor::applyFormula (const juce::String& text)
     if (work < 4e6) { changeThen ([&] (table::Frames& x) { table::apply (x, f, selected, seed); }, chosen().first, chosen().last); return true; }
     // Longer than a frame or two: elsewhere, and only if nothing else has changed the table meanwhile.
     say ("Computing...");
-    ++loading;
+    ui.p.replaced (osc); ++loading;
     ui.forThisSound (osc, [from, f, seed, o = osc, at = selected, id = loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto x = from->source();
         table::apply (x, f, at, seed);
         return [t = Wavetable::create (edited (from->name()), x, from.get()), from, o, id, self]
         {
-            if (self == nullptr || id != self->loading) return;
-            self->stop();
-            if (self->osc != o || self->ui.patch().tables[size_t (o)] != from) { self->say ("The table has changed in the meantime: apply the formula again"); return; }
+            if (self == nullptr) return;
+            const bool here = self->osc == o;
+            if (here) self->stop();
+            if (self->ui.patch().tables[size_t (o)] != from) { if (here) self->say ("The table has changed in the meantime: apply the formula again"); return; }
             const Gesture one (self->ui, {});
+            if (! here) { self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = t; }); return; }
             const auto r = self->chosen();
             self->take (t);
             self->choose (r.first); self->choose (r.last, true);
@@ -609,18 +612,21 @@ void TableEditor::filesDropped (const juce::StringArray& names, int x, int y)
 void TableEditor::replaceImage (const juce::File& file, int k)
 {
     say ("Loading...");
-    ++loading;
+    ui.p.replaced (osc); ++loading;
     ui.forThisSound (osc, [file, k, o = osc, from = ui.patch().tables[size_t (osc)], id = loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto r = state::importCycles ({ file });
         return [r, k, o, from, id, self]
         {
-            if (self == nullptr || id != self->loading) return;
-            if (! r.table) { self->say (r.error); return; }
-            self->stop();
-            if (self->osc != o || self->ui.patch().tables[size_t (o)] != from) { self->say ("The table has changed in the meantime: drop the file again"); return; }
-            self->changeThen ([&] (table::Frames& f) { std::copy (r.table->frame (0), r.table->frame (0) + N, table::frame (f, k)); }, k);
-            self->say ({});
+            if (self == nullptr) return;
+            const bool here = self->osc == o;
+            if (! r.table) { self->say (here ? r.error : elsewhere (o) + r.error); return; }
+            if (here) self->stop();
+            if (self->ui.patch().tables[size_t (o)] != from) { if (here) self->say ("The table has changed in the meantime: drop the file again"); return; }
+            const auto put = [&] (table::Frames& f) { std::copy (r.table->frame (0), r.table->frame (0) + N, table::frame (f, k)); };
+            if (here) self->changeThen (put, k);
+            else if (from) { auto x = from->source(); put (x); self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = Wavetable::create (edited (from->name()), x, from.get()); }); }
+            if (id == self->loading) self->say ({});
         };
     }, failed(), [mine = loading, self = juce::Component::SafePointer<TableEditor> (this)] { if (self && mine == self->loading) self->say ({}); });
 }
@@ -654,7 +660,7 @@ void TableEditor::import (const juce::Array<juce::File>& files, table::Import ho
         return [r, o, id, self]
         {
             if (self == nullptr) return;
-            if (! r.table) { self->say (r.error); return; }
+            if (! r.table) { self->say (o == self->osc ? r.error : elsewhere (o) + r.error); return; }
             // The oscillator it was asked for, even when another is shown now.
             if (o == self->osc) self->stop();
             const Gesture one (self->ui, {});

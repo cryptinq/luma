@@ -155,18 +155,27 @@ void swapOscs (Processor& p, int a, int b)
         p.setParam (P::strip (a, i), p.parameter (P::strip (b, i)).getValue()); p.setParam (P::strip (b, i), v);
     }
     const auto other = [&] (int v, int base) { return v == base + a ? base + b : v == base + b ? base + a : v; };
+    const auto moved = [&] (int d) // where a parameter goes
+    {
+        return within (a, d) ? d + first (b) - first (a) : within (b, d) ? d + first (a) - first (b)
+             : P::stripOf (d) == a ? d + P::strip (b, 0) - P::strip (a, 0) : P::stripOf (d) == b ? d + P::strip (a, 0) - P::strip (b, 0) : d;
+    };
     p.edit ([&] (Patch& q)
     {
         std::swap (q.tables[size_t (a)], q.tables[size_t (b)]); std::swap (q.recordings[size_t (a)], q.recordings[size_t (b)]);
         for (size_t s = 0; s < 2; ++s) std::swap (q.remaps[size_t (a) * 2 + s], q.remaps[size_t (b) * 2 + s]);
         for (auto& r : q.routes)
         {
-            if (within (a, r.dest)) r.dest += first (b) - first (a);
-            else if (within (b, r.dest)) r.dest += first (a) - first (b);
-            else if (P::stripOf (r.dest) == a) r.dest += P::strip (b, 0) - P::strip (a, 0);
-            else if (P::stripOf (r.dest) == b) r.dest += P::strip (a, 0) - P::strip (b, 0);
+            r.dest = moved (r.dest);
             r.source = other (r.source, Source::OscA); r.aux = other (r.aux, Source::OscA);
         }
+        for (auto& c : q.score.clips) // and the automations of the clips
+            if (c && std::any_of (c->lanes.begin(), c->lanes.end(), [&] (const Lane& l) { return moved (l.target) != l.target; }))
+            {
+                auto n = std::make_shared<Clip> (*c);
+                for (auto& l : n->lanes) l.target = moved (l.target);
+                c = n;
+            }
     });
     for (int o = 0; o < P::numOscs; ++o)
         for (int s = 0; s < 2; ++s)
@@ -218,6 +227,7 @@ int addEffect (Processor& p, const Place& place, int type, int at)
     const auto now = p.patch();
     for (int i = 0; i < kFxSlots && slot < 0; ++i) if (now.fx.slots[size_t (i)].type < 0) slot = i;
     if (slot < 0 || type < 0 || type >= FxKind::Count || (place.splitter >= 0 && fxLanes (type) > 0)) return -1;
+    p.replaced (Fx1 + slot); // what was loading for the one that was there is not for this one
     p.beginEdit();
     const EffectsHeld held (p);
     for (int i = 0; i < P::numRoutes; ++i) if (now.routes[size_t (i)].used() && within (Fx1 + slot, now.routes[size_t (i)].dest)) p.removeRoute (i);

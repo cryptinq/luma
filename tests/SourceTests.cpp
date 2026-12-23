@@ -108,6 +108,12 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     put (p, kind (1, 0), WarpMode::Pd + NodeB); put (p, P::osc (1, P::OscWarp1Amount), 0.2f);
     p.edit ([] (Patch& q) { q.remaps[1].points = { { 0, 0, 0 }, { 0.5f, 0.2f, 0 }, { 1, 1, 0 } }; });
     p.addRoute (Source::Env1 + 1, P::osc (0, P::OscLevel), -0.3f); p.addRoute (Source::OscA, P::osc (1, P::OscPan), 0.4f);
+    p.edit ([] (Patch& q)
+    {
+        auto c = std::make_shared<Clip> (*q.score.clips[3]);
+        for (int t : { P::osc (0, P::OscLevel), P::strip (1, 0), int (P::ArpOn), int (Lane::Expression1) }) { Lane l; l.target = t; l.points = { { 0, 0.5f } }; c->lanes.push_back (l); }
+        q.score.clips[3] = c;
+    });
 
     const auto before = p.sound();
     const auto y = sound (p);
@@ -116,6 +122,8 @@ TEST_CASE ("Modules: copy, paste, initialise and swap, each in one step of undo"
     CHECK (int (real (p, kind (0, 0))) == WarpMode::Pd + NodeA);
     CHECK (p.patch().routes[0].dest == P::osc (1, P::OscLevel));
     CHECK (p.patch().routes[1].source == Source::OscB);
+    std::vector<int> lanes; for (auto& l : p.patch().score.clips[3]->lanes) lanes.push_back (l.target);
+    CHECK (lanes == std::vector<int> { P::osc (1, P::OscLevel), P::strip (0, 0), int (P::ArpOn), int (Lane::Expression1) }); // the automations of the clips too
     CHECK (analysis::differenceDb (y, sound (p)) < -90); // the same sound, the names have changed
     p.undo();
     CHECK (p.sound().values == before.values); CHECK (p.patch() == before.patch);

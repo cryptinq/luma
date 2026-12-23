@@ -24,6 +24,7 @@ void loadModulePreset (Ui& ui, int m, const juce::File& f, juce::Component& at)
         r->result = state::loadModule (f, r->part, r->missing);
         return [&ui, m, c, r]
         {
+            if (m >= module::Fx1 && ui.p.patch().fx.slots[size_t (m - module::Fx1)].type < 0) return; // adding the effect was undone
             if (r->result.wasOk() && module::takes (ui.p, m, r->part)) { module::paste (ui.p, m, r->part, false); if (r->missing.isEmpty()) return; }
             if (c) tell (ui, r->result.failed() ? r->result.getErrorMessage() : r->missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + r->missing.joinIntoString (", "), *c);
         };

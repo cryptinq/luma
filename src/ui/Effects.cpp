@@ -433,7 +433,8 @@ void EffectPanel::loadImpulse (const juce::File& f)
         const auto ready = s && rate > 0 ? Impulse::of (s, rate) : nullptr; // so that the sound does not wait for it
         return [s, ready, error, to, &all, self]
         {
-            // The effect may be out of sight by now: its response is for it all the same.
+            // The effect may be out of sight by now: its response is for it all the same. Or gone, when adding it was undone.
+            if (all.p.patch().fx.slots[size_t (to)].type != FxKind::Convolution) return;
             if (self) self->response = nullptr;            // shows the name again, whatever happened
             if (s) all.p.edit ([&] (Patch& p) { p.fx.slots[size_t (to)].impulse = s; }); else tell (all, error, self ? *self->curves[0] : all.root);
         };

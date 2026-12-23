@@ -42,6 +42,7 @@ public:
     int gridX = 16, gridY = 8;
     Tool tool = Free;
 
+    void replaceImage (const juce::File&, int image);
 private:
     struct Canvas;
     struct Bars;
@@ -54,7 +55,6 @@ private:
     void removeChosen();
     void importAs (const juce::Array<juce::File>&, table::Import);
     std::function<void()> failed();          // says that memory is short
-    void replaceImage (const juce::File&, int image);
     void drawn (int from, int to);           // samples just changed in `work`
     void publish (bool now);
     void end();

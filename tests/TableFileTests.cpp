@@ -3,6 +3,7 @@
 #include "plugin/Processor.h"
 #include "state/State.h"
 #include "state/Factory.h"
+#include "state/ModuleFile.h"
 #include "state/TableFile.h"
 #include "ui/Editor.h"
 #include <catch2/catch_approx.hpp>
@@ -597,6 +598,27 @@ TEST_CASE ("What loads arrives where it was asked for, even out of sight", "[qui
     look (o.editor.content); REQUIRE (fx != nullptr); REQUIRE (ui.showRack);
     fx->loadImpulse (folder["long.wav"]); ui.showRack (1); o.editor.frame(); CHECK (fx == nullptr);
     end(); CHECK (o.p.patch().fx.slots[0].impulse->name() == "long");
+
+    // Adding the effect is undone before its response has come: nothing is written there, and it can be redone.
+    const Sound withPreset = o.p.sound(); const auto kept = state::moduleFolder (module::Fx1, FxKind::Convolution).getChildFile ("Kept.houle"); REQUIRE (state::saveModule (kept, withPreset, module::Fx1).wasOk());
+    for (int way : { 0, 1, 2 }) // a response; the same, then another effect in the same place; a preset of the module
+    {
+        CAPTURE (way); o.p.initialise(); ui.showRack (0); o.editor.frame();
+        const int slot = module::addEffect (o.p, {}, FxKind::Convolution); REQUIRE (slot >= 0); o.editor.frame(); fx = nullptr; look (o.editor.content); REQUIRE (fx != nullptr);
+        if (way == 2) loadModulePreset (ui, module::Fx1 + slot, kept, o.editor); else fx->loadImpulse (folder["long.wav"]);
+        REQUIRE (o.p.undo()); o.editor.frame();
+        if (way == 1) REQUIRE (module::addEffect (o.p, {}, FxKind::Convolution) == slot);
+        const auto then = o.p.patch(); end(); CHECK (o.p.patch() == then);
+        if (way == 1) continue;
+        CHECK (o.p.canRedo()); REQUIRE (o.p.redo()); CHECK (o.p.patch().fx.slots[size_t (slot)].type == FxKind::Convolution);
+    }
+    // One image dropped on a table, and a long formula, while another oscillator is shown.
+    o.p.initialise(); o.editor.content.showPage ("osc"); o.editor.content.editTable (0); o.t.import ({ folder["long.wav"] }, table::Import::Estimate); end();
+    const auto first = o.p.patch().tables[0]; REQUIRE (first->frames() > 1);
+    o.t.replaceImage (folder["short.wav"], 1); o.editor.content.editTable (1); o.editor.frame(); end();
+    const auto second = o.p.patch().tables[0]; CHECK (second != first); CHECK (second->frames() == first->frames()); CHECK (second->source() != first->source());
+    o.editor.content.editTable (0); o.editor.frame(); REQUIRE (o.t.applyFormula ("z = sin(2*pi*w + 6*y * sin(4*pi*w))")); const bool later = ui.working();
+    o.editor.content.editTable (1); o.t.import ({ folder["short.wav"] }, table::Import::Count); end(); CHECK (later); CHECK (o.p.patch().tables[0] != second); CHECK (name (1) == "short");
 }
 
 TEST_CASE ("What was still loading when a preset came does not change it", "[quick]")
