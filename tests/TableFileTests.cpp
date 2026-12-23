@@ -577,6 +577,7 @@ TEST_CASE ("Loading does not stay written when what was there is chosen again", 
 TEST_CASE ("What loads arrives where it was asked for, even out of sight", "[quick]")
 {
     const Folder folder;
+    const UserFolder user (folder.at); // the presets of modules go there
     floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100); floatWav (folder["short.wav"], tone (100, 48000, 4800), 48000);
     Open o; auto& ui = o.editor.content.ui;
     const auto end = [&] { REQUIRE (wait (o, [&] { return ! ui.working(); })); o.editor.frame(); };

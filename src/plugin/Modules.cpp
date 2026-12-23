@@ -142,6 +142,17 @@ void initialise (Processor& p, int m)
     p.endEdit();
 }
 
+// The automations of the clips follow what they move.
+template <typename F> static void moveLanes (Patch& q, const F& moved)
+{
+    for (auto& c : q.score.clips)
+        if (c && std::any_of (c->lanes.begin(), c->lanes.end(), [&] (const Lane& l) { return moved (l.target) != l.target; }))
+        {
+            auto n = std::make_shared<Clip> (*c);
+            for (auto& l : n->lanes) l.target = moved (l.target);
+            c = n;
+        }
+}
 void swapOscs (Processor& p, int a, int b)
 {
     if (a == b || ! alike (a, b) || a > OscC) return;
@@ -154,10 +165,16 @@ void swapOscs (Processor& p, int a, int b)
         const float v = p.parameter (P::strip (a, i)).getValue();
         p.setParam (P::strip (a, i), p.parameter (P::strip (b, i)).getValue()); p.setParam (P::strip (b, i), v);
     }
+    for (int i = 0; i < P::ZoneParams; ++i) // and the keys and velocities it plays
+    {
+        const float v = p.parameter (P::zone (a, i)).getValue();
+        p.setParam (P::zone (a, i), p.parameter (P::zone (b, i)).getValue()); p.setParam (P::zone (b, i), v);
+    }
     const auto other = [&] (int v, int base) { return v == base + a ? base + b : v == base + b ? base + a : v; };
     const auto moved = [&] (int d) // where a parameter goes
     {
         return within (a, d) ? d + first (b) - first (a) : within (b, d) ? d + first (a) - first (b)
+             : d >= P::zone (a, 0) && d < P::zone (a, P::ZoneParams) ? d + P::zone (b, 0) - P::zone (a, 0) : d >= P::zone (b, 0) && d < P::zone (b, P::ZoneParams) ? d + P::zone (a, 0) - P::zone (b, 0)
              : P::stripOf (d) == a ? d + P::strip (b, 0) - P::strip (a, 0) : P::stripOf (d) == b ? d + P::strip (a, 0) - P::strip (b, 0) : d;
     };
     p.edit ([&] (Patch& q)
@@ -169,13 +186,7 @@ void swapOscs (Processor& p, int a, int b)
             r.dest = moved (r.dest);
             r.source = other (r.source, Source::OscA); r.aux = other (r.aux, Source::OscA);
         }
-        for (auto& c : q.score.clips) // and the automations of the clips
-            if (c && std::any_of (c->lanes.begin(), c->lanes.end(), [&] (const Lane& l) { return moved (l.target) != l.target; }))
-            {
-                auto n = std::make_shared<Clip> (*c);
-                for (auto& l : n->lanes) l.target = moved (l.target);
-                c = n;
-            }
+        moveLanes (q, moved);
     });
     for (int o = 0; o < P::numOscs; ++o)
         for (int s = 0; s < 2; ++s)
@@ -196,11 +207,9 @@ void swapWarps (Processor& p, int osc)
     p.edit ([&] (Patch& q)
     {
         std::swap (q.remaps[size_t (osc) * 2], q.remaps[size_t (osc) * 2 + 1]);
-        for (auto& r : q.routes)
-        {
-            if (r.dest >= one && r.dest < two) r.dest += P::WarpParams;
-            else if (r.dest >= two && r.dest < two + P::WarpParams) r.dest -= P::WarpParams;
-        }
+        const auto moved = [&] (int d) { return d >= one && d < two ? d + P::WarpParams : d >= two && d < two + P::WarpParams ? d - P::WarpParams : d; };
+        for (auto& r : q.routes) r.dest = moved (r.dest);
+        moveLanes (q, moved);
     });
     p.endEdit();
 }
