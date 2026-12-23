@@ -612,6 +612,11 @@ void RecordingPart::resized()
 {
     auto r = getLocalBounds();
     auto low = r.removeFromBottom (compact ? 0 : 34).withTrimmedTop (compact ? 0 : 4);
+    if (! compact && (type == TypeGranular || type == TypeSpectral)) // three rows of settings for one place: their names above
+    {
+        auto names = r.removeFromBottom (16); r.removeFromBottom (3);
+        for (auto& s : strips) s.setBounds (names.removeFromLeft (76).withTrimmedRight (4));
+    }
     view.setBounds (r);
     locate.setBounds (r.removeFromBottom (26).withSizeKeepingCentre (150, 20));
     if (type == TypeMultisample)
@@ -622,9 +627,6 @@ void RecordingPart::resized()
     }
     if (type == TypeGranular || type == TypeSpectral)
     {
-        auto left = low.removeFromLeft (58); low.removeFromLeft (4);
-        const int n = type == TypeGranular ? 3 : 2;
-        for (int i = 0; i < n; ++i) strips[i].setBounds (left.removeFromTop (left.getHeight() / (n - i)));
         const auto row = [] (juce::OwnedArray<Floater>& all, juce::Rectangle<int> r2) { for (auto* x : all) x->setBounds (r2.removeFromLeft (r2.getWidth() / (all.size() - all.indexOf (x)))); };
         row (chance, low);
         auto rest = low;
