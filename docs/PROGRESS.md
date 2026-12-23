@@ -1,6 +1,6 @@
 # Avancement
 
-Une ligne par exigence de la section 7 (et des sections 8 et 9). États : fait, partiel, à faire. La preuve est le nom d'un test de `houle-tests`, d'une mesure de `tools/verify.py` ou d'un scénario Nova.
+Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est le nom d'un test de `houle-tests`, d'une mesure de `tools/verify.py` ou d'un scénario Nova.
 
 | Exigence | État | Preuve |
 |---|---|---|
