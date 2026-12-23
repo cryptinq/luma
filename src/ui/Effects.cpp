@@ -254,7 +254,7 @@ const char* caption (int type, int k)
         { "Voices", "Rate", "Detune", "Retrig", "Chorus", "Size", "Wide" },
         { "Shift", "Range", "Down > up", "Spread", "Sync", "Time", "Time: ", "Feedback", "Retrig", "Level" },
         { "Pre-delay", "Length", "Low cut", "High cut", "Gain" },
-        { "Gain", "Pan", "Width", "Mono", "MONO <", "Inv L", "Inv R", "Swap", "DC", "Low cut", "High cut" },
+        { "Gain", "Pan", "Width", "Mono", "Mono <", "Inv L", "Inv R", "Swap", "DC", "Low cut", "High cut" },
         { "Split", "Low", "High", "Level" }, { "Split 1", "Split 2", "Low", "Mid", "High", "Level" }, { "Mid", "Side", "Level" } };
     static_assert (FxKind::Count == 16);
     return all[size_t (type)][size_t (k)];

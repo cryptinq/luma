@@ -142,8 +142,7 @@ const Short& shortSinc() noexcept { static const Short s; return s; }
 void readShort (const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n) noexcept
 {
     static_assert (Short::wide == 8);
-    static const auto& k = kernels();
-    k.readPair (shortSinc().c[0], places, a, b, top, down, at, step, dstep, ahead, scale, l, r, n);
+    kernels().readPair (shortSinc().c[0], places, a, b, top, down, at, step, dstep, ahead, scale, l, r, n);
 }
 
 void Sample::readRun (double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n, double fastest) const noexcept
@@ -155,7 +154,7 @@ void Sample::readLevel (int lev, double at, double step, double dstep, const flo
     readShort (channel (0, lev), channel (1, lev), double (length (lev)), 1.0 / double (1 << lev), at, step, dstep, ahead, scale, l, r, n);
 }
 
-void prepareSamples() { sinc(); shortSinc(); Sample::noise (0); }
+void prepareSamples() { kernels(); sinc(); shortSinc(); Sample::noise (0); }
 
 void SamplePlayer::start (const Sample& s, float where, bool rising) noexcept
 {

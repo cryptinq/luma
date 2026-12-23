@@ -33,6 +33,15 @@ int pthread_mutex_lock (pthread_mutex_t* m)
     note();
     return real (m);
 }
+// A static made on first use: another thread may be making it, and this one would wait. Not called once it is made.
+int guardAcquire (void*) __asm__ ("__cxa_guard_acquire"); // the compiler has its own declaration of that name
+int guardAcquire (void* g)
+{
+    static int (*real) (void*) = nullptr; // no guard of its own here
+    if (! real) real = reinterpret_cast<int (*) (void*)> (dlsym (RTLD_NEXT, "__cxa_guard_acquire"));
+    note();
+    return real (g);
+}
 }
 #else
 void* operator new (size_t n) { note(); if (void* p = std::malloc (n ? n : 1)) return p; throw std::bad_alloc(); }

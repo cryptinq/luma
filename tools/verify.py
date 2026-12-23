@@ -95,6 +95,8 @@ MEASURES = [
     (12, "text_contrast", ">=", 4.5, ":1"),
     (12, "accessible_controls", "<=", 0, "without"),
 ]
+if SYSTEM == "Linux":  # counted by glibc
+    MEASURES.append((12, "memory_presets", "<=", 2, "MB"))
 
 SCENARIOS = {  # number: (phase from which it is required, title)
     1: (0, "find and load the plug-in"), 2: (0, "open, resize, close the editor 20 times"),

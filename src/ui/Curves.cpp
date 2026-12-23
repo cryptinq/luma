@@ -416,7 +416,7 @@ EnvEditor::Layout EnvEditor::layout() const
 }
 juce::Point<float> EnvEditor::at (float seconds, float level) const
 {
-    const auto a = getLocalBounds().toFloat().reduced (8, 10);
+    const auto a = getLocalBounds().toFloat().reduced (8, 10).withTrimmedBottom (6); // the times are written under it
     return { a.getX() + seconds / layout().span * a.getWidth(), a.getBottom() - level * a.getHeight() };
 }
 std::vector<std::pair<int, juce::Point<float>>> EnvEditor::handles() const
@@ -442,7 +442,7 @@ void EnvEditor::paint (juce::Graphics& g)
     const auto l = layout();
     const auto c = sourceColour (Source::Env1 + env);
     theme::display (g, getLocalBounds().toFloat());
-    const auto a = getLocalBounds().toFloat().reduced (8, 10);
+    const auto a = getLocalBounds().toFloat().reduced (8, 10).withTrimmedBottom (6); // the times are written under it
     g.setFont (theme::value (10));
     for (int i = 0; i <= 5; ++i)
     {

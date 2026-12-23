@@ -9,7 +9,7 @@
 namespace luma
 {
 // From 1 to 0, most of the way at once; exactly 0 at the end.
-static float fall (double x) noexcept { static const float last = same::exp (-5.0f); return x >= 1 ? 0.0f : x <= 0 ? 1.0f : (same::exp (float (-5 * x)) - last) / (1 - last); }
+static float fall (double x) noexcept { constexpr float last = 0.006737947f; /* exp (-5) */ return x >= 1 ? 0.0f : x <= 0 ? 1.0f : (same::exp (float (-5 * x)) - last) / (1 - last); }
 float ZoneEnvelope::held (double t) const noexcept
 {
     t -= double (delay);

@@ -1074,7 +1074,7 @@ VoicePanel::VoicePanel (Ui& u)
 {
     for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &legato, (juce::Component*) &always, (juce::Component*) &scaled, (juce::Component*) &time, (juce::Component*) &curve, (juce::Component*) &voices, (juce::Component*) &transpose, (juce::Component*) &swing, (juce::Component*) &root, (juce::Component*) &scale, (juce::Component*) &unit, (juce::Component*) &in, (juce::Component*) &out, (juce::Component*) &keys }) addAndMakeVisible (c);
     keys.setKeyWidth (17);
-    keys.setLowestVisibleKey (24);
+    keys.setLowestVisibleKey (23); // the button to scroll covers part of the first key: not the one that has a name
     keys.setScrollButtonsVisible (true);
     for (auto* c : keys.getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c)) b->setTitle (keys.getIndexOfChildComponent (b) == 0 ? "Lower keys" : "Higher keys");
     keys.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd4d5dc));
