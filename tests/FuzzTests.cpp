@@ -57,7 +57,7 @@ TEST_CASE ("fuzz")
             if (pick (4) == 0) p.engine.collect(); // what the background made arrives during the notes
             p.processBlock (part, m);
             double top = 0;
-            for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) ++wrong; else top = std::max (top, double (std::fabs (v))); }
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) { if (wrong++ == 0) WARN ("not a number, sample " << i << " of " << n << ", after " << played << " s in all, rate " << rate << ", seed " << seed); } else top = std::max (top, double (std::fabs (v))); }
             played += n / rate;
             return top;
         };

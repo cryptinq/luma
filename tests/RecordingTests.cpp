@@ -423,7 +423,14 @@ TEST_CASE ("SFZ: turns for each key, one shot, tracking, too many at once", "[qu
     auto i = std::make_shared<Instrument>();
     for (int k : { 48, 60 }) for (int turn : { 1, 2 }) { Zone z; z.sample = made ("z", 48000, 0.3, sine ((k == 48 ? 500 : 900) + 200 * turn)); z.lowKey = z.highKey = z.root = float (k) == 48 ? 48 : 60; z.sequence = 2; z.position = turn; z.velocity = 0; i->zones.push_back (z); }
     const auto with = [&] (const std::shared_ptr<Instrument>& x, const std::vector<Note>& n, double seconds, const Setup& more = {}) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = x; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
-    const auto hz = [] (const Rendered& r, double at, double low, double high) { const auto nearby = [&] (double f) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 4096, 48000, f) - f) < 1; }; return nearby (low) ? low : nearby (high) ? high : 0.0; };
+    // Which of the two is heard: the other one must be far below, or neither counts. A foot of the spectrum of one may peak at the other.
+    const auto hz = [] (const Rendered& r, double at, double low, double high)
+    {
+        const float* x = r.l.data() + size_t (at * 48000);
+        const auto level = [&] (double f) { std::complex<double> s; for (int i = 0; i < 4096; ++i) s += double (x[i]) * (0.5 - 0.5 * std::cos (2 * 3.14159265358979 * i / 4096)) * std::polar (1.0, -2 * 3.14159265358979 * f * i / 48000); return std::abs (s); };
+        const double a = level (low), b = level (high), f = a > b ? low : high;
+        return std::max (a, b) > 100 * std::min (a, b) && std::fabs (analysis::pitch (x, 4096, 48000, f) - f) < 1 ? f : 0.0;
+    };
     std::vector<Note> beat; for (int k = 0; k < 8; ++k) beat.push_back ({ k * 0.2, k * 0.2 + 0.15, k % 2 ? 60 : 48 });
     const auto r = with (i, beat, 1.8);
     for (int k = 0; k < 6; ++k) { const double a = hz (r, k * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900), b = hz (r, (k + 2) * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900); CAPTURE (k, a, b); CHECK (a > 0); CHECK (b > 0); CHECK (a != b); }

@@ -49,7 +49,8 @@ target_include_directories(luma_core SYSTEM PRIVATE external/tuning-library/incl
 target_link_libraries(luma_core PRIVATE luma_warnings)
 if(NOT MSVC)
     # No -ffast-math: NaN and infinity checks must keep working.
-    target_compile_options(luma_core PRIVATE -O3 -fno-math-errno -fno-trapping-math)
+    # Nor contraction of a * b + c: a sound is the same on every processor.
+    target_compile_options(luma_core PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off)
 else()
     target_compile_options(luma_core PRIVATE $<$<CONFIG:Release,RelWithDebInfo>:/Ob3>) # the small functions of the filters, inlined all the way
 endif()
@@ -97,6 +98,11 @@ target_link_libraries(Luma
         juce::juce_data_structures juce::juce_events juce::juce_graphics juce::juce_gui_basics
         juce::juce_gui_extra luma_warnings
     PUBLIC luma_core MtsEspClient juce::juce_recommended_config_flags)
+if(NOT MSVC)
+    # The FLAC decoder computes with whatever a damaged file holds: the overflow of its integers is defined, not left to the compiler.
+    set_source_files_properties(external/JUCE/modules/juce_audio_formats/juce_audio_formats.cpp external/JUCE/modules/juce_audio_formats/juce_audio_formats.mm
+        PROPERTIES COMPILE_OPTIONS "-fwrapv")
+endif()
 if(LUMA_LTO)
     target_link_libraries(Luma PUBLIC juce::juce_recommended_lto_flags)
 endif()
@@ -132,5 +138,8 @@ if(LUMA_TESTS)
     file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
     luma_tool(luma-tests ${TEST_SOURCES})
     target_link_libraries(luma-tests PRIVATE Catch2::Catch2)
+    if(MSVC)
+        target_link_options(luma-tests PRIVATE /STACK:8388608) # as elsewhere: the tests keep whole engines there, the plug-in does not
+    endif()
     target_compile_definitions(luma-tests PRIVATE LUMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()

@@ -57,10 +57,10 @@ inline double peakFrequency (const std::vector<double>& m, double rate, double g
 
 inline double cents (double f, double reference) { return 1200 * std::log2 (std::max (f, 1e-9) / reference); }
 // Precise frequency of the partial within a semitone of a guess, on the longest power of two that fits.
-inline double pitch (const float* x, size_t n, double rate, double near)
+inline double pitch (const float* x, size_t n, double rate, double nearby)
 {
     size_t size = 1024; while (size * 2 <= n) size *= 2;
-    return n < size ? 0 : peakFrequency (spectrum (x, size), rate, near);
+    return n < size ? 0 : peakFrequency (spectrum (x, size), rate, nearby);
 }
 
 // Pitch by autocorrelation (via FFT), refined on the spectrum: finds weak or missing fundamentals too.

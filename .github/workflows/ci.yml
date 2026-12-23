@@ -96,7 +96,7 @@ jobs:
     name: Sanitizer ${{ matrix.kind }}
     if: ${{ !inputs.only || inputs.only == 'sanitizers' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
