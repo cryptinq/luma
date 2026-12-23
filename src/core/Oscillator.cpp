@@ -112,11 +112,13 @@ void WavetableOsc::step (const Wavetable& t, const UnisonLayout& u, const OscTar
     const int before = fresh ? 0 : count;
 
     // Another mode is wanted: silence first, within 3 ms.
-    const bool other = to.warp.mode[0] != mode[0] || to.warp.mode[1] != mode[1];
+    // Those made for spectra do nothing here, whoever asks for them.
+    const auto asked = [&] (int s) { return WarpMode::isSpectral (to.warp.mode[s]) ? int (WarpMode::Off) : to.warp.mode[s]; };
+    const bool other = asked (0) != mode[0] || asked (1) != mode[1];
     const bool swap = other && (fresh || gate <= 0);
     if (swap)
     {
-        for (int s = 0; s < 2; ++s) mode[s] = to.warp.mode[s];
+        for (int s = 0; s < 2; ++s) mode[s] = asked (s);
         for (auto& v : stages) for (auto& g : v) { g.clear(); g.amount = -1; }
         for (auto& x : echo) x = 0;
     }

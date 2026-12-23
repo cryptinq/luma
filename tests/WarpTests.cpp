@@ -344,3 +344,20 @@ TEST_CASE ("Warps, loops and noise on the audio thread")
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");
 }
+
+// The display goes through a wavetable oscillator, whatever the slot holds: pluginval found one that was made for spectra.
+TEST_CASE ("Warps: every mode can be drawn, those of the spectra change nothing", "[quick]")
+{
+    const auto t = Wavetable::basicShapes();
+    std::vector<float> plain (512), y (512);
+    warpedCycle (*t, 0.5f, true, {}, {}, plain.data(), 512);
+    for (int slot = 0; slot < 2; ++slot)
+        for (int m = 0; m < WarpMode::Count; ++m)
+        {
+            CAPTURE (slot, m);
+            WarpSettings w; w.mode[slot] = m; w.amount[slot] = 0.7f; w.mode[1 - slot] = WarpMode::SpecBend;
+            warpedCycle (*t, 0.5f, true, w, {}, y.data(), 512);
+            for (float v : y) REQUIRE (std::isfinite (v));
+            if (WarpMode::isSpectral (m)) CHECK (y == plain);
+        }
+}

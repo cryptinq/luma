@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "core/Pages.h"
 
 namespace houle
 {
@@ -39,7 +40,8 @@ public:
 private:
     std::string title;
     using Block = std::shared_ptr<const std::vector<float>>;
-    struct Image { Block raw, data; };
+    using Levels = std::shared_ptr<const PagedVector<float>>;
+    struct Image { Block raw; Levels data; };
     static constexpr size_t offset (int level) { size_t at = 1; for (int l = 0; l < level; ++l) at += (size_t (1) << bits (l)) + 4; return at; }
     void ready();
     std::vector<Image> images;

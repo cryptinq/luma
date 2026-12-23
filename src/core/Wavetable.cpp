@@ -10,11 +10,11 @@ namespace houle
 namespace
 {
 // One image at every level, from the richest to a single harmonic.
-std::vector<float> levelsOf (const float* in, size_t stride)
+PagedVector<float> levelsOf (const float* in, size_t stride)
 {
     static const Fft f (kFrameSize);
     static const std::vector<Fft> inv = [] { std::vector<Fft> v; for (int b = 8; b <= 13; ++b) v.emplace_back (size_t (1) << b); return v; }();
-    std::vector<float> data (stride, 0.0f);
+    PagedVector<float> data (stride, 0.0f);
     std::vector<Fft::C> spec (in, in + kFrameSize), x;
     f.forward (spec.data());
     size_t at = 1;
@@ -70,10 +70,10 @@ bool Wavetable::sameAs (const Wavetable& o) const noexcept
 }
 void Wavetable::ready()
 {
-    std::unordered_map<const void*, Block> done; // the same image may come several times
+    std::unordered_map<const void*, Levels> done; // the same image may come several times
     for (auto& i : images)
     {
-        if (! i.data) { auto& d = done[i.raw.get()]; if (! d) d = std::make_shared<const std::vector<float>> (levelsOf (i.raw->data(), offset (levels))); i.data = d; }
+        if (! i.data) { auto& d = done[i.raw.get()]; if (! d) d = std::make_shared<const PagedVector<float>> (levelsOf (i.raw->data(), offset (levels))); i.data = d; }
         rows.push_back (i.data->data());
     }
 }
@@ -89,9 +89,9 @@ std::shared_ptr<const Wavetable> Wavetable::unpacked (const std::shared_ptr<cons
     if (! p || p->playable()) return p;
     auto t = std::make_shared<Wavetable>();
     t->title = p->title;
-    std::unordered_map<const void*, Block> known;
+    std::unordered_map<const void*, Levels> known;
     if (previous) for (auto& i : previous->images) known.emplace (i.raw.get(), i.data);
-    for (auto& i : p->images) { const auto it = known.find (i.raw.get()); t->images.push_back ({ i.raw, it == known.end() ? Block() : it->second }); }
+    for (auto& i : p->images) { const auto it = known.find (i.raw.get()); t->images.push_back ({ i.raw, it == known.end() ? Levels() : it->second }); }
     t->ready();
     return t;
 }

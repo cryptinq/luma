@@ -180,3 +180,9 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Analyse spectrale** : en arrière-plan, et l'enregistrement est joué entier jusque-là. Un état restauré par l'hôte est analysé avant de rendre la main, pour qu'un export puisse partir aussitôt.
 - **Warps spectraux** : Bend, Shift, Smear et Gate. Ils ne sont proposés qu'à un oscillateur spectral ; ailleurs, ils ne font rien.
 - **Image PNG** : le temps va de gauche à droite, la hauteur de bas en haut, sur une échelle logarithmique de 30 Hz à 16 kHz. Le son obtenu est enregistré dans l'état comme les autres.
+
+## Mémoire des gros blocs
+
+- **Constat** : un passage de N10 a gagné 11,8 Mo (8 permis), alors que les précédents donnaient entre −2,1 et +3,6 Mo. Le moteur seul, avec son éditeur, reste stable sur 250 changements de preset : rien ne fuit.
+- **Choix** : sous Linux, tables, lignes de retard et réponses de convolution de 64 Ko et plus sont demandées au système et lui sont rendues (`src/core/Pages.h`). L'allocateur les gardait selon le thread qui les libérait.
+- **Limite** : l'explication par la fragmentation est une hypothèse. Un test isolé sur les tables n'a pas montré de différence ; c'est N10 qui surveille ce point.

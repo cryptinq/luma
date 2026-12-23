@@ -705,3 +705,4 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
     measure ("memory_presets", live[4] - live[2], "<=", 2, "MB");
 }
 #endif
+

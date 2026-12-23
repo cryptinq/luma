@@ -1,4 +1,5 @@
 #include "AudioThread.h"
+#include "core/Pages.h"
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -14,6 +15,7 @@ static void note() noexcept { if (depth > 0) count.fetch_add (1, std::memory_ord
 
 AudioThreadScope::AudioThreadScope() { ++depth; }
 AudioThreadScope::~AudioThreadScope() { --depth; }
+static const bool watched = [] { houle::pagesWatch = note; return true; }(); // what goes straight to the system
 int AudioThreadScope::violations() { return count.load(); }
 
 #if HOULE_HOOK_LIBC
