@@ -208,7 +208,7 @@ TEST_CASE ("The library: search, favourites, packs", "[quick]")
     auto all = state::scan();
     REQUIRE (all.size() == factory::presets().size() + 2);
     const auto count = [&] (const char* q) { return std::count_if (all.begin(), all.end(), [&] (auto& e) { return state::matches (e, juce::String (q).toLowerCase()); }); };
-    CHECK (count ("") == int (all.size())); CHECK (count ("deep one") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
+    CHECK (count ("") == int (all.size())); CHECK (count ("deep one ann") == 1); CHECK (count ("tag:\"dark blue\" author:ann") == 1); CHECK (count ("CHORUS author:ann") == 1); CHECK (count ("in:low") >= 1); CHECK (count ("author:nobody") == 0); CHECK (count ("in:bass") >= 14);
     const auto find = [&] (const char* id) { const auto i = std::find_if (all.begin(), all.end(), [&] (auto& e) { return e.id == id; }); REQUIRE (i != all.end()); return *i; };
     CHECK (find ("Set/Low/Deep One.houle").folder == "Set/Low");
     Sound t; juce::StringArray missing;
@@ -673,6 +673,24 @@ TEST_CASE ("The browser", "[quick]")
 
 #if defined(__GLIBC__)
 #include <malloc.h>
+TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "[quick]")
+{
+    Processor p; p.prepareToPlay (48000, 512);
+    juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+    std::array<Sound, 2> s { plain ("Delay"), plain ("Reverb") };
+    for (size_t i = 0; i < 2; ++i) { s[i].patch.fx.slots[0].type = i ? FxKind::Reverb : FxKind::Delay; s[i].patch.fx.racks[0] = { 0 }; }
+    for (bool started : { false, true }) // never started, then stopped
+    {
+        if (started) for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        for (int k = 0; k < 4; ++k) p.load (s[size_t (k % 2)]);
+        const auto before = pagesHeld.load(); CHECK (before > 0);
+        for (int k = 0; k < 200; ++k) p.load (s[size_t (k % 2)]);
+        for (int k = 0; k < 200; ++k) p.undo();
+        CHECK (pagesHeld.load() <= before);
+        for (int k = 0; k < 40; ++k) { p.processBlock (b, m); } // what remained is still good
+    }
+}
+
 TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]")
 {
     const Home home;
@@ -711,7 +729,7 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
 TEST_CASE ("factory_content", "[quick]")
 {
     int faults = 0;
-    const auto fault = [&] (const std::string& what) { ++faults; UNSCOPED_INFO (what); CHECK (false); };
+    const auto fault = [&] (const std::string& what) { ++faults; FAIL_CHECK (what); };
     std::map<std::string, std::vector<std::vector<float>>> seen; // by kind: a summary of each, to compare
     std::set<std::string> names;
     const auto look = [&] (const std::string& kind, const std::string& name, const std::vector<float>& x, float most, bool steady)

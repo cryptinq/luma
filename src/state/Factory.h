@@ -21,6 +21,7 @@ const std::vector<std::shared_ptr<const ArpPattern>>& patterns();
 std::shared_ptr<const Sample> sampled (std::string_view table); // four seconds of C3 that cross a wavetable: something for the grains and the spectra. Null when unknown
 
 struct PresetInfo { std::string name, category, note; std::vector<std::string> tags; };
+bool keeps (const std::shared_ptr<const Wavetable>&);          // this very object, which stays in memory anyway
 const std::vector<PresetInfo>& presets();
 Sound preset (size_t index);
 std::vector<std::string> mistakes();             // in the texts, with their line: for the tests

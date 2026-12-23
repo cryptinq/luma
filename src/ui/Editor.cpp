@@ -47,7 +47,7 @@ struct Content::TakeHandle final : juce::Button, Live
 {
     explicit TakeHandle (Ui& u) : Button ("Last take"), Live (u)
     {
-        setTitle ("What was just played, as a WAV file");
+        setTitle ("What was just played, as a WAV file"); setWantsKeyboardFocus (true);
         setTooltip ("Drag it to a track or a folder: what was just played, a minute at most. Click to save it");
         onClick = [this] { if (! dragged) save(); };
     }
@@ -95,7 +95,7 @@ struct Content::TakeHandle final : juce::Button, Live
 
 Content::Content (Processor& p) : ui (p, *this)
 {
-    setWantsKeyboardFocus (true);
+    setWantsKeyboardFocus (true); setTitle ("Houle");
     undo = std::make_unique<Push> ("UNDO", [&p] { p.undo(); }, "Undo");
     redo = std::make_unique<Push> ("REDO", [&p] { p.redo(); }, "Redo");
     init = std::make_unique<Push> ("INIT", [&p] { p.initialise(); }, "Start again from an empty sound");

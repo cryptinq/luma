@@ -153,7 +153,7 @@ TEST_CASE ("mpe", "[quick]")
 
     // Pressure and the vertical axis: each note its own.
     Playing q; q.set (P::Mpe, 1); q.set (P::osc (0, P::OscLevel), 0);
-    q.patch.routes[0] = { Source::MpeZ, P::osc (0, P::OscLevel) }; q.set (P::matrix (0), 1); q.e.setPatch (q.patch);
+    q.patch.routes[0] = { Source::MpeZ, Source::None, P::osc (0, P::OscLevel) }; q.set (P::matrix (0), 1); q.e.setPatch (q.patch);
     const auto level = [&] { float m = 0; for (size_t i = q.l.size() - 4800; i < q.l.size(); ++i) m = std::max (m, std::fabs (q.l[i])); return m; };
     q.play ({ { 0, 0x91, 60, 100 }, { 0, 0x92, 67, 100 } }); CHECK (level() < 1e-4f);
     q.play ({ { 0, 0xD1, 127, 0 } }); const float one = level(); CHECK (one > 0.05f);

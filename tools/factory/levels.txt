@@ -191,7 +191,7 @@ Swarm Theory ; 2.9
 Engine Failure ; -1.8
 Ice Shelf ; 1.0
 Camp Fire ; -6.1
-Slow Explosion ; -8.1
+Slow Explosion ; -8.5
 Backwards Bell ; 1.7
 Switchboard ; 2.9
 Cloud Chamber ; -6.6

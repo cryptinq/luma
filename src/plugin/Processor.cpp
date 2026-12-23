@@ -1,4 +1,5 @@
 #include "plugin/Processor.h"
+#include "state/Factory.h"
 #include "state/State.h"
 #include "ui/Editor.h"
 
@@ -345,7 +346,7 @@ void Processor::pack (Step& s, const Step* previous)
         {
             if (side == &s.from && s.follows && previous && previous->to) { s.from = previous->to; continue; } // the same patch, packed already
             auto p = std::make_shared<Patch> (**side);
-            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes()) t = t->packed();
+            for (auto& t : p->tables) if (t && t->playable() && t != Wavetable::basicShapes() && ! factory::keeps (t)) t = t->packed();
             lighten (*p);
             *side = std::move (p);
         }

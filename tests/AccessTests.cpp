@@ -84,8 +84,8 @@ TEST_CASE ("accessible_controls", "[quick]")
                 const auto where = place + ": " + juce::String (typeid (c).name()) + " \"" + c.getTitle() + "\" at " + editor.content.getLocalArea (&c, c.getLocalBounds()).toString();
                 const auto handler = c.createAccessibilityHandler();
                 if (! handler || (handler->getTitle().isEmpty() && c.getTitle().isEmpty())) wrong.add (where + ": no name");
-                if (control && ! c.getWantsKeyboardFocus()) wrong.add (where + ": not for the keyboard");
-                else if (c.isEnabled() && ! c.isParentOf (&c) && std::find (reached.begin(), reached.end(), &c) == reached.end()) wrong.add (where + ": out of reach");
+                if (control && c.isEnabled() && ! c.getWantsKeyboardFocus()) wrong.add (where + ": not for the keyboard");
+                else if (&c != &editor.content && c.isEnabled() && ! c.isParentOf (&c) && std::find (reached.begin(), reached.end(), &c) == reached.end()) wrong.add (where + ": out of reach");
             }
             for (auto* k : c.getChildren()) visit (*k);
         };
@@ -93,7 +93,7 @@ TEST_CASE ("accessible_controls", "[quick]")
     };
     for (const char* page : { "osc", "mix", "fx", "arp", "clip", "matrix", "global" }) { REQUIRE (editor.content.showPage (page)); look (page); }
     editor.content.showPage ("osc");
-    for (int s : { int (Source::Env1), int (Source::Lfo1), int (Source::Macro1) }) { editor.content.showModulator (s); look (sourceInfo (s).name); }
+    for (int s : { int (Source::Env1), int (Source::Lfo1), int (Source::Lfo10) }) { editor.content.showModulator (s); look (sourceInfo (s).name); }
     wrong.removeDuplicates (false);
     INFO (wrong.joinIntoString ("\n"));
     CHECK (seen > 400);

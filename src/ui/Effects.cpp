@@ -623,8 +623,8 @@ FxPage::FxPage (Ui& u) : Live (u), add ("+ ADD", [this] { addMenu (shownRack, ad
     racks[0]->selected = true;
     rack.setTitle ("Rack menu"); addAndMakeVisible (rack);
     addAndMakeVisible (add); addAndMakeVisible (listView); addAndMakeVisible (view);
-    listView.setViewedComponent (list.get(), false); listView.setScrollBarsShown (true, false); listView.setScrollBarThickness (8);
-    view.setViewedComponent (&stack, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (10);
+    listView.setTitle ("List of the effects"); listView.setViewedComponent (list.get(), false); listView.setScrollBarsShown (true, false); listView.setScrollBarThickness (8);
+    view.setTitle ("Settings of the effects"); view.setViewedComponent (&stack, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (10);
 }
 FxPage::~FxPage() { panels.clear(); list->rows.clear(); }
 void FxPage::showRack (int r)

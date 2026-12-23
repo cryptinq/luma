@@ -423,6 +423,13 @@ bool isFactory (const std::shared_ptr<const Wavetable>& w)
     return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made && (t.made == w || (t.made->name() == w->name() && t.made->source() == w->source())); });
 }
 
+bool keeps (const std::shared_ptr<const Wavetable>& w)
+{
+    auto& all = tableList();
+    const std::lock_guard l (all.lock);
+    return w && std::any_of (all.all.begin(), all.all.end(), [&] (auto& t) { return t.made == w; });
+}
+
 const std::vector<std::shared_ptr<const ArpPattern>>& patterns() { static const auto all = readPatterns (nullptr); return all; }
 
 std::shared_ptr<const Sample> sampled (std::string_view name)

@@ -228,10 +228,15 @@ static std::vector<float> listen (Processor& p)
 TEST_CASE ("state_roundtrip", "[quick]")
 {
     double worst = -300, loudest = 0;
-    for (uint32_t seed = 1; seed <= 6; ++seed)
+    for (uint32_t seed = 1; seed <= 12; ++seed)
     {
         Processor a, b;
         scramble (a, seed);
+        if (seed > 6) // with every key given to an oscillator: anywhere at random, most of these sounds are silent
+        {
+            for (int i : { int (P::ArpOctave), int (P::ClipOctave), int (P::ArpOn), int (P::osc (0, P::OscType)), P::sourceBalance (0) }) a.parameter (i).setValueNotifyingHost (0);
+            for (int z = 0; z < P::ZoneParams; ++z) a.parameter (P::zone (0, z)).setValueNotifyingHost (z == P::ZoneKeyLow || z == P::ZoneVelLow ? 0.0f : 1.0f);
+        }
         juce::MemoryBlock first, second;
         a.getStateInformation (first);
         b.setStateInformation (first.getData(), int (first.getSize()));

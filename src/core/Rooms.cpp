@@ -34,7 +34,7 @@ constexpr Room rooms[] = {
     { "Bright Plate", 2.2f, 1.9f, 0.6f, 1.2f, 0, 0, 0.001f },
     { "Dark Plate", 3, 2.7f, 1.1f, 0.3f, 0, 0, 0.001f },
     { "Long Pipe", 2.8f, 2.6f, 1.2f, 0.5f, 5, 0.09f, 0.004f, Room::Metal },
-    { "Slow Bloom", 5, 4, 1, 0.7f, 0, 0, 0.9f },
+    { "Slow Bloom", 5, 4, 1, 0.7f, 0, 0, 0.55f },
     { "Long Backwards", 3, 2.4f, 1.2f, 0.6f, 0, 0, 0, Room::Backwards },
 };
 

@@ -32,6 +32,7 @@ public:
         for (auto& o : owned) if (o.get() == a) return o;
         return {};
     }
+    const T* used() const { return inUse.load (std::memory_order_seq_cst); } // by the audio thread; after collect(), it stays alive until the next one
     size_t alive() const { return owned.size(); }
 
     // Audio thread.

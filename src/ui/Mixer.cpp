@@ -36,7 +36,7 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         }
         else if (w == P::numStrips + P::ToBus1 || w == P::numStrips + P::ToBus2) out = std::make_unique<Choice> (u, P::busOut (w - P::numStrips - 1), "TO", "where it goes after its effects");
         if (out) addAndMakeVisible (*out);
-        if (rack() >= 0) { addAndMakeVisible (open); view.setViewedComponent (&inside, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (6); addAndMakeVisible (view); }
+        if (rack() >= 0) { addAndMakeVisible (open); view.setTitle ("Effects of this channel"); view.setViewedComponent (&inside, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (6); addAndMakeVisible (view); }
         const int f = w - P::numSources, m = w - P::numStrips;
         knob (w < P::numOscs ? P::osc (w, P::OscPan) : w == P::SourceSub ? P::sub (P::SubPan) : w == P::SourceNoise ? P::noise (P::NoisePan) : m < 0 ? P::filterPan (f) : P::mixStrip (m, P::MixPan), "PAN");
         knob (w < P::numOscs ? P::osc (w, P::OscLevel) : w == P::SourceSub ? P::sub (P::SubLevel) : w == P::SourceNoise ? P::noise (P::NoiseLevel) : m < 0 ? P::filter (f, P::FltLevel) : P::mixStrip (m, P::MixLevel), "LEVEL");

@@ -1049,6 +1049,7 @@ VoicePanel::VoicePanel (Ui& u)
     keys.setKeyWidth (17);
     keys.setLowestVisibleKey (24);
     keys.setScrollButtonsVisible (true);
+    for (auto* c : keys.getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c)) b->setTitle (keys.getIndexOfChildComponent (b) == 0 ? "Lower keys" : "Higher keys");
     keys.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd9e2d0));
     keys.setColour (juce::MidiKeyboardComponent::blackNoteColourId, theme::well);
     keys.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, theme::action);
@@ -1239,7 +1240,7 @@ struct MatrixPage::Row final : juce::Component, Live
 MatrixPage::MatrixPage (Ui& u) : ui (u)
 {
     for (int i = 0; i < P::numRoutes; ++i) list.addAndMakeVisible (rows.add (new Row (u, i)));
-    view.setViewedComponent (&list, false);
+    view.setTitle ("Lines of the matrix"); view.setViewedComponent (&list, false);
     view.setScrollBarsShown (true, false);
     addAndMakeVisible (view);
     using Order = Processor::RouteOrder;
