@@ -83,6 +83,10 @@ MEASURES = [
     (10, "spectral_blocks", "<=", -100, "dB"),
     (10, "click_granular", "<=", -60, "dB"),
     (10, "click_spectral", "<=", -60, "dB"),
+    (11, "arp_timing", "<=", 0, "samples"),
+    (11, "sequence_jumps", "<=", 1, "samples"),
+    (11, "sequence_blocks", "<=", -100, "dB"),
+    (11, "sequence_fuzz", "<=", 0, "faults"),
 ]
 
 SCENARIOS = {  # number: (phase from which it is required, title)

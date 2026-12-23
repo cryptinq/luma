@@ -186,3 +186,14 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Constat** : un passage de N10 a gagné 11,8 Mo (8 permis), alors que les précédents donnaient entre −2,1 et +3,6 Mo. Le moteur seul, avec son éditeur, reste stable sur 250 changements de preset : rien ne fuit.
 - **Choix** : sous Linux, tables, lignes de retard et réponses de convolution de 64 Ko et plus sont demandées au système et lui sont rendues (`src/core/Pages.h`). L'allocateur les gardait selon le thread qui les libérait.
 - **Limite** : l'explication par la fragmentation est une hypothèse. Un test isolé sur les tables n'a pas montré de différence ; c'est N10 qui surveille ce point.
+
+## Phase 11 : arpégiateur et clips
+
+- **Un seul lecteur** entre le clavier et les voix : transposition, gamme, clip, puis arpégiateur. Une note relâchée retrouve toujours celle qu'elle a déclenchée, même si un réglage a changé entre-temps.
+- **Temps** : les positions sont en noires, celles du morceau quand il joue. À l'arrêt, une horloge propre prend la suite au même tempo. Un saut ou une boucle du DAW coupe les notes en cours et reprend à la nouvelle position.
+- **Swing** : une déformation du temps, appliquée aux clips, à l'arpégiateur et aux LFO qui la suivent. Le temps écrit reste régulier.
+- **Partition publiée d'un bloc**, comme les tables : le thread audio n'attend jamais l'interface.
+- **Automations d'un clip** : elles tiennent leur paramètre tant que le clip joue, puis le réglage revient.
+- **Enregistrement** : le thread audio dépose les notes entendues dans une file sans verrou ; l'interface les ajoute au clip, en une seule étape d'annulation.
+- **Hasard** : il dépend de la position dans le morceau. Rejouer le même passage donne les mêmes notes.
+- **Sortie MIDI** : ce que jouent l'arpégiateur et les clips, avec le décalage exact de chaque note dans le bloc.
