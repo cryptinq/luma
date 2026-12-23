@@ -69,6 +69,8 @@ struct ReadingHead
     bool inLoop = false, ended = false;
     void begin (double size, const Bounds&, double by, double share) noexcept; // share: of what is read, from its beginning
     void move (double size, const Bounds&, double by) noexcept;
+    double inside (double size, const Bounds&, double where, double span) const noexcept; // another place, brought back into what is read; span: what is read from there
+    static bool loop (double size, const Bounds&, double& from, double& to) noexcept;     // where a loop that goes round begins and ends
 };
 
 // Tools of the editor of recordings. None of them is for the audio thread.

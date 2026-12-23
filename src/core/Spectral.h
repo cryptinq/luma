@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Convolver.h"
 #include "core/Recording.h"
+#include "core/Warp.h"
 
 namespace houle
 {
@@ -9,7 +10,8 @@ namespace houle
 class Spectrum
 {
 public:
-    static std::shared_ptr<const Spectrum> of (const std::shared_ptr<const Sample>&); // prepared once, as long as somebody holds it
+    static std::shared_ptr<const Spectrum> of (const std::shared_ptr<const Sample>&, const std::atomic<bool>* stop = nullptr); // prepared once, as long as somebody holds it
+    static std::shared_ptr<const Spectrum> ready (const std::shared_ptr<const Sample>&); // only if it was prepared already
     std::shared_ptr<const Sample> tone, hits;
     std::vector<float> onsets;               // samples, where the strokes begin
 };
@@ -30,6 +32,7 @@ struct SpectralTargets
     float hits = 1;                          // level of the strokes
     float bend = 0, shift = 0, smear = 0, gate = 0; // -1 to 1, Hz, 0 to 1, 0 to 1
     float left = 1, right = 1;
+    WarpSettings warp;                       // sets the four above, for each voice of the unison
     bool on = true;
 };
 
@@ -44,6 +47,7 @@ struct SpectralLane
     double at = 0, centre = 0;               // where it is read, in `sound`; where the last frame was taken
     double step = 1, dstep = 0;
     float l = 0, r = 0, m = 0, dl = 0, dr = 0, dm = 0;
+    float rise = 1, drise = 0;               // when it comes or goes by itself
     int level = 0, frames = 0, late = 0;
     bool used = false;
 };
@@ -52,14 +56,23 @@ struct SpectralLane
 class SpectralPool
 {
 public:
-    static constexpr int most = 48;
+    static constexpr int most = 64;
     SpectralPool();
     void clear() noexcept { for (int i = 0; i < most; ++i) lanes[i].used = false; }
     int take() noexcept { for (int i = 0; i < most; ++i) if (! lanes[i].used) { lanes[i].used = true; return i; } return -1; }
-    void beginStep() noexcept { quota = 1; } // frames that may wait are made one at a time
+    int room() const noexcept { int n = 0; for (auto& l : lanes) n += ! l.used; return n; }
+    // Frames that may wait are made one at a time, and one voice begins at a time: the notes first, then what surrounds them.
+    void beginStep() noexcept { quota = starts = 1; queue = refused; refused = false; }
+    bool mayBegin (bool note) noexcept
+    {
+        if (starts <= 0) { refused |= note; return false; }
+        if (! note && (queue || refused)) return false;
+        --starts; return true;
+    }
     SpectralLane& lane (int i) noexcept { return lanes[i]; }
-    void frame (SpectralLane&, const Sample&, double centre, const SpectralTargets&, double step, double rate, const Spectrum*, uint32_t seed) noexcept;
-    int quota = 1;
+    void frame (SpectralLane&, const Sample&, double centre, const SpectralTargets&, double step, double rate, const Spectrum*, uint32_t seed, double travel) noexcept; // travel: of the head, from one frame to the next
+    int quota = 1, starts = 1;
+    bool queue = false, refused = false;
 
 private:
     void transform (float* re, float* im) const noexcept { for (int p = 0; p < fft.pieces(); ++p) fft.piece (p, re, im); }
@@ -72,7 +85,7 @@ private:
 class SpectralOsc
 {
 public:
-    void prepare (double oversampledRate) noexcept { rate = oversampledRate; count = 0; alive = false; }
+    void prepare (double oversampledRate) noexcept { rate = oversampledRate; count = 0; alive = false; fresh = true; } // the pool is cleared too
     void start (float from, bool rising) noexcept;
     void rest (SpectralPool*) noexcept;
     bool sounding() const noexcept { return alive; }
@@ -86,11 +99,13 @@ private:
     ReadingHead head;
     ReadingHead::Bounds bounds;
     double pace = 0, size = 1;
-    int mine[kMaxUnison] {}, count = 0;
+    int mine[kMaxUnison] {}, count = 0, voices = 0, held = 0; // held: the lanes that this note keeps, of the voices that are asked for
+    int old[kMaxUnison] {};                  // what each lane replaces, -1: nothing
     float first = 0, gate = 1, dgate = 0;
     bool alive = false, fresh = true, rises = false;
     Stroke strokes[2];                       // the one that is heard, the one that is left
     double hitStep = 1, dhitStep = 0;
-    float hitGain[2] {}, dhitGain[2] {}, cut[2] { 0, 1 }, state[2][4] {};
+    int hitLevel = 0;
+    float hitGain[2] {}, dhitGain[2] {}, hitMono = 1, dhitMono = 0, cut[2] { 0, 1 }, state[2][4] {};
 };
 }

@@ -57,7 +57,7 @@ void RecordingView::tick()
     const auto& r = ui.patch().recordings[size_t (osc)];
     bool other = false;
     const int now = type();
-    if (r.sample != seenSample) { seenSample = r.sample; from = 0; to = 1; peaks.clear(); automatic = false; other = true; }
+    if (r.sample != seenSample) { seenSample = r.sample; from = 0; to = 1; peaks.clear(); automatic = false; other = true; spectrum = {}; spectrumFrom = spectrumTo = -1; spectrumTurn = 0; }
     if (r.instrument != seenInstrument || now != seenType) { seenInstrument = r.instrument; seenType = now; zone = -1; other = true; setTooltip (now == TypeMultisample ? describe() : "Drag the marks. Elsewhere, drag or turn the wheel to zoom and move. Right-click for more"); }
     if (held != SliceMark && held != Threshold && r.slices != slices) { slices = r.slices; other = true; }
     std::vector<float> marks;
@@ -67,8 +67,8 @@ void RecordingView::tick()
     if (std::fabs (here - place) > 1e-6f) { place = here; other = true; }
     if (now == TypeGranular)
     {
-        std::vector<float> at (64);
-        at.resize (size_t (ui.p.engine.shownGrains (osc, at.data(), 64)));
+        std::vector<float> at (GrainPool::most);
+        at.resize (size_t (ui.p.engine.shownGrains (osc, at.data(), GrainPool::most)));
         if (at != grains) { grains = std::move (at); other = true; }
     }
     else grains.clear();
@@ -601,7 +601,7 @@ void RecordingPart::arrange()
     for (auto* c : bands) c->setVisible (spectral && strip == 1);
     window.setVisible (grainy && strip == 1); follows.setVisible (grainy && strip == 1); keeps.setVisible (spectral && strip == 1);
     const bool one = (type == TypeSample || ((grainy || spectral) && strip == 0)) && ! compact, many = type == TypeMultisample && ! compact;
-    for (auto* m : marks) m->setVisible (one && slicing == SliceOff);
+    for (auto* m : marks) m->setVisible (one && slicing == SliceOff && (m != marks.getLast() || type == TypeSample)); // grains and spectra cross over by themselves
     mode.setVisible (one); how.setVisible (one); leave.setVisible (one && slicing == SliceOff); toEnd.setVisible (one && slicing != SliceOff);
     sliced[0]->setVisible (one && slicing == SliceKeys); sliced[1]->setVisible (one && slicing == SliceOne);
     ownEnv.setVisible (many); for (auto* e : envelope) e->setVisible (many && own);

@@ -177,6 +177,7 @@ std::shared_ptr<const Wavetable> capture (const Sound& sound, int osc)
     }
     e.setPatch (patch);
     for (int i = 0; i < P::Count; ++i) e.setParam (i, values[size_t (i)]);
+    e.complete();
     e.prepare (rate);
 
     std::vector<float> l (static_cast<size_t> (kFrameSize)), r = l;

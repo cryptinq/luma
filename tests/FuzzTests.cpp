@@ -25,7 +25,7 @@ static void anyRecording (Processor& p, std::mt19937& g)
     std::sort (slices.begin(), slices.end());
     const int o = int (g() % P::numOscs);
     p.edit ([&] (Patch& q) { auto& r = q.recordings[size_t (o)]; r.sample = s; if (! set->zones.empty()) r.instrument = set; r.slices = slices; });
-    p.setParam (P::osc (o, P::OscType), registry()[size_t (P::osc (o, P::OscType))].toNorm (float (1 + g() % 2)));
+    p.setParam (P::osc (o, P::OscType), registry()[size_t (P::osc (o, P::OscType))].toNorm (float (1 + g() % 4)));
 }
 
 // SPEC 5.2: parameters, MIDI and automation at random during ten minutes of sound, through the plug-in
@@ -54,6 +54,7 @@ TEST_CASE ("fuzz")
         const auto block = [&] (juce::MidiBuffer& m, int n)
         {
             juce::AudioBuffer<float> part (x.getArrayOfWritePointers(), 2, n);
+            if (pick (4) == 0) p.engine.collect(); // what the background made arrives during the notes
             p.processBlock (part, m);
             double top = 0;
             for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) ++wrong; else top = std::max (top, double (std::fabs (v))); }

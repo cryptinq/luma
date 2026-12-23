@@ -51,7 +51,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         {
             playRecording (p, o);
             const auto rec = [&] (int k, float real) { put (P::osc (o, k), real); };
-            if (which != P::OscType) rec (P::OscType, float (which >= P::SetTimbre ? P::TypeMultisample : P::TypeSample));
+            if (which != P::OscType) rec (P::OscType, float (which >= P::SpecLow ? P::TypeSpectral : which >= P::GrnPosition ? P::TypeGranular : which >= P::SetTimbre && which < P::RecBend ? P::TypeMultisample : P::TypeSample));
             rec (P::RecMode, float (which == P::RecEnd || which == P::RecMode ? ReadMode::OneShot : ReadMode::Forward));
             rec (P::RecLoopStart, 0.05f); rec (P::RecLoopEnd, 0.2f);
             if (which == P::RecEnd) rec (P::RecSpeed, 3); // the notes reach the end
@@ -59,6 +59,13 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
             if (which == P::RecSlice) rec (P::RecSlicing, P::SliceOne);
             if (which >= P::SetDelay) { rec (P::SetOwnEnv, 1); rec (P::SetAttack, 0.05f); rec (P::SetHold, 0.05f); rec (P::SetDecay, 0.1f); rec (P::SetSustain, 0.4f); rec (P::SetRelease, 0.1f); }
             put (P::env (0, P::EnvRelease), 0.5f);
+            if (which == P::RecBend) { rec (P::OscKeyTrack, 0); put (P::BendUp, 5); }
+            if (which >= P::GrnPosition && which < P::SpecLow)
+            {
+                rec (P::GrnLength, 0.05f); rec (P::GrnRandPosition, 0);
+                if (which == P::GrnRandWarp) { rec (P::warp (0, P::WarpKind), float (WarpMode::LowPass)); rec (P::warp (0, P::WarpAmount), 0.4f); }
+            }
+            if (which == P::SpecKeep) rec (P::OscCoarse, 7);
         }
         else if (which >= P::OscWarp) // each in turn: the first slot, the second, then the spread
         {
@@ -122,15 +129,18 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
     if (d == P::PortaAlways) notes = { { 0, 0.2, 48 }, { 0.3, 0.6, 60 } };
     if (d == P::StealPriority) notes = { { 0, 0.7, 60, 40 }, { 0.1, 0.7, 48, 120 }, { 0.2, 0.7, 55, 90 }, { 0.4, 0.7, 72, 60 } };
     if (d == P::SameNote) notes = { { 0, 0.2, 48 }, { 0.21, 0.5, 48 } };
-    if (d == P::BendUp || d == P::BendDown)
+    const bool wheel = d >= P::oscBase && d < P::subBase && (d - P::oscBase) % P::OscParams == P::RecBend;
+    if (d == P::BendUp || d == P::BendDown || wheel)
     {
         std::vector<float> l (38400), r (38400);
-        const MidiEvent ev[] = { { 0, 0x90, 48, 100 }, { 4800, 0xE0, 0, uint8_t (d == P::BendUp ? 127 : 0) } };
+        const MidiEvent ev[] = { { 0, 0x90, 48, 100 }, { 4800, 0xE0, 0, uint8_t (d == P::BendDown ? 0 : 127) } };
+        e.complete();
         e.prepare (48000);
         for (int i = 0; i < 38400; i += 256) { MidiEvent now[2]; int n = 0; for (auto x : ev) if (x.offset >= i && x.offset < i + 256) { x.offset -= i; now[n++] = x; } e.process (l.data() + i, r.data() + i, 256, now, n, {}); }
         return l;
     }
     if (d == P::OfflineQuality) e.setOffline (true);
+    e.complete();
     Transport t;
     if (P::isLfo (d)) { t.playing = true; t.ppq = 3.3; t.seconds = 1.65; }
     auto y = render (e, 48000, seconds, 256, notes, t);

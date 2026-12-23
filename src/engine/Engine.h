@@ -32,6 +32,7 @@ public:
 
     // --- Message thread (or any thread but the audio one, one at a time)
     void setPatch (const Patch&);          // publishes the modulations, curves and tables
+    void complete();                       // makes at once what collect() has made in the background: before an export, for instance
     void holdEffects (bool on) noexcept { racks.hold (on); } // see EffectsHeld
     // A whole other sound: what is published between the two waits, the present sound goes out in a few
     // milliseconds, then everything is taken at once. Notes played meanwhile start after it. Nested.
@@ -97,6 +98,7 @@ private:
     void restReader (Voice&, int osc) noexcept;             // gives back what it borrowed
     void startReader (Voice&, int osc, bool keep) noexcept; // the recordings of a note
     void stepReader (Voice&, int osc, float pitch, int samples) noexcept;
+    void showGrains() noexcept;
     void smoothParams (int samples) noexcept;
     void adoptCurves (int slot) noexcept;
     void setBase (size_t param, float value) noexcept;
@@ -143,7 +145,8 @@ private:
     std::array<std::unique_ptr<GrainPool>, P::numOscs> grains;
     std::array<std::unique_ptr<SpectralPool>, P::numOscs> spectra;
     bool needsSpectrum (int osc) const noexcept;
-    struct Analysis { std::thread thread; std::atomic<bool> done { false }; std::shared_ptr<const Sample> from; std::shared_ptr<const Spectrum> made; int osc = 0; };
+    struct Analysis { std::thread thread; std::atomic<bool> done { false }, stop { false }; std::shared_ptr<const Sample> from; std::shared_ptr<const Spectrum> made; };
+    std::weak_ptr<const Sample> hopeless;          // could not be analysed: played whole, not tried again
     std::unique_ptr<Analysis> analysis;            // one at a time, away from the audio thread
     int oscType[P::numOscs] {};                    // what is heard: a change waits for silence
     const ModPlan* plan = nullptr;
@@ -207,7 +210,7 @@ private:
     std::array<std::atomic<float>, P::numFilters> shownCutoffs {};
     std::array<std::atomic<float>, P::numOscs> shownPlaces { -1.0f, -1.0f, -1.0f };
     std::array<std::atomic<int>, P::numOscs> shownZones {};
-    static constexpr int mostShown = 64;
+    static constexpr int mostShown = GrainPool::most;
     std::array<std::array<std::atomic<float>, mostShown>, P::numOscs> shownGrain {};
     std::array<std::atomic<int>, P::numOscs> grainsShown {};
     std::array<std::atomic<float>, P::numEnvs> shownEnv {};

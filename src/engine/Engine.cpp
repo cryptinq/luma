@@ -191,12 +191,22 @@ void Engine::setPatch (const Patch& p)
         {
             auto h = std::make_shared<Heard>();
             static_cast<Recordings&> (*h) = p.recordings[i]; h->id = ++recordingsGiven;
-            if (needsSpectrum (int (i))) h->spectrum = Spectrum::of (h->sample);
+            if (needsSpectrum (int (i))) h->spectrum = Spectrum::ready (h->sample); // otherwise in the background
             recordingSlots[i].publish (std::move (h));
         }
     }
 }
-Engine::~Engine() { if (analysis) analysis->thread.join(); }
+Engine::~Engine() { if (analysis) { analysis->stop = true; analysis->thread.join(); } }
+void Engine::complete()
+{
+    for (int i = 0; i < numOscs + 1; ++i) // each analysis begins once the one before is published
+    {
+        collect();
+        if (! analysis) return;
+        analysis->thread.join(); analysis->thread = std::thread ([] {});
+    }
+    collect();
+}
 bool Engine::needsSpectrum (int o) const noexcept { return int (std::lround (info (osc (o, OscType)).toReal (target[size_t (osc (o, OscType))].load (std::memory_order_relaxed)))) == TypeSpectral; }
 
 void Engine::collect()
@@ -205,8 +215,9 @@ void Engine::collect()
     if (analysis && analysis->done)
     {
         analysis->thread.join();
+        if (! analysis->made) hopeless = analysis->from;
         for (int o = 0; o < numOscs; ++o)
-            if (const auto now = recordingSlots[size_t (o)].latest(); now && now->sample == analysis->from && ! now->spectrum && needsSpectrum (o))
+            if (const auto now = recordingSlots[size_t (o)].latest(); now && analysis->made && now->sample == analysis->from && ! now->spectrum && needsSpectrum (o))
             {
                 auto h = std::make_shared<Heard> (*now);
                 h->spectrum = analysis->made;
@@ -215,11 +226,11 @@ void Engine::collect()
         analysis.reset();
     }
     for (int o = 0; o < numOscs && ! analysis; ++o)
-        if (const auto now = recordingSlots[size_t (o)].latest(); now && now->sample && ! now->spectrum && needsSpectrum (o))
+        if (const auto now = recordingSlots[size_t (o)].latest(); now && now->sample && ! now->spectrum && needsSpectrum (o) && hopeless.lock() != now->sample)
         {
             analysis = std::make_unique<Analysis>();
             analysis->from = now->sample;
-            try { analysis->thread = std::thread ([a = analysis.get()] { try { a->made = Spectrum::of (a->from); } catch (...) {} a->done = true; }); }
+            try { analysis->thread = std::thread ([a = analysis.get()] { try { a->made = Spectrum::of (a->from, &a->stop); } catch (...) {} a->done = true; }); }
             catch (...) { analysis.reset(); break; }
         }
     planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect();
@@ -291,12 +302,20 @@ void Engine::setOversampling (int factor) noexcept
     oversampling = factor;
     const size_t each = filterMemory.size() / size_t (maxVoices * numFilters);
     float* memory = filterMemory.data();
+    for (auto& g : grains) g->prepare (rate * factor); // the notes let go of them below
+    for (auto& s2 : spectra) s2->clear();
     for (auto& v : voices)
     {
         v.still = 0;
         for (auto& o : v.osc) o.prepare (rate * factor);
         for (auto& r : v.reader) for (auto& l : r.layers) l.osc.prepare (rate * factor, factor > 1);
-        for (auto& r : v.reader) { r.grains.prepare (rate * factor, factor > 1); r.spectral.prepare (rate * factor); }
+        for (int o = 0; o < numOscs; ++o)
+        {
+            auto& r = v.reader[o];
+            const bool heard = r.grains.sounding() || r.spectral.sounding();
+            r.grains.prepare (rate * factor, factor > 1); r.spectral.prepare (rate * factor);
+            if (heard && v.active && oscType[o] >= TypeGranular) startReader (v, o, false); // a note that is held begins again
+        }
         v.sub.prepare (rate * factor); v.noise.prepare (rate * factor, factor > 1);
         for (auto& f : v.filter) { f.prepare (rate * factor, memory, each); memory += each; }
     }
@@ -896,6 +915,18 @@ void Engine::stepVoice (Voice& v, int n) noexcept
     v.dgain = (gain - v.gain) / float (n * oversampling);
 }
 
+void Engine::showGrains() noexcept
+{
+    float at[mostShown];
+    for (int o = 0; o < numOscs; ++o)
+    {
+        int count = 0;
+        if (const auto* what = recordingSlots[size_t (o)].get(); oscType[o] == TypeGranular && what && what->sample)
+            for (auto& v : voices) if (v.active) count += v.reader[o].grains.show (*what->sample, *grains[size_t (o)], at + count, mostShown - count);
+        for (int i = 0; i < count; ++i) shownGrain[size_t (o)][size_t (i)].store (at[i], std::memory_order_relaxed);
+        grainsShown[size_t (o)].store (count, std::memory_order_relaxed);
+    }
+}
 int Engine::shownGrains (int o, float* places, int most) const noexcept
 {
     const int n = std::min (most, grainsShown[size_t (o)].load (std::memory_order_relaxed));
@@ -990,13 +1021,6 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
             t.warp = to.warp; t.left = g * left; t.right = g * right; t.on = on;
             r.grains.step (*what->sample, v.layout[o], t, *grains[size_t (o)], random, n * oversampling);
             place = r.grains.shownPlace (*what->sample);
-            if (&v == last)
-            {
-                float at[mostShown];
-                const int count = r.grains.show (*what->sample, *grains[size_t (o)], at, mostShown);
-                for (int i = 0; i < count; ++i) shownGrain[size_t (o)][size_t (i)].store (at[i], std::memory_order_relaxed);
-                grainsShown[size_t (o)].store (count, std::memory_order_relaxed);
-            }
         }
         else
         {
@@ -1004,18 +1028,7 @@ void Engine::stepReader (Voice& v, int o, float pitch, int n) noexcept
             t.scan = double (q[RecSpeed]); t.speed = double (semitones (note - root)); t.bounds = b;
             t.low = std::min (q[SpecLow], q[SpecHigh]); t.high = std::max (q[SpecLow], q[SpecHigh]); t.hits = q[SpecHits];
             t.timbre = semitones (q[SpecFormant] - (q[SpecKeep] > 0.5f ? note - root : 0.0f)); t.root = 440 * semitones (root - 69);
-            for (int w = 0; w < 2; ++w)
-            {
-                const float a = to.warp.amount[w], both = a * 2 - 1;
-                switch (to.warp.mode[w])
-                {
-                    case WarpMode::SpecBend: t.bend += both; break;
-                    case WarpMode::SpecShift: t.shift += both * std::fabs (both) * 2000; break;
-                    case WarpMode::SpecSmear: t.smear = std::max (t.smear, a); break;
-                    case WarpMode::SpecGate: t.gate = std::max (t.gate, a); break;
-                    default: break;
-                }
-            }
+            t.warp = to.warp;
             t.left = g * left; t.right = g * right; t.on = on;
             r.spectral.step (*what->sample, what->spectrum.get(), v.layout[o], t, *spectra[size_t (o)], random, n * oversampling);
             place = r.spectral.shownPlace (*what->sample);
@@ -1139,6 +1152,8 @@ void Engine::beginStep() noexcept
     const int n = ! quiet && needsFastSteps() ? 1 : int (kTick - time % kTick);
 
     for (auto& s : spectra) s->beginStep();
+    for (auto& g : grains) g->beginStep();
+    if (int (time & 511) < n) showGrains();
     smoothParams (quiet ? int (rate) : n);
     // A table is replaced in silence: down in 5 ms, swap, then up.
     for (int o = 0; o < numFades; ++o)

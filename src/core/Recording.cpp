@@ -237,6 +237,22 @@ void ReadingHead::begin (double size, const Bounds& to, double by, double share)
     at = by < 0 ? b - share * (b - a) : a + share * (b - a);
     way = 1; inLoop = ended = false;
 }
+double ReadingHead::inside (double size, const Bounds& to, double where, double span) const noexcept
+{
+    double a, b, la, lb; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    if (mode == ReadMode::OneShot || (to.leave && mode != ReadMode::Tail)) return clamp (where, a, std::max (at, std::max (a, b - span)));
+    const double wide = std::max (1.0, lb - la), lo = inLoop ? la : std::min (a, la);
+    if (where >= lo && where < lb) return where;
+    const double r = std::fmod (where - la, wide);
+    return la + (r < 0 ? r + wide : r);
+}
+bool ReadingHead::loop (double size, const Bounds& to, double& la, double& lb) noexcept
+{
+    double a, b; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    return mode == ReadMode::Forward && ! to.leave && lb - la > 1;
+}
 void ReadingHead::move (double size, const Bounds& to, double by) noexcept
 {
     double a, b, la, lb; int mode;

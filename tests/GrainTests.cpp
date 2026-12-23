@@ -1,6 +1,8 @@
 #include "Helpers.h"
 #include "core/Granular.h"
 #include "core/Spectral.h"
+#include "plugin/Processor.h"
+#include <chrono>
 #include <functional>
 #include <random>
 using namespace houle;
@@ -23,7 +25,7 @@ Rendered play (int type, const std::shared_ptr<const Sample>& s, const Setup& ho
     put (e, P::osc (0, P::OscType), float (type)); put (e, P::osc (0, P::OscLevel), 1); put (e, P::env (0, P::EnvAttack), 0); put (e, P::env (0, P::EnvSustain), 1); put (e, P::env (0, P::EnvRelease), 0.01f);
     put (e, P::osc (0, P::GrnRandPosition), 0);
     how (e, p);
-    e.setPatch (p);
+    e.setPatch (p); e.complete();
     return render (e, 48000, seconds, block, notes);
 }
 double rms (const Rendered& r, double from, double to) { return analysis::level (r.l.data() + size_t (from * 48000), size_t ((to - from) * 48000)).rms; }
@@ -71,7 +73,7 @@ TEST_CASE ("cpu_grains")
     const MidiEvent on { 0, 0x90, 60, 100 };
     e.process (l.data(), r.data(), 128, &on, 1, {});
     for (int i = 0; i < 400; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
-    float at[64]; CHECK (e.shownGrains (0, at, 64) == 64);
+    float at[GrainPool::most]; CHECK (e.shownGrains (0, at, GrainPool::most) >= 230); // those that end and begin come and go
     measure ("cpu_grains", coreCost (1, [&] { for (int i = 0; i < 375; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
 }
 
@@ -79,12 +81,24 @@ TEST_CASE ("cpu_spectral")
 {
     Engine e; Patch p; p.recordings[0].sample = tune();
     put (e, P::osc (0, P::OscType), P::TypeSpectral); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::RecSpeed), 0.3f);
-    e.setPatch (p); e.prepare (48000);
+    e.setPatch (p); e.complete(); e.prepare (48000);
     std::vector<float> l (128), r (128);
     std::vector<MidiEvent> on; for (int k = 0; k < 8; ++k) on.push_back ({ 0, 0x90, uint8_t (48 + k * 4), 100 });
     // A chord of eight: what costs the most is its first block.
+    // The same with a unison of eight on every note: more of them, not more in one block. Each start is timed at its best of five.
     double worst = 0;
-    for (int t = 0; t < 5; ++t) { e.prepare (48000); const double t0 = threadSeconds(); e.process (l.data(), r.data(), 128, on.data(), 8, {}); const double x = threadSeconds() - t0; worst = t ? std::min (worst, x) : x; }
+    for (int unison : { 1, 8 })
+    {
+        put (e, P::osc (0, P::OscUnison), float (unison));
+        double block[8]; std::fill (block, block + 8, 1e9);
+        for (int t = 0; t < 5; ++t)
+        {
+            e.prepare (48000);
+            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); block[b] = std::min (block[b], threadSeconds() - t0); }
+        }
+        worst = std::max (worst, *std::max_element (block, block + 8));
+    }
+    put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); e.process (l.data(), r.data(), 128, on.data(), 8, {});
     measure ("cpu_spectral_start", coreShare (worst, 128.0 / 48000), "<=", 100, "% of the time of a block");
     measure ("cpu_spectral", coreCost (1, [&] { for (int i = 0; i < 375; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
 }
@@ -137,7 +151,7 @@ TEST_CASE ("Without key tracking, the pitch wheel acts when it is asked to", "[q
             CAPTURE (type, follows);
             Engine e; Patch p; p.recordings[0].sample = s;
             put (e, P::osc (0, P::OscType), float (type)); put (e, P::osc (0, P::OscKeyTrack), 0); put (e, P::osc (0, P::RecBend), follows ? 1.0f : 0.0f); put (e, P::BendUp, 2); put (e, P::osc (0, P::GrnLength), 0.2f); put (e, P::osc (0, P::GrnRandPosition), 0);
-            e.setPatch (p); e.prepare (48000);
+            e.setPatch (p); e.complete(); e.prepare (48000);
             std::vector<float> l (96000), r (96000);
             const MidiEvent on[] = { { 0, 0x90, 72, 100 }, { 0, 0xE0, 127, 127 } };
             for (int pos = 0; pos < 96000; pos += 480) e.process (l.data() + pos, r.data() + pos, 480, on, pos == 0 ? 2 : 0, {});
@@ -254,4 +268,147 @@ TEST_CASE ("Grains and spectra: whatever the block, never an allocation, never a
         for (size_t i = 4800; i + 1 < l.size(); ++i) jump = std::max (jump, std::fabs (double (l[i + 1]) - c * double (l[i]) + double (l[i - 1])));
         measure (type == P::TypeGranular ? "click_granular" : "click_spectral", analysis::db (jump / 0.5), "<=", -60, "dB");
     }
+}
+
+// What a review of these oscillators found.
+namespace { std::shared_ptr<const Sample> sines (double hz, double seconds) { return made (48000, seconds, [=] (double t) { return 0.4 * std::sin (2 * kPi * hz * t); }); } }
+
+TEST_CASE ("Grains: their warps know the rate, whatever the quality", "[quick]")
+{
+    std::mt19937 g (3); std::uniform_real_distribution<double> d (-0.3, 0.3);
+    const auto noise = made (48000, 2, [&] (double) { return d (g); });
+    const auto above = [&] (int quality)
+    {
+        const auto r = play (P::TypeGranular, noise, [&] (Engine& e, Patch&) { put (e, P::Quality, float (quality)); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::warp (0, P::WarpKind)), WarpMode::LowPass); put (e, P::osc (0, P::warp (0, P::WarpAmount)), 0.5f); }, 1.6);
+        const auto m = analysis::spectrum (r.l.data() + 8000, 65536);
+        double low = 0, high = 0; for (size_t i = 100; i < 27000; ++i) (i < 4000 ? low : high) += m[i] * m[i];
+        return analysis::db (std::sqrt (high / low));
+    };
+    const double two = above (1);
+    CHECK (std::fabs (above (0) - two) < 1.5); CHECK (std::fabs (above (2) - two) < 1.5);
+}
+
+TEST_CASE ("Grains and spectra: another quality during notes loses nothing", "[quick]")
+{
+    for (int type : { P::TypeGranular, P::TypeSpectral })
+    {
+        CAPTURE (type);
+        Engine e; Patch p; p.recordings[0].sample = sines (500, 1);
+        put (e, P::osc (0, P::OscType), float (type)); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::OscUnison), 4); put (e, P::osc (0, P::OscDetune), 0); put (e, P::osc (0, P::GrnDensity), 30); put (e, P::env (0, P::EnvRelease), 0.005f);
+        e.setPatch (p); e.complete(); e.prepare (48000);
+        std::vector<float> l (480), r (480);
+        const auto chord = [&] (int status) { MidiEvent on[3]; for (int k = 0; k < 3; ++k) on[k] = { 0, uint8_t (status), uint8_t (55 + 5 * k), 100 }; e.process (l.data(), r.data(), 480, on, 3, {}); };
+        const auto level = [&] { double s = 0; for (int i = 0; i < 100; ++i) { e.process (l.data(), r.data(), 480, nullptr, 0, {}); if (i >= 50) for (float x : l) s += double (x) * double (x); } return std::sqrt (s / 24000); };
+        chord (0x90); const double first = level();
+        for (int k = 0; k < 20; ++k) { put (e, P::Quality, float (k % 3)); e.process (l.data(), r.data(), 480, nullptr, 0, {}); }
+        CHECK (std::fabs (analysis::db (level() / first)) < 2); // those that are held go on
+        chord (0x80); level(); put (e, P::Quality, 1); level();
+        chord (0x90); CHECK (std::fabs (analysis::db (level() / first)) < 2);
+    }
+}
+
+TEST_CASE ("Spectra: a stroke at the edge of a loop is as strong at each pass", "[quick]")
+{
+    std::mt19937 g (5); std::uniform_real_distribution<double> d (-1, 1);
+    std::vector<double> burst (4800); for (auto& x : burst) x = d (g);
+    const auto beat = made (48000, 1, [&] (double t) { const double u = std::fmod (t, 0.25); return 0.05 * std::sin (2 * kPi * 300 * t) + (u < 0.1 ? 0.6 * burst[size_t (u * 48000)] * std::exp (-u * 150) : 0); });
+    for (float in : { 0.0f, 0.25f })
+    {
+        CAPTURE (in);
+        const auto r = play (P::TypeSpectral, beat, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::RecStart), in); put (e, P::osc (0, P::RecLoopStart), in); }, 4);
+        const auto peak = [&] (double at) { return analysis::level (r.l.data() + size_t (std::max (0.0, at - 0.004) * 48000), 1440).peak; };
+        const double turn = 1 - double (in), first = peak (0);
+        for (int pass = 1; pass < 4; ++pass) CHECK (std::fabs (analysis::db (peak (pass * turn) / first)) < 1.5);
+    }
+}
+
+TEST_CASE ("Grains and spectra: a note struck again in mono does not click", "[quick]")
+{
+    for (int type : { P::TypeGranular, P::TypeSpectral })
+        for (bool legato : { false, true })
+        {
+            CAPTURE (type, legato);
+            const auto r = play (type, sines (500, 2), [&] (Engine& e, Patch&) { put (e, P::Mono, 1); put (e, P::Legato, legato ? 1.0f : 0.0f); put (e, P::osc (0, P::OscKeyTrack), 0); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::GrnLength), 0.2f); put (e, P::env (0, P::EnvAttack), 0.005f); }, 1.5, { { 0, 1.4, 60 }, { 0.5123, 1.4, 62 }, { 0.9, 1.4, 64 } });
+            const double c = 2 * std::cos (2 * kPi * 500 / 48000); double jump = 0;
+            for (size_t i = 4800; i < 66000; ++i) jump = std::max (jump, std::fabs (double (r.l[i + 1]) - c * double (r.l[i]) + double (r.l[i - 1])));
+            CHECK (analysis::db (jump / 0.5) < -50);
+        }
+}
+
+TEST_CASE ("Grains: a crowd is shared between the notes and the voices", "[quick]")
+{
+    const auto s = sines (500, 1);
+    const auto r = play (P::TypeGranular, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::GrnDensity), 256); put (e, P::osc (0, P::GrnLength), 0.2f); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::GrnRandPosition), 0.02f); }, 2, { { 0, 100, 60 }, { 0, 100, 65 }, { 0.6, 100, 69 } });
+    const auto m = analysis::spectrum (r.l.data() + 48000 - 8000, 32768);
+    double level[3]; for (int k = 0; k < 3; ++k) { const double hz = 500 * std::exp2 (std::array { 0, 5, 9 }[size_t (k)] / 12.0); double t = 0; for (int i = int (hz * 32768 / 48000) - 12; i < int (hz * 32768 / 48000) + 12; ++i) t += m[size_t (i)] * m[size_t (i)]; level[k] = analysis::db (std::sqrt (t)); }
+    CHECK (std::fabs (level[1] - level[0]) < 3); CHECK (std::fabs (level[2] - level[0]) < 3);
+    const auto wide = play (P::TypeGranular, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::GrnDensity), 200); put (e, P::osc (0, P::OscUnison), 4); put (e, P::osc (0, P::OscWidth), 1); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::GrnRandPosition), 0.02f); }, 1);
+    CHECK (std::fabs (analysis::db (analysis::level (wide.l.data() + 2000, 40000).rms / analysis::level (wide.r.data() + 2000, 40000).rms)) < 2);
+    // As many spectral notes with a wide unison: all of them are heard.
+    std::vector<Note> notes; for (int k = 0; k < 6; ++k) notes.push_back ({ 0.01 * k, 100, 48 + 5 * k });
+    const auto chord = play (P::TypeSpectral, s, [] (Engine& e, Patch&) { put (e, P::osc (0, P::OscUnison), 16); put (e, P::osc (0, P::OscDetune), 0.05f); put (e, P::osc (0, P::RecMode), ReadMode::Forward); }, 2, notes);
+    const auto c = analysis::spectrum (chord.l.data() + 24000, 65536);
+    double least = 1e9, most = 0; for (int k = 0; k < 6; ++k) { const int at = int (500 * std::exp2 ((5 * k - 12) / 12.0) * 65536 / 48000); double t = 0; for (int i = at - 20; i < at + 20; ++i) t += c[size_t (i)] * c[size_t (i)]; least = std::min (least, t); most = std::max (most, t); }
+    CHECK (10 * std::log10 (most / least) < 9);
+}
+
+TEST_CASE ("Spectra: a note that glides far keeps its detail", "[quick]")
+{
+    std::mt19937 g (7); std::uniform_real_distribution<double> d (-0.3, 0.3);
+    const auto bright = made (48000, 2, [&] (double) { return d (g); });
+    const auto high = [&] (bool glide)
+    {
+        const auto r = play (P::TypeSpectral, bright, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::Mono, 1); put (e, P::Legato, 1); put (e, P::PortaTime, glide ? 0.1f : 0.0f); }, 2, glide ? std::vector<Note> { { 0, 1.95, 108 }, { 0.2, 1.95, 60 } } : std::vector<Note> { { 0, 1.95, 60 } });
+        const auto m = analysis::spectrum (r.l.data() + 28000, 65536); double t = 0; for (size_t i = 65536 / 12; i < 65536 / 4; ++i) t += m[i] * m[i]; return 10 * std::log10 (t);
+    };
+    CHECK (std::fabs (high (true) - high (false)) < 1.5);
+    const auto up = play (P::TypeSpectral, sines (100, 2), [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::Mono, 1); put (e, P::Legato, 1); put (e, P::PortaTime, 0.1f); }, 2, { { 0, 1.95, 60 }, { 0.2, 1.95, 108 } });
+    CHECK (std::fabs (analysis::cents (hertz (up, 1, 1600), 1600)) < 12);
+}
+
+TEST_CASE ("Grains: what reads elsewhere stays in what is read", "[quick]")
+{
+    const auto r = play (P::TypeGranular, sines (500, 1), [] (Engine& e, Patch&) { put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::GrnPosition), 0.5f); put (e, P::osc (0, P::RecRandom), 1); put (e, P::osc (0, P::GrnDensity), 32); }, 4);
+    double least = 1e9, most = 0;
+    for (double t = 0.2; t < 3.8; t += 0.1) { const double x = rms (r, t, t + 0.1); least = std::min (least, x); most = std::max (most, x); }
+    CHECK (analysis::db (most / least) < 2);
+}
+
+TEST_CASE ("Spectra: strokes that are turned off do not modulate either", "[quick]")
+{
+    const auto beat = [] (double bang) { return made (48000, 1, [=] (double t) { return 0.2 * std::sin (2 * kPi * 300 * t) + (t > 0.5 && t < 0.501 ? bang : 0); }); };
+    const auto s = beat (0.8);
+    const auto with = [&] (float hits, float level)
+    {
+        return play (P::TypeSpectral, s, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::SpecHits), hits); put (e, P::osc (0, P::OscLevel), level); put (e, P::osc (1, P::OscOn), 1); put (e, P::osc (1, P::OscPhaseRandom), 0); put (e, P::osc (1, P::warp (0, P::WarpKind)), float (int (WarpMode::Fm) + int (NodeA))); put (e, P::osc (1, P::warp (0, P::WarpAmount)), 0.3f); }, 0.9);
+    };
+    const auto off = with (0, 0.5f), on = with (1, 0.5f);
+    const auto rough = [] (const Rendered& r) { double t = 0; for (size_t i = 23800; i < 24600; ++i) t += std::pow (double (r.l[i + 1]) - 2 * double (r.l[i]) + double (r.l[i - 1]), 2); return t; };
+    CHECK (rough (on) > 1.5 * rough (off));
+}
+
+TEST_CASE ("Spectra: a state that is restored is complete at once, an edit does not wait", "[quick]")
+{
+    Processor a;
+    a.edit ([] (Patch& p) { p.recordings[0].sample = tune(); });
+    a.setParam (P::osc (0, P::OscType), registry()[size_t (P::osc (0, P::OscType))].toNorm (P::TypeSpectral));
+    a.setParam (P::osc (0, P::SpecHits), 0);
+    juce::MemoryBlock m; a.getStateInformation (m);
+    const auto play2 = [] (Processor& p)
+    {
+        p.setPlayConfigDetails (0, 2, 48000, 512); p.prepareToPlay (48000, 512);
+        std::vector<float> all; juce::AudioBuffer<float> x (2, 512);
+        for (int i = 0; i < 60; ++i) { juce::MidiBuffer n; if (i == 0) n.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0); p.processBlock (x, n); all.insert (all.end(), x.getReadPointer (0), x.getReadPointer (0) + 512); }
+        return all;
+    };
+    Processor b, c;
+    b.setStateInformation (m.getData(), int (m.getSize())); c.setStateInformation (m.getData(), int (m.getSize())); c.engine.complete(); c.engine.collect();
+    CHECK (analysis::differenceDb (play2 (b), play2 (c)) < -100);
+    CHECK (Spectrum::ready (b.patch().recordings[0].sample));
+    // A long recording put there by hand: analysed meanwhile.
+    std::mt19937 g (1); const auto long1 = made (48000, 60, [&] (double) { return 0.1 * double (g() % 1000) / 1000; });
+    const auto t0 = std::chrono::steady_clock::now();
+    b.edit ([&] (Patch& p) { p.recordings[0].sample = long1; });
+    CHECK (std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() < 0.25);
+    b.engine.collect(); // begins; the engine goes away without waiting for the end
 }

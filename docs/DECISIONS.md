@@ -171,9 +171,12 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 ## Phase 10 : grains et spectres
 
 - **Budget annoncé** : 256 grains en stéréo tiennent dans 25 % d'un cœur (`cpu_grains`). Le même budget vaut pour un oscillateur spectral à huit voix (`cpu_spectral`).
-- **256 grains par oscillateur**, toutes notes et voix d'unisson comprises. Quand il n'y a plus de place, un nouveau grain n'entre pas : aucun de ceux qui sonnent n'est coupé, et le hasard des suivants ne change pas.
+- **256 grains par oscillateur**, toutes notes et voix d'unisson comprises. Quand les notes en demandent plus, chacune reçoit la même part de ce qu'elle demande, et le niveau suit. Une note qui arrive attend au plus 6 ms que les autres lui fassent de la place. Le budget de 25 % est mesuré sans warp ; deux warps par grain coûtent davantage, surtout quand un grain se module lui-même.
 - **Densité** : nombre moyen de grains superposés. Le niveau reste comparable quand elle change.
 - **Spectral** : le son est séparé au chargement en une partie tenue et des attaques. Leur somme redonne l'original. Chaque voix refait la transformée à court terme de la partie tenue ; les attaques sont rejouées telles quelles, à leur moment, sans être étirées.
-- **Départ d'une note spectrale** : plusieurs voix peuvent commencer dans le même bloc. Le travail de la première image est borné pour tenir dans la durée d'un bloc de 128 échantillons (`cpu_spectral_start`).
+- **Départ d'une note spectrale** : une seule voix commence à chaque pas de 16 échantillons, les notes d'abord, puis leur unisson. Dans un accord de huit, la dernière note part donc au plus 2,4 ms après la première à 48 kHz. `cpu_spectral_start` mesure le bloc le plus lourd, sans unisson et avec un unisson de huit.
+- **64 voix spectrales par oscillateur** : une note laisse aux suivantes la moitié de ce qui est libre. Avec moins de voix que l'unisson demandé, celles qui restent sont espacées régulièrement et plus fortes.
+- **Boucle des grains** : un grain qui arrive au bout de la boucle continue depuis son début, avec un fondu de 2 ms.
+- **Analyse spectrale** : en arrière-plan, et l'enregistrement est joué entier jusque-là. Un état restauré par l'hôte est analysé avant de rendre la main, pour qu'un export puisse partir aussitôt.
 - **Warps spectraux** : Bend, Shift, Smear et Gate. Ils ne sont proposés qu'à un oscillateur spectral ; ailleurs, ils ne font rien.
 - **Image PNG** : le temps va de gauche à droite, la hauteur de bas en haut, sur une échelle logarithmique de 30 Hz à 16 kHz. Le son obtenu est enregistré dans l'état comme les autres.

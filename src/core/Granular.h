@@ -39,7 +39,8 @@ struct Grain
     const GrainWindow* shape = nullptr;
     int wait = 0;                            // samples before it begins
     int lane = 0, way = 1;
-    bool fresh = true;
+    int level = 0, was = 0;                  // of the recording: now, and in the step before
+    float fade = 1, dfade = 0;               // when it must come or go before its window does
     PostWarp warp;
 };
 
@@ -48,22 +49,31 @@ struct GrainPool
 {
     static constexpr int most = 256;
     GrainPool() { clear(); }
-    void clear() noexcept { left = most; for (int i = 0; i < most; ++i) free[i] = uint16_t (most - 1 - i); }
+    void clear() noexcept { left = most; asked = 0; waits = trims = false; for (int i = 0; i < most; ++i) free[i] = uint16_t (most - 1 - i); }
     void prepare (double rate) noexcept { clear(); for (auto& g : grains) g.warp.prepare (rate); }
     int take() noexcept { return left > 0 ? int (free[--left]) : -1; }
     void give (int i) noexcept { free[left++] = uint16_t (i); }
     int used() const noexcept { return most - left; }
+    int room() const noexcept { return left; }
+    // Everyone says how many grains it would like. When that is too many, all get the same share of what they ask.
+    void ask (double& mine, double now) noexcept { asked = std::max (0.0, asked + now - mine); mine = now; }
+    double share() const noexcept { return asked > most ? most / asked : 1.0; }
+    void beginStep() noexcept { trims = waits; waits = false; }
+    void wait() noexcept { waits = true; }   // a new note finds no room: the others let go of what they have in excess
+    bool mustTrim() const noexcept { return trims; }
     Grain grains[most];
 private:
     uint16_t free[most];
     int left = most;
+    double asked = 0;
+    bool waits = false, trims = false;
 };
 
 // The cloud of one note, unison included.
 class GrainOsc
 {
 public:
-    void prepare (double oversampledRate, bool oversampled) noexcept { rate = oversampledRate; fastest = oversampled ? 1.4 : 1.0; rest (nullptr); }
+    void prepare (double oversampledRate, bool oversampled) noexcept { rate = oversampledRate; fastest = oversampled ? 1.4 : 1.0; asking = 0; rest (nullptr); } // the pool is prepared too
     void start (float from, float random, Random&, bool rising) noexcept;
     void rest (GrainPool*) noexcept;
     bool sounding() const noexcept { return alive; }
@@ -87,5 +97,8 @@ private:
     float gl[kMaxUnison] {}, gr[kMaxUnison] {}, gm[kMaxUnison] {}, dl[kMaxUnison] {}, dr[kMaxUnison] {}, dm[kMaxUnison] {}, speeds[kMaxUnison] {}, dspeeds[kMaxUnison] {};
     double perCycle = 100;
     bool alive = false, fresh = true, rises = false, shut = false;
+    bool again = false;                      // struck while it is heard: what is left goes first
+    double asking = 0, crowd = 1;            // what was said to the pool; the share that is heard, which moves slowly
+    int patience = 0, stepped = 0, stepLong = 1;
 };
 }

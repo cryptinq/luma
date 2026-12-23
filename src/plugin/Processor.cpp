@@ -213,6 +213,7 @@ void Processor::setSound (const Sound& s)
     }
     for (int i = 0; i < P::Count && i < int (s.values.size()); ++i)
         if (parameter (i).getValue() != s.values[size_t (i)]) parameter (i).setValueNotifyingHost (s.values[size_t (i)]);
+    { const juce::ScopedLock l (lock); engine.complete(); } // an export may start at once
     forget = true;
     tellHost (old, s.patch.fx);
 }

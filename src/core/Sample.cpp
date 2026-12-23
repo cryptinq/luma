@@ -217,8 +217,10 @@ void readShort (const float* a, const float* b, double top, double down, double 
 
 void Sample::readRun (double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n, double fastest) const noexcept
 {
-    int lev = 0;
-    for (double x = std::fabs (step); x > fastest && lev < numLevels() - 1; x *= 0.5) ++lev;
+    readLevel (levelFor (step, fastest), at, step, dstep, ahead, scale, l, r, n);
+}
+void Sample::readLevel (int lev, double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n) const noexcept
+{
     readShort (channel (0, lev), channel (1, lev), double (length (lev)), 1.0 / double (1 << lev), at, step, dstep, ahead, scale, l, r, n);
 }
 
