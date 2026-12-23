@@ -27,6 +27,9 @@ Source: "{#Build}\VST3\{#Name}.vst3\*"; DestDir: "{commoncf64}\VST3\{#Name}.vst3
 Source: "{#Build}\Standalone\{#Name}.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: app
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "License.txt"
 Source: "..\tools\factory\LICENSE.txt"; DestDir: "{app}"; DestName: "License of the content.txt"
+Source: "..\THIRD_PARTY.md"; DestDir: "{app}"; DestName: "Third-party licenses.md"
+Source: "..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide.md"
+Source: "..\CHANGELOG.md"; DestDir: "{app}"; DestName: "Changes.md"
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Name}.exe"; Components: app

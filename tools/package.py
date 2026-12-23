@@ -12,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = dict(re.findall(r'set\(HOULE_(\w+)\s+"([^"]*)"\)', (ROOT / "cmake/Product.cmake").read_text(encoding="utf-8")))
 NAME, COMPANY, BUNDLE, VERSION = (PRODUCT[k] for k in ("NAME", "COMPANY", "BUNDLE_ID", "VERSION"))
-CONTENT = ROOT / "tools/factory/LICENSE.txt"  # of the presets and tables, inside the program
+PAPERS = {"License.txt": "LICENSE", "License of the content.txt": "tools/factory/LICENSE.txt", "Third-party licenses.md": "THIRD_PARTY.md",
+          "Guide.md": "docs/GUIDE.md", "Changes.md": "CHANGELOG.md"}  # name in the package: file here
 
 
 def run(*cmd, **k):
@@ -35,9 +36,9 @@ def linux(built, out, work):
     top = work / name
     top.mkdir()
     shutil.copytree(built / f"VST3/{NAME}.vst3", top / f"{NAME}.vst3")
-    for f in (built / f"Standalone/{NAME}", ROOT / "LICENSE"):
-        shutil.copy2(f, top)
-    shutil.copy2(CONTENT, top / "License of the content.txt")
+    shutil.copy2(built / f"Standalone/{NAME}", top)
+    for there, here in PAPERS.items():
+        shutil.copy2(ROOT / here, top / there)
     script = (ROOT / "packaging/install.sh").read_text(encoding="utf-8").replace("@NAME@", NAME).replace("@ID@", NAME.lower())
     (top / "install.sh").write_text(script, encoding="utf-8")
     (top / "install.sh").chmod(0o755)
@@ -71,8 +72,8 @@ def windows(built, out, work):
             if f.is_file():
                 z.write(f, f"{name}/{NAME}.vst3/{f.relative_to(built / f'VST3/{NAME}.vst3')}")
         z.write(built / f"Standalone/{NAME}.exe", f"{name}/{NAME}.exe")
-        z.write(ROOT / "LICENSE", f"{name}/License.txt")
-        z.write(CONTENT, f"{name}/License of the content.txt")
+        for there, here in PAPERS.items():
+            z.write(ROOT / here, f"{name}/{there}")
     iscc = shutil.which("iscc") or r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
     run(iscc, "/Q", f"/DName={NAME}", f"/DCompany={COMPANY}", f"/DVersion={VERSION}", f"/DBuild={built}", f"/DOut={out}", ROOT / "packaging/windows.iss")
     if os.environ.get("CI"):  # it installs for the whole machine
@@ -87,6 +88,10 @@ def macos(built, out, work):
     (root / "Applications").mkdir()
     run("ditto", built / f"VST3/{NAME}.vst3", root / f"Library/Audio/Plug-Ins/VST3/{NAME}.vst3")
     run("ditto", built / f"Standalone/{NAME}.app", root / f"Applications/{NAME}.app")
+    papers = root / f"Library/Documentation/{NAME}"
+    papers.mkdir(parents=True)
+    for there, here in PAPERS.items():
+        shutil.copy2(ROOT / here, papers / there)
     # Otherwise the installer may follow a copy that was moved elsewhere.
     parts = work / "parts.plist"
     run("pkgbuild", "--analyze", "--root", root, parts)
