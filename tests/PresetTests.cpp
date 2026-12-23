@@ -692,7 +692,7 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
             for (int k = 0; k < 4; ++k) e.frame();
         }
         const auto m = mallinfo2();
-        live.push_back (double (m.uordblks + m.hblkhd) / 1048576);
+        live.push_back (double (m.uordblks + m.hblkhd + pagesHeld.load()) / 1048576);
         std::printf ("turn %d: live %.2f MB, free in the heap %.2f MB\n", turn, live.back(), double (m.fordblks) / 1048576);
     }
     // The steps of undo are all there, and exact.
@@ -705,3 +705,4 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
     measure ("memory_presets", live[4] - live[2], "<=", 2, "MB");
 }
 #endif
+

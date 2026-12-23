@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 
+#include "core/Pages.h"
+
 namespace houle
 {
 // An impulse response cut into parts and transformed, for one rate. Heavy to make: never on the audio thread.
@@ -17,7 +19,7 @@ public:
     // The same response is only prepared once for a rate, as long as somebody holds it.
     static std::shared_ptr<const Impulse> of (const std::shared_ptr<const Sample>&, double rate);
 
-    struct Bins { std::vector<float> re[2], im[2]; }; // left and right, part after part: size + 1 bins each
+    struct Bins { PagedVector<float> re[2], im[2]; }; // left and right, part after part: size + 1 bins each
     struct Stage { int start = 0, parts = 0; Bins flat, rising; }; // rising: the same samples times 0 .. 1 along the part
     std::vector<float> first[2];                 // backwards
     Stage stages[numStages];
@@ -57,7 +59,7 @@ private:
         std::unique_ptr<SplitFft> fft;
         std::vector<float> in[2], re, im, sumRe[2], sumIm[2], out[2], before[2]; // out: heard now; before: the block that came in before this one
         std::vector<float> ready[2];             // finished, for the next block
-        std::vector<float> pastRe[2], pastIm[2]; // transforms of the last blocks
+        PagedVector<float> pastRe[2], pastIm[2]; // transforms of the last blocks
         float from = 1, share = 1;               // length at the start and at the end of the block being computed
     };
     void begin (Stage&, const Impulse::Stage&) noexcept;

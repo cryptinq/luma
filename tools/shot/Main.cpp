@@ -50,6 +50,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < 30; ++i) { MidiBuffer m; if (i == 0) for (int k : { 48, 55, 64 }) m.addEvent (MidiMessage::noteOn (1, k, uint8 (100)), 0); p.processBlock (b, m); }
     }
     for (int i = 0; i < 6; ++i) editor.frame(); // some displays take a few to settle
+    if (args.has ("--sound")) for (int i = 0; i < 60; ++i) { Thread::sleep (10); editor.frame(); } // and what is drawn in the background
     const auto image = e->createComponentSnapshot (e->getLocalBounds());
     const auto f = args.file ("--out");
     f.deleteFile();

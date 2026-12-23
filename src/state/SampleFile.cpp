@@ -57,7 +57,7 @@ bool encodeSample (const Sample& s, juce::MemoryBlock& out)
     if (! w) return false;
     // Whole numbers, so that no conversion rounds on the way.
     std::vector<int> whole[2];
-    for (int c = 0; c < 2; ++c) for (int i = 0; i < s.length(); ++i) whole[c].push_back (int (std::lround (s.channel (c)[i] * 8388608.0f)) * 256);
+    for (int c = 0; c < 2; ++c) for (int i = 0; i < s.length(); ++i) whole[c].push_back (std::min (8388607, int (std::lround (s.channel (c)[i] * 8388608.0f))) * 256);
     const int* sides[2] { whole[0].data(), whole[1].data() };
     return w->write (sides, s.length());
 }

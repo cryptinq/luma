@@ -166,7 +166,7 @@ private:
     }
     Upsampler resampler;
     int over = 4;
-    std::vector<float> lines;
+    PagedVector<float> lines;
     Filter filter;
     int64_t alone = 0;                           // samples since something came in
     float most = 1;                              // resonance allowed

@@ -161,6 +161,7 @@ OscPanel::OscPanel (Ui& u, int o, std::function<void()> f)
     add (P::OscHarmonic, "HARM", "multiple of the note"); add (P::OscRatioUp, "RATIO", "the frequency of the note times this"); add (P::OscRatioDown, "DIVIDE", "and divided by this"); add (P::OscWarpSpread, "WARP", "each voice gets another amount of warp");
     add (P::RecRoot, "ROOT", "the key at which it plays as it was recorded"); add (P::RecRandom, "RANDOM", "how much the start of a note varies"); add (P::RecSpeed, "SPEED", "of the reading, apart from the pitch: 0 stops the tape, below 0 it goes backwards");
     add (P::SetTimbre, "TIMBRE", "plays the recordings of other keys, at the pitch of this one"); add (P::SetVelocity, "VELOCITY", "how much velocity changes the level");
+    add (P::GrnDensity, "DENSITY", "how many grains are heard at once");
 }
 void OscPanel::setExpanded (bool b)
 {
@@ -175,7 +176,7 @@ void OscPanel::showParts()
     type = int (q.info().toReal (q.getValue()) + 0.5f);
     const bool cycles = type == P::TypeWavetable, many = type == P::TypeMultisample;
     // Where the settings of a wavetable are, those that mean something for a recording take their place.
-    const auto fits = [&] (int i) { return i == 4 || i == 5 || i == 11 || i == 12 ? cycles : i < 19 ? true : i == 19 ? type == P::TypeSample : i == 20 || i == 21 ? ! cycles : many; };
+    const auto fits = [&] (int i) { return i == 4 || i == 5 || i == 11 || i == 12 ? cycles : i < 19 ? true : i == 24 ? type == P::TypeGranular : i == 19 ? ! cycles && ! many : i == 20 || i == 21 ? ! cycles : many; };
     for (int i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (fits (i) && (expanded || (i >= 12 && i < 15) || i == 21));
     for (juce::Component* c : { (juce::Component*) &track, (juce::Component*) &law, (juce::Component*) &stack, (juce::Component*) &tuning, (juce::Component*) &swap, (juce::Component*) &warp1, (juce::Component*) &warp2, (juce::Component*) &previous, (juce::Component*) &next, (juce::Component*) &kind }) c->setVisible (expanded);
     for (juce::Component* c : { (juce::Component*) &smooth, (juce::Component*) &view, (juce::Component*) &memory, (juce::Component*) &edit }) c->setVisible (expanded && cycles);
@@ -297,7 +298,7 @@ void OscPanel::filesDropped (const juce::StringArray& names, int, int)
     juce::Array<juce::File> files;
     for (auto& n : names) files.add (juce::File (n));
     // An oscillator that plays recordings takes a sound as it is.
-    if (files[0].hasFileExtension ("sfz") || (type != P::TypeWavetable && ! files[0].hasFileExtension ("png"))) { recording.load (files[0]); return; }
+    if (files[0].hasFileExtension ("sfz") || (type != P::TypeWavetable && ! files[0].hasFileExtension ("png")) || (type == P::TypeSpectral && files[0].hasFileExtension ("png"))) { recording.load (files[0]); return; }
     offer (files);
 }
 void OscPanel::offer (const juce::Array<juce::File>& files)
@@ -362,7 +363,7 @@ void OscPanel::resized()
     left.removeFromTop (2);
     line (left, { 12, 13, 14 });
     const int each = (low.getWidth() - 26) / 2;
-    for (auto [a, b] : { std::pair { 19, 4 }, { 22, 4 }, { 20, 5 }, { 21, 12 }, { 23, 11 } }) knobs[a]->setBounds (knobs[b]->getBounds()); // in the place of those of a wavetable
+    for (auto [a, b] : { std::pair { 19, 4 }, { 22, 4 }, { 20, 5 }, { 21, 12 }, { 23, 11 }, { 24, 11 } }) knobs[a]->setBounds (knobs[b]->getBounds()); // in the place of those of a wavetable
     warp1.setBounds (low.removeFromLeft (each));
     swap.setBounds (low.removeFromLeft (26).removeFromTop (20).reduced (2, 0));
     warp2.setBounds (low);

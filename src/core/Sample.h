@@ -25,6 +25,11 @@ public:
     int numLevels() const noexcept { return int (levels.size()); }
     int length (int level) const noexcept { return levels[size_t (level)].length; }
     void read (int level, double at, float gain, float* leftRight) const noexcept; // adds what is heard at a place, in samples of the first level
+    // Lighter, for many readings at once: n places from `at`, one every `step`. ahead: added to each place, times scale; may be null.
+    // The level that suits a speed, and the reading of a level that is imposed.
+    int levelFor (double step, double fastest) const noexcept { int l = 0; for (double x = std::fabs (step); x > fastest && l < numLevels() - 1; x *= 0.5) ++l; return l; }
+    void readLevel (int level, double at, double step, double dstep, const float* ahead, float scale, float* left, float* right, int n) const noexcept;
+    void readRun (double at, double step, double dstep, const float* ahead, float scale, float* left, float* right, int n, double fastest) const noexcept;
     const float* channel (int c, int level = 0) const noexcept { return levels[size_t (level)].data[c].data() + margin; }
     bool circular() const noexcept { return round; }
 
@@ -35,6 +40,9 @@ private:
     bool round = false;
     std::vector<Level> levels;
 };
+
+// The same reading, from arrays: places from 0 to `top` once multiplied by `down`, with 4 samples readable around them.
+void readShort (const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* left, float* right, int n) noexcept;
 
 // The computed noises. Drawn once, the same everywhere: a patch sounds the same on each machine.
 const std::vector<std::shared_ptr<const Sample>>& computedNoises(); // White, Pink, Brown, Geiger

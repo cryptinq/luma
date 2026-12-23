@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Fx.h"
+#include "core/Pages.h"
 
 namespace houle
 {
@@ -30,7 +31,7 @@ private:
         const float m = 0.5f * (c - a), k = a - 2.5f * b + 2 * c - 0.5f * d, q = 0.5f * (d - a) + 1.5f * (b - c);
         return ((q * f + k) * f + m) * f + b;
     }
-    std::vector<V> data;
+    PagedVector<V> data;
     int size = 8, head = 0, filled = 0;
 };
 

@@ -72,15 +72,28 @@ LoadedTable made (const juce::File& f, const table::Imported& i)
 }
 LoadedTable readPicture (const juce::File& f)
 {
+    int w = 0, h = 0;
+    juce::String error;
+    const auto light = readLight (f, kFrameSize, kMaxFrames, w, h, error);
+    if (light.empty()) return { {}, error, 0 };
+    return { Wavetable::create (f.getFileNameWithoutExtension().toStdString(), table::fromPicture (light, w, h)), {}, 0 };
+}
+int plainSize (const Audio& a) { return a.size > 0 ? a.size : a.length % kFrameSize == 0 && a.length <= kFrameSize * kMaxFrames ? kFrameSize : 0; }
+}
+
+std::vector<float> readLight (const juce::File& f, int widest, int highest, int& w, int& h, juce::String& error)
+{
     // A small file can announce a huge picture: its size is read first.
     juce::FileInputStream head (f);
     unsigned char start[24];
-    if (! head.openedOk() || head.read (start, 24) != 24 || std::memcmp (start, "\x89PNG", 4) != 0) return { {}, "This picture cannot be read.", 0 };
-    if (juce::int64 (juce::ByteOrder::bigEndianInt (start + 16)) * juce::int64 (juce::ByteOrder::bigEndianInt (start + 20)) > 50000000) return { {}, "This picture is too large (50 million pixels at most).", 0 };
+    error = "This picture cannot be read.";
+    if (! head.openedOk() || head.read (start, 24) != 24 || std::memcmp (start, "\x89PNG", 4) != 0) return {};
+    if (juce::int64 (juce::ByteOrder::bigEndianInt (start + 16)) * juce::int64 (juce::ByteOrder::bigEndianInt (start + 20)) > 50000000) { error = "This picture is too large (50 million pixels at most)."; return {}; }
     const auto p = juce::ImageFileFormat::loadFrom (f);
-    if (! p.isValid()) return { {}, "This picture cannot be read.", 0 };
+    if (! p.isValid()) return {};
+    error = {};
     // Large ones are read at the places that count.
-    const int w = std::min (p.getWidth(), kFrameSize), h = std::min (p.getHeight(), kMaxFrames);
+    w = std::min (p.getWidth(), widest); h = std::min (p.getHeight(), highest);
     std::vector<float> light;
     const juce::Image::BitmapData d (p, juce::Image::BitmapData::readOnly);
     for (int y = 0; y < h; ++y)
@@ -89,9 +102,7 @@ LoadedTable readPicture (const juce::File& f)
             const auto c = d.getPixelColour (int (juce::int64 (x) * p.getWidth() / w), h > 1 ? int (juce::int64 (y) * (p.getHeight() - 1) / (h - 1)) : 0);
             light.push_back ((0.2126f * c.getFloatRed() + 0.7152f * c.getFloatGreen() + 0.0722f * c.getFloatBlue()) * c.getFloatAlpha());
         }
-    return { Wavetable::create (f.getFileNameWithoutExtension().toStdString(), table::fromPicture (light, w, h)), {}, 0 };
-}
-int plainSize (const Audio& a) { return a.size > 0 ? a.size : a.length % kFrameSize == 0 && a.length <= kFrameSize * kMaxFrames ? kFrameSize : 0; }
+    return light;
 }
 
 int plainImages (const juce::File& f)
@@ -166,6 +177,7 @@ std::shared_ptr<const Wavetable> capture (const Sound& sound, int osc)
     }
     e.setPatch (patch);
     for (int i = 0; i < P::Count; ++i) e.setParam (i, values[size_t (i)]);
+    e.complete();
     e.prepare (rate);
 
     std::vector<float> l (static_cast<size_t> (kFrameSize)), r = l;

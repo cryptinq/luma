@@ -8,7 +8,7 @@ namespace houle
 class PostWarp
 {
 public:
-    static constexpr bool fits (int mode) noexcept { return mode == WarpMode::Off || (mode >= WarpMode::LowPass && mode < WarpMode::Count); }
+    static constexpr bool fits (int mode) noexcept { return mode == WarpMode::Off || (mode >= WarpMode::LowPass && mode < WarpMode::SpecBend); }
     using Mods = std::array<const float*, 2>;    // for each slot: what modulates it, null for the voice itself
 
     void prepare (double r) noexcept { rate = r; clear(); }

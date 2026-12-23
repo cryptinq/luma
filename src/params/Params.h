@@ -33,9 +33,12 @@ enum Osc : int
     OscTuning, OscHarmonic, OscRatioUp, OscRatioDown, OscWarp, OscWarp1 = OscWarp, OscWarp1Amount, OscWarp1Var, OscWarp2, OscWarp2Amount, OscWarp2Var, OscWarpSpread,
     // Where the sound comes from, then the settings of the recordings, and those of the instruments made of several.
     OscType, RecSpeed, RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecFade, RecMode, RecLeave, RecRoot, RecRandom, RecSlicing, RecSliceKey, RecSliceToEnd, RecSlice,
-    SetTimbre, SetVelocity, SetOwnEnv, SetDelay, SetAttack, SetHold, SetDecay, SetSustain, SetRelease, OscParams
+    SetTimbre, SetVelocity, SetOwnEnv, SetDelay, SetAttack, SetHold, SetDecay, SetSustain, SetRelease,
+    // Grains, then spectra.
+    RecBend, GrnPosition, GrnDensity, GrnLength, GrnTrack, GrnWindow, GrnShape, GrnBackwards, GrnRandPosition, GrnRandLength, GrnRandPitch, GrnRandPan, GrnRandWarp,
+    SpecLow, SpecHigh, SpecFormant, SpecKeep, SpecHits, OscParams
 };
-enum : int { TypeWavetable, TypeSample, TypeMultisample, oscTypes }; // values of OscType
+enum : int { TypeWavetable, TypeSample, TypeMultisample, TypeGranular, TypeSpectral, oscTypes }; // values of OscType
 enum : int { SliceOff, SliceKeys, SliceOne };                      // of RecSlicing: a slice for each key, or one for all
 enum : int { WarpKind, WarpAmount, WarpVar, WarpParams };
 constexpr int warp (int slot, int p) { return OscWarp + slot * WarpParams + p; } // within an oscillator

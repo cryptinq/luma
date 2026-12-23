@@ -1,6 +1,7 @@
 #include "ui/Recordings.h"
 #include "core/Recording.h"
 #include "state/SampleFile.h"
+#include "state/TableFile.h"
 
 namespace houle
 {
@@ -8,6 +9,17 @@ using juce::Justification;
 using namespace P;
 
 static const char* const audioFiles = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
+static const char* const withPictures = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.png";
+// A picture read as a spectrogram: time from left to right, pitch from bottom to top, light is loud.
+static std::shared_ptr<const Sample> soundOfPicture (const juce::File& f, juce::String& error)
+{
+    int w = 0, h = 0;
+    const auto light = state::readLight (f, 1024, 512, w, h, error);
+    if (light.empty()) return {};
+    Spectrogram g; g.columns = w; g.rows = h; g.level.resize (light.size());
+    for (int x = 0; x < w; ++x) for (int y = 0; y < h; ++y) g.level[size_t (x) * size_t (h) + size_t (h - 1 - y)] = light[size_t (y) * size_t (w) + size_t (x)];
+    return soundOf (g, f.getFileNameWithoutExtension().toStdString(), clamp (double (g.columns) / 100, 1.0, 10.0));
+}
 static juce::String keyName (int k) { return juce::MidiMessage::getMidiNoteName (k, true, true, 3); }
 static juce::String utf8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 
@@ -24,6 +36,8 @@ int RecordingView::paramOf (Mark m) const
         case End: return P::osc (osc, RecEnd);
         case LoopStart: case Loop: return P::osc (osc, RecLoopStart);
         case LoopEnd: return P::osc (osc, RecLoopEnd);
+        case Low: return P::osc (osc, SpecLow);
+        case High: return P::osc (osc, SpecHigh);
         default: return -1;
     }
 }
@@ -43,14 +57,22 @@ void RecordingView::tick()
     const auto& r = ui.patch().recordings[size_t (osc)];
     bool other = false;
     const int now = type();
-    if (r.sample != seenSample) { seenSample = r.sample; from = 0; to = 1; peaks.clear(); automatic = false; other = true; }
+    if (r.sample != seenSample) { seenSample = r.sample; from = 0; to = 1; peaks.clear(); automatic = false; other = true; spectrum = {}; spectrumFrom = spectrumTo = -1; spectrumTurn = 0; }
     if (r.instrument != seenInstrument || now != seenType) { seenInstrument = r.instrument; seenType = now; zone = -1; other = true; setTooltip (now == TypeMultisample ? describe() : "Drag the marks. Elsewhere, drag or turn the wheel to zoom and move. Right-click for more"); }
     if (held != SliceMark && held != Threshold && r.slices != slices) { slices = r.slices; other = true; }
     std::vector<float> marks;
-    for (int p : { RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecFade, RecMode, RecSlicing, RecSliceKey, OscOn, SetOwnEnv }) marks.push_back (ui.now (P::osc (osc, p)));
+    for (int p : { RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecFade, RecMode, RecSlicing, RecSliceKey, OscOn, SetOwnEnv, SpecLow, SpecHigh }) marks.push_back (ui.now (P::osc (osc, p)));
     const float here = ui.p.engine.shownPlace (osc);
     if (now == TypeMultisample && here >= 0) if (const int z = ui.p.engine.shownZone (osc); z != zone) { zone = z; other = true; }
     if (std::fabs (here - place) > 1e-6f) { place = here; other = true; }
+    if (now == TypeGranular)
+    {
+        std::vector<float> at (GrainPool::most);
+        at.resize (size_t (ui.p.engine.shownGrains (osc, at.data(), GrainPool::most)));
+        if (at != grains) { grains = std::move (at); other = true; }
+    }
+    else grains.clear();
+    if (now == TypeSpectral) lookAtSpectrum();
     if (marks != shownMarks) { shownMarks = std::move (marks); other = true; }
     if (other) repaint();
 }
@@ -59,7 +81,7 @@ void RecordingView::paint (juce::Graphics& g)
 {
     g.setColour (theme::well);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
-    if (seenType == TypeMultisample) drawZones (g); else drawRecording (g);
+    if (seenType == TypeMultisample) drawZones (g); else { if (seenType == TypeSpectral) drawSpectrum (g); drawRecording (g); }
     if (ui.dragging)
     {
         const bool here = ui.hovered == dropParam();
@@ -103,8 +125,14 @@ void RecordingView::drawRecording (juce::Graphics& g)
         auto& path = cut || (x >= start && x <= end) ? in : out;
         path.addRectangle (float (c) + 6, mid - p.high * half - 0.5f, 1.0f, std::max (1.0f, (p.high - p.low) * half + 1));
     }
-    g.setColour (theme::dim.withAlpha (0.35f)); g.fillPath (out);
-    g.setColour (on ? theme::wave : theme::dim.withAlpha (0.6f)); g.fillPath (in);
+    if (seenType != TypeSpectral)
+    {
+        g.setColour (theme::dim.withAlpha (0.35f)); g.fillPath (out);
+        g.setColour (on ? theme::wave.withAlpha (seenType == TypeGranular ? 0.6f : 1.0f) : theme::dim.withAlpha (0.6f)); g.fillPath (in);
+    }
+    g.setColour (theme::action);
+    for (size_t i = 0; i < grains.size(); ++i) // each at its own height, the same as long as it lasts
+        if (const float x = toX (double (grains[i])); x > 6 && x < r.getRight() - 6) g.fillEllipse (x - 2, r.getY() + 14 + float (i * 37 % 64) / 64 * (r.getHeight() - 32), 4, 4);
 
     const auto line = [&] (double at, juce::Colour c, float width) { const float x = toX (at); if (x >= 3 && x <= r.getRight() - 3) { g.setColour (c); g.fillRect (x - width / 2, r.getY() + 2, width, r.getHeight() - 4); } };
     if (cut)
@@ -144,6 +172,44 @@ void RecordingView::drawRecording (juce::Graphics& g)
     g.drawText (juce::String (double (s->length()) / s->rate(), 2) + " s", getLocalBounds().reduced (8, 3), Justification::bottomRight, false);
 }
 
+// The picture is made away from the interface, for the part in view.
+void RecordingView::lookAtSpectrum()
+{
+    if (! seenSample || getWidth() < 20 || (spectrumFrom == from && spectrumTo == to && spectrum.isValid())) return;
+    if (spectrumFrom == from && spectrumTo == to && spectrumTurn < 0) return; // on its way
+    if (held == View) return;
+    spectrumFrom = from; spectrumTo = to; spectrumTurn = -1;
+    ui.inBackground ([s = seenSample, a = from, b = to, w = (getWidth() - 12) / 2, h = std::max (8, getHeight() / 2), self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    {
+        const auto g = spectrogram (*s, float (a), float (b), w, h, double (lowest), double (highest));
+        juce::Image picture (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+        {
+            juce::Image::BitmapData d (picture, juce::Image::BitmapData::writeOnly);
+            for (int x = 0; x < w; ++x) for (int y = 0; y < h; ++y) { const float v = g.level[size_t (x) * size_t (h) + size_t (h - 1 - y)]; d.setPixelColour (x, y, theme::wave.interpolatedWith (theme::text, v * v * 0.6f).withAlpha (v * v)); }
+        }
+        return [=] { if (self != nullptr && self->seenSample == s && self->spectrumFrom == a && self->spectrumTo == b) { self->spectrum = picture; self->spectrumTurn = 0; self->repaint(); } };
+    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->spectrumTurn = 0; });
+}
+void RecordingView::drawSpectrum (juce::Graphics& g)
+{
+    if (! seenSample) return;
+    const auto r = getLocalBounds().toFloat().reduced (6, 0);
+    if (spectrum.isValid())
+    {
+        // While it is being made for another part, the last one moves along.
+        const float a = toX (spectrumFrom), b = toX (spectrumTo);
+        g.saveState(); g.reduceClipRegion (getLocalBounds().reduced (6, 0));
+        g.setOpacity (value (P::osc (osc, OscOn)) > 0.5f ? 1.0f : 0.5f);
+        g.drawImage (spectrum, { a, r.getY(), b - a, r.getHeight() });
+        g.restoreState();
+    }
+    const float low = std::min (ui.now (P::osc (osc, SpecLow)), ui.now (P::osc (osc, SpecHigh))), high = std::max (ui.now (P::osc (osc, SpecLow)), ui.now (P::osc (osc, SpecHigh)));
+    g.setColour (theme::well.withAlpha (0.75f));
+    g.fillRect (r.withTop (toY (low))); g.fillRect (r.withBottom (toY (high)));
+    g.setColour (theme::text.withAlpha (0.8f));
+    for (auto [hz, m] : { std::pair { low, Low }, { high, High } }) if (hz > lowest * 1.01f && hz < highest * 0.99f) g.fillRect (r.getX(), toY (hz) - 0.5f, r.getWidth(), hover == m ? 2.0f : 1.0f);
+}
+
 juce::Rectangle<float> RecordingView::zoneArea (const Zone& z) const
 {
     const auto r = getLocalBounds().toFloat().reduced (6).withTrimmedTop (12);
@@ -180,8 +246,10 @@ void RecordingView::drawZones (juce::Graphics& g)
 
 RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) const
 {
-    if (type() != TypeSample || ! seenSample) return None;
+    if (type() == TypeMultisample || ! seenSample) return None;
     const auto near = [&] (double at) { return std::fabs (toX (at) - p.x) < 5; };
+    if (type() == TypeSpectral)              // the edges of the view when nothing is cut
+        for (auto m : { Low, High }) if (std::fabs (clamp (toY (value (paramOf (m))), 0.0f, float (getHeight())) - p.y) < 4) return m;
     if (value (P::osc (osc, RecSlicing)) > 0.5f && ! slices.empty())
     {
         for (size_t i = 1; i < slices.size(); ++i) if (near (double (slices[i]))) { if (which) *which = int (i); return SliceMark; }
@@ -208,7 +276,7 @@ void RecordingView::mouseMove (const juce::MouseEvent& e)
     int s = -1;
     const auto m = markAt (e.position, &s);
     if (m != hover || s != heldSlice) { hover = m; heldSlice = s; repaint(); }
-    setMouseCursor (m == Threshold ? juce::MouseCursor::UpDownResizeCursor : m == None || m == View ? juce::MouseCursor::NormalCursor : juce::MouseCursor::LeftRightResizeCursor);
+    setMouseCursor (m == Threshold || m == Low || m == High ? juce::MouseCursor::UpDownResizeCursor : m == None || m == View ? juce::MouseCursor::NormalCursor : juce::MouseCursor::LeftRightResizeCursor);
 }
 void RecordingView::put (int param, float real) { auto& p = ui.p.parameter (param); p.change (p.info().toNorm (juce::jlimit (p.info().min, p.info().max, real))); }
 void RecordingView::setSlices (std::vector<float> v)
@@ -253,6 +321,7 @@ void RecordingView::mouseDown (const juce::MouseEvent& e)
 void RecordingView::mouseDrag (const juce::MouseEvent& e)
 {
     if (! seenSample || held == None) return;
+    if (held == Low || held == High) { put (paramOf (held), toHertz (e.position.y)); return; }
     if (held == View)
     {
         // Up and down zooms around the place that was taken, left and right moves.
@@ -294,7 +363,7 @@ void RecordingView::mouseDoubleClick (const juce::MouseEvent& e)
 }
 void RecordingView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (type() != TypeSample || ! seenSample) return;
+    if (type() == TypeMultisample || ! seenSample) return;
     const double at = toPlace (e.position.x), share = double (e.position.x - 6) / std::max (1, getWidth() - 12);
     double wide = to - from;
     if (std::fabs (w.deltaX) > std::fabs (w.deltaY)) { from = juce::jlimit (0.0, 1 - wide, from - double (w.deltaX) * wide); to = from + wide; }
@@ -440,6 +509,7 @@ void RecordingView::showMenu (juce::Component& at)
 {
     juce::PopupMenu m;
     auto* part = dynamic_cast<RecordingPart*> (getParentComponent());
+    const auto bends = [this, &m] { m.addItem ("The pitch wheel acts even without key tracking", true, value (P::osc (osc, RecBend)) > 0.5f, [this] { const int p = P::osc (osc, RecBend); ui.p.setParam (p, value (p) > 0.5f ? 0.0f : 1.0f); }); };
     const bool any = seenSample != nullptr;
     if (type() == TypeMultisample)
     {
@@ -455,10 +525,12 @@ void RecordingView::showMenu (juce::Component& at)
             ui.p.endEdit();
         });
         if (part) { m.addItem ("Look for its recordings in a folder...", seenInstrument != nullptr || part->looksForThem(), false, [part] { part->lookElsewhere(); }); m.addItem ("Load an instrument...", [part, this] { part->showFiles (*this); }); }
+        m.addSeparator(); bends();
         ui.showMenu (m, at);
         return;
     }
     m.addItem ("Snap to zero crossings", true, snap, [this] { snap ^= true; });
+    bends();
     m.addItem ("Show all of it", any && (from > 0 || to < 1), false, [this] { from = 0; to = 1; peaks.clear(); repaint(); });
     m.addSeparator();
     m.addItem ("Find a clean loop", any, false, [this] { loopItself(); });
@@ -483,15 +555,20 @@ void RecordingView::showMenu (juce::Component& at)
 
 // --- RecordingPart
 RecordingPart::RecordingPart (Ui& u, int o)
-    : Live (u), view (u, o), osc (o), mode (u, P::osc (o, RecMode), "LOOP", "what happens at the end of the loop"), how (u, P::osc (o, RecSlicing), "SLICES", "a slice for each key, or one slice that all the keys play"),
+    : Live (u), view (u, o), osc (o), mode (u, P::osc (o, RecMode), "LOOP", "what happens at the end of the loop"), how (u, P::osc (o, RecSlicing), "SLICES", "a slice for each key, or one slice that all the keys play"), window (u, P::osc (o, GrnWindow), "WINDOW", "how each grain comes and goes"),
       leave (u, P::osc (o, RecLeave), "EXIT", "once the key is up, plays on to the end"), toEnd (u, P::osc (o, RecSliceToEnd), "TO END", "a slice plays on to the end of the recording"),
-      ownEnv (u, P::osc (o, SetOwnEnv), "ENVELOPE", "this envelope, instead of those of the instrument"), locate ("LOOK IN A FOLDER...", [this] { lookElsewhere(); }, "Where the instrument is now, or its recordings")
+      ownEnv (u, P::osc (o, SetOwnEnv), "ENVELOPE", "this envelope, instead of those of the instrument"),
+      follows (u, P::osc (o, GrnTrack), "KEY", "grains are shorter for higher notes"), keeps (u, P::osc (o, SpecKeep), "KEEP", "the formants stay where they are, whatever the note"),
+      strips { { "MARKS", [this] { showStrip (0); }, "Where it begins, ends and turns back" }, { "GRAINS", [this] { showStrip (1); }, "What the grains are like" }, { "RANDOM", [this] { showStrip (2); }, "By how much each grain differs" } }, locate ("LOOK IN A FOLDER...", [this] { lookElsewhere(); }, "Where the instrument is now, or its recordings")
 {
-    for (juce::Component* c : { (juce::Component*) &view, (juce::Component*) &mode, (juce::Component*) &how, (juce::Component*) &leave, (juce::Component*) &toEnd, (juce::Component*) &ownEnv, (juce::Component*) &locate }) addChildComponent (c);
+    for (juce::Component* c : { (juce::Component*) &view, (juce::Component*) &mode, (juce::Component*) &how, (juce::Component*) &leave, (juce::Component*) &toEnd, (juce::Component*) &window, (juce::Component*) &follows, (juce::Component*) &keeps, (juce::Component*) &strips[0], (juce::Component*) &strips[1], (juce::Component*) &strips[2], (juce::Component*) &ownEnv, (juce::Component*) &locate }) addChildComponent (c);
     view.setVisible (true);
     const auto add = [&] (juce::OwnedArray<Floater>& to, int p, const char* c, const char* h) { addChildComponent (to.add (new Floater (u, P::osc (o, p), c, h))); };
     add (marks, RecStart, "START", "where a note begins"); add (marks, RecEnd, "END", "where it stops"); add (marks, RecLoopStart, "IN", "where the loop begins"); add (marks, RecLoopEnd, "OUT", "where it turns back"); add (marks, RecFade, "FADE", "how long both ends of the loop are heard together");
     add (sliced, RecSliceKey, "KEY", "the key of the first slice"); add (sliced, RecSlice, "SLICE", "which one is played");
+    add (cloud, GrnLength, "LENGTH", "of a grain"); add (cloud, GrnPosition, "OFFSET", "where grains are taken, from the reading head"); add (cloud, GrnBackwards, "BACK", "how many grains play backwards"); add (cloud, GrnShape, "SHAPE", "of the window: from very soft to nearly square");
+    add (chance, GrnRandPosition, "OFFSET", "where each grain begins"); add (chance, GrnRandLength, "LENGTH", "of each grain"); add (chance, GrnRandPitch, "PITCH", "of each grain"); add (chance, GrnRandPan, "PAN", "of each grain"); add (chance, GrnRandWarp, "WARP", "amount for each grain");
+    add (bands, SpecLow, "LOW", "nothing is heard below"); add (bands, SpecHigh, "HIGH", "nothing is heard above"); add (bands, SpecFormant, "FORMANT", "moves the timbre without the pitch"); add (bands, SpecHits, "TRANSIENTS", "how loud the strokes are, apart from what lasts");
     add (envelope, SetDelay, "DELAY", "before the envelope begins"); add (envelope, SetAttack, "ATTACK", ""); add (envelope, SetHold, "HOLD", ""); add (envelope, SetDecay, "DECAY", ""); add (envelope, SetSustain, "SUSTAIN", ""); add (envelope, SetRelease, "RELEASE", "");
 }
 void RecordingPart::tick()
@@ -512,10 +589,19 @@ void RecordingPart::tick()
     heard = ui.patch().recordings[size_t (osc)].sample;
     if (i != lastInstrument) { lastInstrument = i; if (failed != juce::File()) { failed = juce::File(); arrange(); } }
 }
+void RecordingPart::showStrip (int s) { strip = s; arrange(); }
 void RecordingPart::arrange()
 {
-    const bool one = type == TypeSample && ! compact, many = type == TypeMultisample && ! compact;
-    for (auto* m : marks) m->setVisible (one && slicing == SliceOff);
+    const bool grainy = type == TypeGranular && ! compact, spectral = type == TypeSpectral && ! compact;
+    if ((strip == 1 && ! grainy && ! spectral) || (strip == 2 && ! grainy)) strip = 0;
+    strips[1].setButtonText (spectral ? "SPECTRUM" : "GRAINS");
+    for (int i = 0; i < 3; ++i) { strips[i].setVisible (grainy || (spectral && i < 2)); strips[i].selected = strip == i; strips[i].repaint(); }
+    for (auto* c : cloud) c->setVisible (grainy && strip == 1);
+    for (auto* c : chance) c->setVisible (grainy && strip == 2);
+    for (auto* c : bands) c->setVisible (spectral && strip == 1);
+    window.setVisible (grainy && strip == 1); follows.setVisible (grainy && strip == 1); keeps.setVisible (spectral && strip == 1);
+    const bool one = (type == TypeSample || ((grainy || spectral) && strip == 0)) && ! compact, many = type == TypeMultisample && ! compact;
+    for (auto* m : marks) m->setVisible (one && slicing == SliceOff && (m != marks.getLast() || type == TypeSample)); // grains and spectra cross over by themselves
     mode.setVisible (one); how.setVisible (one); leave.setVisible (one && slicing == SliceOff); toEnd.setVisible (one && slicing != SliceOff);
     sliced[0]->setVisible (one && slicing == SliceKeys); sliced[1]->setVisible (one && slicing == SliceOne);
     ownEnv.setVisible (many); for (auto* e : envelope) e->setVisible (many && own);
@@ -526,6 +612,11 @@ void RecordingPart::resized()
 {
     auto r = getLocalBounds();
     auto low = r.removeFromBottom (compact ? 0 : 34).withTrimmedTop (compact ? 0 : 4);
+    if (! compact && (type == TypeGranular || type == TypeSpectral)) // three rows of settings for one place: their names above
+    {
+        auto names = r.removeFromBottom (16); r.removeFromBottom (3);
+        for (auto& s : strips) s.setBounds (names.removeFromLeft (76).withTrimmedRight (4));
+    }
     view.setBounds (r);
     locate.setBounds (r.removeFromBottom (26).withSizeKeepingCentre (150, 20));
     if (type == TypeMultisample)
@@ -533,6 +624,17 @@ void RecordingPart::resized()
         ownEnv.setBounds (low.removeFromLeft (72).reduced (0, 5)); low.removeFromLeft (6);
         for (auto* e : envelope) e->setBounds (low.removeFromLeft (low.getWidth() / (envelope.size() - envelope.indexOf (e))).withTrimmedRight (3));
         return;
+    }
+    if (type == TypeGranular || type == TypeSpectral)
+    {
+        const auto row = [] (juce::OwnedArray<Floater>& all, juce::Rectangle<int> r2) { for (auto* x : all) x->setBounds (r2.removeFromLeft (r2.getWidth() / (all.size() - all.indexOf (x)))); };
+        row (chance, low);
+        auto rest = low;
+        follows.setBounds (rest.removeFromRight (44).reduced (0, 5)); rest.removeFromRight (4);
+        window.setBounds (rest.removeFromRight (86)); rest.removeFromRight (4);
+        row (cloud, rest);
+        rest = low; keeps.setBounds (rest.removeFromRight (48).reduced (0, 5)); rest.removeFromRight (4);
+        row (bands, rest);
     }
     mode.setBounds (low.removeFromLeft (86)); low.removeFromLeft (4);
     how.setBounds (low.removeFromRight (86)); low.removeFromRight (4);
@@ -553,7 +655,7 @@ juce::String RecordingPart::title() const
 juce::Array<juce::File> RecordingPart::files() const
 {
     const bool many = type == TypeMultisample;
-    auto f = (many ? state::instrumentFolder() : state::sampleFolder()).findChildFiles (juce::File::findFiles, true, many ? "*.sfz;*.SFZ" : audioFiles);
+    auto f = (many ? state::instrumentFolder() : state::sampleFolder()).findChildFiles (juce::File::findFiles, true, many ? "*.sfz;*.SFZ" : type == TypeSpectral ? withPictures : audioFiles);
     f.sort();
     return f;
 }
@@ -561,7 +663,7 @@ void RecordingPart::showFiles (juce::Component& at)
 {
     const bool many = type == TypeMultisample;
     const auto folder = many ? state::instrumentFolder() : state::sampleFolder();
-    const juce::String kinds = many ? "*.sfz" : audioFiles;
+    const juce::String kinds = many ? "*.sfz" : type == TypeSpectral ? withPictures : audioFiles;
     juce::PopupMenu m;
     const std::function<void (const juce::File&, juce::PopupMenu&, int)> add = [&] (const juce::File& from, juce::PopupMenu& into, int depth)
     {
@@ -613,12 +715,14 @@ void RecordingPart::load (const juce::File& f)
     asked = f;
     const bool many = f.hasFileExtension ("sfz");
     loading = "Loading " + f.getFileNameWithoutExtension() + "...";
-    struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; double pitch = 0; };
-    ui.inBackground ([f, many, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
+    struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; std::shared_ptr<const Spectrum> ready; };
+    ui.inBackground ([f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
     {
         auto r = std::make_shared<Read>();
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }
+        else if (f.hasFileExtension ("png")) r->sample = soundOfPicture (f, r->error);
         else r->sample = state::loadSample (f, r->error, state::longestSample, &r->said);
+        if (spectral) r->ready = Spectrum::of (r->sample); // so that nothing waits for it later
         return [=]
         {
             if (self == nullptr || id != self->request) return;
@@ -632,7 +736,7 @@ void RecordingPart::load (const juce::File& f)
                 p.beginEdit();
                 p.edit ([&] (Patch& x) { auto& y = x.recordings[size_t (o)]; y.sample = r->sample; y.slices.clear(); });
                 for (int q : { RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecSlicing }) p.setParam (P::osc (o, q), p.parameter (P::osc (o, q)).getDefaultValue());
-                set (OscType, TypeSample);
+                if (self->type != TypeGranular && self->type != TypeSpectral) set (OscType, f.hasFileExtension ("png") ? TypeSpectral : TypeSample);
                 // The key it was played at: as the file says, or its name, or the usual one.
                 const int named = recording::noteInName (r->sample->name());
                 set (RecRoot, r->said.root >= 0 ? float (r->said.root - r->said.tune / 100) : named >= 0 ? float (named) : 60.0f);

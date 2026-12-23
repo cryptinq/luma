@@ -221,6 +221,63 @@ void RecordingOsc::render (const Sample& s, float* left, float* right, float* mo
     if (! alive || (gate <= 0 && dgate < 0)) rest();
 }
 
+// --- The head
+static void limits (double size, const ReadingHead::Bounds& to, double& a, double& b, double& la, double& lb, int& mode) noexcept
+{
+    a = double (clamp (std::min (to.start, to.end), 0.0f, 1.0f)) * size; b = double (clamp (std::max (to.start, to.end), 0.0f, 1.0f)) * size;
+    la = clamp (double (std::min (to.loopStart, to.loopEnd)) * size, a, b); lb = clamp (double (std::max (to.loopStart, to.loopEnd)) * size, a, b);
+    mode = to.mode;
+    if (mode == ReadMode::Forward && to.loopEnd < to.loopStart) mode = ReadMode::Backward;
+    if (mode == ReadMode::Tail) { la = (a + b) * 0.5; lb = b; }
+}
+void ReadingHead::begin (double size, const Bounds& to, double by, double share) noexcept
+{
+    double a, b, la, lb; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    at = by < 0 ? b - share * (b - a) : a + share * (b - a);
+    way = 1; inLoop = ended = false;
+}
+double ReadingHead::inside (double size, const Bounds& to, double where, double span) const noexcept
+{
+    double a, b, la, lb; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    if (mode == ReadMode::OneShot || (to.leave && mode != ReadMode::Tail)) return clamp (where, a, std::max (at, std::max (a, b - span)));
+    const double wide = std::max (1.0, lb - la), lo = inLoop ? la : std::min (a, la);
+    if (where >= lo && where < lb) return where;
+    if (! inLoop && where < lo) return lo;    // before the beginning there is nothing: the loop has not been met yet
+    const double r = std::fmod (where - la, wide);
+    return la + (r < 0 ? r + wide : r);
+}
+bool ReadingHead::loop (double size, const Bounds& to, double& la, double& lb) noexcept
+{
+    double a, b; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    return mode == ReadMode::Forward && ! to.leave && lb - la > 1;
+}
+void ReadingHead::move (double size, const Bounds& to, double by) noexcept
+{
+    double a, b, la, lb; int mode;
+    limits (size, to, a, b, la, lb, mode);
+    at += by * way;
+    const bool forward = by * way >= 0;
+    const double wide = std::max (1.0, lb - la);
+    if (to.leave && way < 0 && mode != ReadMode::Tail) // on its way back: it turns once more, then goes on to the end
+    {
+        ended = false;
+        if (forward ? at >= lb : at <= la) { at = clamp (forward ? 2 * lb - at : 2 * la - at, a, b); way = 1; }
+        return;
+    }
+    if (mode == ReadMode::OneShot || (to.leave && mode != ReadMode::Tail)) { ended = by != 0 && (forward ? at >= b : at <= a); at = clamp (at, a, b); return; }
+    ended = false;
+    if (! inLoop) { inLoop = forward ? at >= la : at <= lb; if (! inLoop) return; }
+    if (at >= la && at <= lb) return;
+    const bool above = at > lb;
+    if (mode == ReadMode::Forward) { at = above ? la + std::fmod (at - la, wide) : lb - std::fmod (lb - at, wide); return; }
+    if (mode == ReadMode::Backward && ! above) { at = lb - std::fmod (la - at, wide); return; } // always from the end to the beginning
+    at = above ? lb - std::fmod (at - lb, wide) : la + std::fmod (la - at, wide);
+    way = by >= 0 ? (above ? -1 : 1) : (above ? 1 : -1);
+}
+
 // --- Tools
 namespace recording
 {

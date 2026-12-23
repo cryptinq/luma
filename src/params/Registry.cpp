@@ -307,7 +307,7 @@ std::vector<ParamInfo> build()
         }
         b.level (i + "warp_spread", n + "Unison Warp Spread", 0);
 
-        b.choice (i + "type", n + "Type", { "Wavetable", "Sample", "Multisample" }, 0);
+        b.choice (i + "type", n + "Type", { "Wavetable", "Sample", "Multisample", "Granular", "Spectral" }, 0);
         b.add (i + "speed", n + "Speed", -4, 4, 1, Unit::Bipolar);
         b.level (i + "start", n + "Start", 0);
         b.level (i + "end", n + "End", 1);
@@ -331,6 +331,24 @@ std::vector<ParamInfo> build()
         b.add (i + "set_decay", n + "Set Decay", 0, 20, 1, Unit::Seconds, Curve::Power, 4);
         b.level (i + "set_sustain", n + "Set Sustain", 1);
         b.add (i + "set_release", n + "Set Release", 0, 20, 0.3f, Unit::Seconds, Curve::Power, 4);
+        b.toggle (i + "bend_untracked", n + "Bend without Key Tracking", false);
+        b.add (i + "offset", n + "Grain Offset", -1, 1, 0, Unit::Percent);
+        b.add (i + "density", n + "Grain Density", 1, 256, 12, Unit::None, Curve::Exponential);
+        b.add (i + "length", n + "Grain Length", 0.001f, 1, 0.08f, Unit::Seconds, Curve::Exponential);
+        b.toggle (i + "length_track", n + "Grain Length Follows Key", false);
+        b.choice (i + "window", n + "Grain Window", { "Hann", "Welch", "Gauss", "Blackman-Harris", "Triangle", "Trapezoid", "Decay", "Swell" }, 0);
+        b.level (i + "window_amount", n + "Grain Window Amount", 0.5f);
+        b.level (i + "backwards", n + "Backward Grains", 0);
+        b.add (i + "random_offset", n + "Random Offset", 0, 2, 0.01f, Unit::Seconds, Curve::Power, 4);
+        b.level (i + "random_length", n + "Random Length", 0);
+        b.add (i + "random_pitch", n + "Random Pitch", 0, 24, 0, Unit::Semitones, Curve::Power, 3);
+        b.level (i + "random_pan", n + "Random Pan", 0);
+        b.level (i + "random_warp", n + "Random Warp", 0);
+        b.add (i + "freq_low", n + "Lowest Frequency", 20, 20000, 20, Unit::Hertz, Curve::Exponential);
+        b.add (i + "freq_high", n + "Highest Frequency", 20, 20000, 20000, Unit::Hertz, Curve::Exponential);
+        b.add (i + "formant", n + "Formant Shift", -24, 24, 0, Unit::Semitones);
+        b.toggle (i + "formant_keep", n + "Keep Formants", false);
+        b.add (i + "transients", n + "Transients", 0, 2, 1, Unit::Percent);
     }
     assert (int (b.list.size()) == P::subBase);
 

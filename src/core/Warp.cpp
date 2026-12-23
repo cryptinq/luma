@@ -18,7 +18,8 @@ static const WarpInfo table[] = {
 #define HOULE_NODES(kind, Name) \
     { kind "_a", Name " (Osc A)", Name, "", 0 }, { kind "_b", Name " (Osc B)", Name, "", 0 }, { kind "_c", Name " (Osc C)", Name, "", 0 }, { kind "_sub", Name " (Sub)", Name, "", 0 }, \
     { kind "_noise", Name " (Noise)", Name, "", 0 }, { kind "_filter1", Name " (Filter 1)", Name, "", 0 }, { kind "_filter2", Name " (Filter 2)", Name, "", 0 }
-    HOULE_NODES ("fm", "FM"), HOULE_NODES ("pd", "PD"), HOULE_NODES ("am", "AM"), HOULE_NODES ("rm", "RM")
+    HOULE_NODES ("fm", "FM"), HOULE_NODES ("pd", "PD"), HOULE_NODES ("am", "AM"), HOULE_NODES ("rm", "RM"),
+    { "spec_bend", "Spectral Bend +/-", "Spectral", "", 0.5f }, { "spec_shift", "Spectral Shift", "Spectral", "", 0.5f }, { "spec_smear", "Smear", "Spectral", "", 0 }, { "spec_gate", "Spectral Gate", "Spectral", "", 0 }
 #undef HOULE_NODES
 };
 static_assert (sizeof table / sizeof *table == WarpMode::Count);

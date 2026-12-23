@@ -28,6 +28,7 @@ inline Heard play (const Sound& sound, const Way& way = {}, double wait = 0)
     auto& e = *engine;
     e.setPatch (s.patch);
     for (int i = 0; i < P::Count; ++i) e.setParam (i, s.values[size_t (i)]);
+    e.complete();
     e.prepare (rate);
     struct Note { double on, off; int key, velocity; };
     static constexpr Note notes[] = { { 0, 0.9, 36, 90 }, { 1, 1.4, 48, 120 }, { 1.5, 1.95, 55, 100 }, { 2, 4.4, 48, 100 }, { 2, 4.4, 51, 100 }, { 2, 4.4, 55, 100 } };

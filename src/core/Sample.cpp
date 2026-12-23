@@ -161,7 +161,70 @@ void Sample::read (int lev, double at, float g, float* y) const noexcept
     }
 }
 
-void prepareSamples() { sinc(); computedNoises(); }
+// 8 points: for grains, which are many and never heard alone.
+namespace
+{
+struct Short
+{
+    static constexpr int wide = 8;
+    alignas (32) float c[places + 2][wide];
+    Short()
+    {
+        for (int p = 0; p <= places + 1; ++p)
+        {
+            double sum = 0, w[wide];
+            for (int i = 0; i < wide; ++i)
+            {
+                const double x = double (i - wide / 2 + 1) - double (p) / places, u = clamp (x / (wide / 2), -1.0, 1.0), a = kPi * x * 0.92;
+                w[i] = (std::fabs (a) < 1e-9 ? 1 : std::sin (a) / a) * (0.42 + 0.5 * std::cos (kPi * u) + 0.08 * std::cos (2 * kPi * u));
+                sum += w[i];
+            }
+            for (int i = 0; i < wide; ++i) c[p][i] = float (w[i] / sum);
+        }
+    }
+};
+const Short& shortSinc() noexcept { static const Short s; return s; }
+}
+void readShort (const float* a, const float* b, double top, double down, double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n) noexcept
+{
+    const auto& table = shortSinc();
+    for (int j = 0; j < n; ++j)
+    {
+        const double p = (at + (ahead ? double (ahead[j] * scale) : 0.0)) * down;
+        at += step; step += dstep;
+        if (! (p >= 0 && p <= top)) { l[j] = r[j] = 0; continue; }
+        const int i = int (p);
+        const float f = float (p - i) * places;
+        const int q = int (f);
+        const float t = f - float (q), *u = table.c[q], *v = table.c[q + 1], *x = a + i - Short::wide / 2 + 1, *y = b + i - Short::wide / 2 + 1;
+#if defined(__SSE2__) || defined(_M_X64)
+        const __m128 k = _mm_set1_ps (t), u0 = _mm_load_ps (u), u1 = _mm_load_ps (u + 4);
+        const __m128 w0 = _mm_add_ps (u0, _mm_mul_ps (_mm_sub_ps (_mm_load_ps (v), u0), k)), w1 = _mm_add_ps (u1, _mm_mul_ps (_mm_sub_ps (_mm_load_ps (v + 4), u1), k));
+        const __m128 s0 = _mm_add_ps (_mm_mul_ps (_mm_loadu_ps (x), w0), _mm_mul_ps (_mm_loadu_ps (x + 4), w1)), s1 = _mm_add_ps (_mm_mul_ps (_mm_loadu_ps (y), w0), _mm_mul_ps (_mm_loadu_ps (y + 4), w1));
+        const __m128 h = _mm_add_ps (_mm_unpacklo_ps (s0, s1), _mm_unpackhi_ps (s0, s1)), both = _mm_add_ps (h, _mm_movehl_ps (h, h)); // left, right
+        l[j] = _mm_cvtss_f32 (both); r[j] = _mm_cvtss_f32 (_mm_shuffle_ps (both, both, 1));
+#else
+        float s[4] {}, z[4] {};
+        for (int k = 0; k < 4; ++k)
+        {
+            const float w0 = u[k] + (v[k] - u[k]) * t, w1 = u[k + 4] + (v[k + 4] - u[k + 4]) * t;
+            s[k] = x[k] * w0 + x[k + 4] * w1; z[k] = y[k] * w0 + y[k + 4] * w1;
+        }
+        l[j] = s[0] + s[1] + s[2] + s[3]; r[j] = z[0] + z[1] + z[2] + z[3];
+#endif
+    }
+}
+
+void Sample::readRun (double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n, double fastest) const noexcept
+{
+    readLevel (levelFor (step, fastest), at, step, dstep, ahead, scale, l, r, n);
+}
+void Sample::readLevel (int lev, double at, double step, double dstep, const float* ahead, float scale, float* l, float* r, int n) const noexcept
+{
+    readShort (channel (0, lev), channel (1, lev), double (length (lev)), 1.0 / double (1 << lev), at, step, dstep, ahead, scale, l, r, n);
+}
+
+void prepareSamples() { sinc(); shortSinc(); computedNoises(); }
 
 void SamplePlayer::start (const Sample& s, float where, bool rising) noexcept
 {
