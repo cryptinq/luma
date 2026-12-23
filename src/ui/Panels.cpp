@@ -199,7 +199,7 @@ void OscPanel::showTuning()
 void OscPanel::tick()
 {
     if (reliefAsked != ui.prefs.relief) { reliefAsked = wave.threeD = ui.prefs.relief; view.setButtonText (wave.threeD ? "2D" : "3D"); wave.refresh(); }
-    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; showParts(); resized(); }
+    if (const auto& q = ui.p.parameter (P::osc (osc, P::OscType)); int (q.info().toReal (q.getValue()) + 0.5f) != type) { ++loading; fetching = false; tableName = {}; showParts(); resized(); }
     if (type != P::TypeWavetable)
     {
         if (const auto t = recording.title(); t != tableName) { tableName = t; table.setButtonText (t); }
@@ -207,7 +207,7 @@ void OscPanel::tick()
         return;
     }
     if (const auto& q = ui.p.parameter (P::osc (osc, P::OscTuning)); int (q.info().toReal (q.getValue()) + 0.5f) != tuningMode) showTuning();
-    if (const auto& t = ui.patch().tables[size_t (osc)]; t && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
+    if (const auto& t = ui.patch().tables[size_t (osc)]; t && ! fetching && tableName != juce::String::fromUTF8 (t->name().c_str())) { tableName = juce::String::fromUTF8 (t->name().c_str()); table.setButtonText (tableName); }
 }
 void OscPanel::mouseDown (const juce::MouseEvent&) { select(); }
 
@@ -253,6 +253,7 @@ void OscPanel::showTables()
 void OscPanel::useBasicShapes()
 {
     ++loading;
+    fetching = false; tableName = {};
     asked = juce::File(); askedOurs = -1; askedIn = Wavetable::basicShapes();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
 }
@@ -281,7 +282,7 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
 }
 void OscPanel::fetch (std::function<state::LoadedTable()> work)
 {
-    table.setButtonText ("Loading...");
+    table.setButtonText ("Loading..."); fetching = true; // until then the name stays away
     askedIn = ui.p.patch().tables[size_t (osc)];
     ui.inBackground ([work = std::move (work), id = ++loading, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {
@@ -289,13 +290,13 @@ void OscPanel::fetch (std::function<state::LoadedTable()> work)
         return [r, id, self]
         {
             if (self == nullptr || id != self->loading) return;
-            self->tableName = {}; // shows the name again, whatever happened
+            self->fetching = false; self->tableName = {}; // shows the name again, whatever happened
             if (r.table) { self->askedIn = r.table; self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (self->osc)] = r.table; }); return; }
             self->tick();
             juce::PopupMenu m; m.addSectionHeader (r.error);
             self->ui.showMenu (m, self->table);
         };
-    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) self->tableName = {}; });
+    }, [self = juce::Component::SafePointer<OscPanel> (this)] { if (self) { self->fetching = false; self->tableName = {}; } });
 }
 bool OscPanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("sfz") ? true : ! f.isEmpty() && std::all_of (f.begin(), f.end(), [] (auto& x) { return state::isTableFile (x); }); }
 void OscPanel::filesDropped (const juce::StringArray& names, int, int)
