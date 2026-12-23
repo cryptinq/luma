@@ -9,7 +9,7 @@ static std::shared_ptr<const Sample> decode (std::unique_ptr<juce::InputStream> 
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (std::move (in)));
     if (! r || r->lengthInSamples <= 0 || ! (r->sampleRate >= 100 && r->sampleRate <= 1e6) || r->numChannels == 0) { error = "This file cannot be read as audio."; return {}; }
-    if (r->lengthInSamples > most || double (r->lengthInSamples) > longest * r->sampleRate) { error = "This file is too long (" + juce::String (int (longest)) + " s at most)."; return {}; }
+    if (r->lengthInSamples > most || double (r->lengthInSamples) > longest * r->sampleRate) { error = "This file is too long (" + juce::String (int (std::min (longest, double (most) / r->sampleRate))) + " s at most at this rate)."; return {}; }
     const int n = int (r->lengthInSamples);
     if (const auto& m = r->metadataValues; said)
     {

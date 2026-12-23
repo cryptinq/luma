@@ -44,7 +44,7 @@ void RecordingView::tick()
     bool other = false;
     const int now = type();
     if (r.sample != seenSample) { seenSample = r.sample; from = 0; to = 1; peaks.clear(); automatic = false; other = true; }
-    if (r.instrument != seenInstrument || now != seenType) { seenInstrument = r.instrument; seenType = now; zone = -1; other = true; setTooltip (now == TypeMultisample ? "Click a zone to hear about it. Right-click for more" : "Drag the marks. Elsewhere, drag or turn the wheel to zoom and move. Right-click for more"); }
+    if (r.instrument != seenInstrument || now != seenType) { seenInstrument = r.instrument; seenType = now; zone = -1; other = true; setTooltip (now == TypeMultisample ? describe() : "Drag the marks. Elsewhere, drag or turn the wheel to zoom and move. Right-click for more"); }
     if (held != SliceMark && held != Threshold && r.slices != slices) { slices = r.slices; other = true; }
     std::vector<float> marks;
     for (int p : { RecStart, RecEnd, RecLoopStart, RecLoopEnd, RecFade, RecMode, RecSlicing, RecSliceKey, OscOn, SetOwnEnv }) marks.push_back (ui.now (P::osc (osc, p)));
@@ -175,7 +175,7 @@ void RecordingView::drawZones (juce::Graphics& g)
         return;
     }
     g.setColour (theme::dim); g.setFont (theme::value (10));
-    g.drawText (juce::String (all.size()) + (all.size() == 1 ? " zone, " : " zones, ") + juce::String (std::max (1, int (std::lround (seenInstrument->memory() / 1048576)))) + " MB", getLocalBounds().reduced (6, 3), Justification::topLeft, true);
+    g.drawText (about, getLocalBounds().reduced (6, 3), Justification::topLeft, true);
 }
 
 RecordingView::Mark RecordingView::markAt (juce::Point<float> p, int* which) const
@@ -213,9 +213,9 @@ void RecordingView::mouseMove (const juce::MouseEvent& e)
 void RecordingView::put (int param, float real) { auto& p = ui.p.parameter (param); p.change (p.info().toNorm (juce::jlimit (p.info().min, p.info().max, real))); }
 void RecordingView::setSlices (std::vector<float> v)
 {
-    if (v.empty()) v = { 0 };
     std::sort (v.begin(), v.end());
-    v[0] = 0;
+    if (v.empty() || v[0] > 0) v.insert (v.begin(), 0.0f); // the first one always begins with the recording
+    if (v.size() > 128) v.resize (128);
     ui.p.edit ([&] (Patch& p) { p.recordings[size_t (osc)].slices = v; });
 }
 void RecordingView::mouseDown (const juce::MouseEvent& e)
@@ -272,7 +272,7 @@ void RecordingView::mouseDrag (const juce::MouseEvent& e)
     else if (held == Threshold)
     {
         threshold = juce::jlimit (0.0f, 1.0f, (float (getHeight()) - 6 - e.position.y) / float (std::max (1, getHeight() - 12)));
-        slices = recording::slices (*seenSample, threshold); repaint();
+        sliceAtThreshold(); repaint();
     }
     else if (held == Loop)
     {
@@ -302,6 +302,42 @@ void RecordingView::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
     peaks.clear(); repaint();
 }
 
+juce::String RecordingView::describe()
+{
+    about = {};
+    if (! seenInstrument) return "Drop an SFZ file here, or click to choose one";
+    const auto& i = *seenInstrument;
+    const double bytes = i.memory();
+    about << int (i.zones.size()) << (i.zones.size() == 1 ? " zone, " : " zones, ") << std::max (1, int (std::lround (bytes / 1048576))) << " MB";
+    juce::String more = "Click a zone to hear about it. Right-click for more";
+    if (i.missing > 0) { about << ", " << i.missing << " missing"; more << "\nRecordings that could not be read: " << i.missing; }
+    if (! i.ignored.empty())
+    {
+        about << ", " << int (i.ignored.size()) << " not followed";
+        more << "\nNot followed: ";
+        for (size_t k = 0; k < i.ignored.size() && k < 12; ++k) more << (k ? ", " : "") << utf8 (i.ignored[k]);
+        if (i.ignored.size() > 12) more << "...";
+    }
+    if (bytes > state::largestEmbedded && ! i.file.empty()) more << "\nToo large to go inside a project, which only says where it is. A preset saved with its content inside and a pack carry it";
+    return more;
+}
+void RecordingView::sliceAtThreshold()
+{
+    if (attacksOf == seenSample) { slices = recording::slices (*seenSample, *attacks, threshold); return; }
+    if (attacksAsked == seenSample) return;
+    attacksAsked = seenSample;
+    ui.inBackground ([s = seenSample, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    {
+        auto found = std::make_shared<const recording::Attacks> (recording::attacks (*s));
+        return [=]
+        {
+            if (self == nullptr || self->seenSample != s) return;
+            self->attacks = found; self->attacksOf = s; self->attacksAsked = nullptr;
+            self->sliceAtThreshold(); self->repaint();
+            if (self->held != Threshold) { self->setSlices (self->slices); self->automatic = true; } // already let go
+        };
+    }, [self = juce::Component::SafePointer<RecordingView> (this)] { if (self) self->attacksAsked = nullptr; });
+}
 // --- What changes the recording. The file is never touched, and undo brings the old one back.
 void RecordingView::apply (std::shared_ptr<const Sample> s, bool keepMarks)
 {
@@ -382,7 +418,10 @@ void RecordingView::toWavetable (table::Import how)
     ui.inBackground ([s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const int n = s->length(), i0 = clamp (int (std::min (a, b) * float (n)), 0, n - 1), i1 = clamp (int (std::max (a, b) * float (n)), i0 + 1, n);
-        const std::vector<float> x (s->channel (0) + i0, s->channel (0) + i1);
+        // Both sides, or the louder one where they cancel each other.
+        std::vector<float> x; double both = 0, side[2] {};
+        for (int i = i0; i < i1; ++i) { const float l = s->channel (0)[i], q = s->channel (1)[i]; x.push_back (0.5f * (l + q)); both += double (x.back()) * double (x.back()); side[0] += double (l) * double (l); side[1] += double (q) * double (q); }
+        if (const int c = side[1] > side[0]; both < 0.2 * side[c]) x.assign (s->channel (c) + i0, s->channel (c) + i1);
         auto r = table::fromAudio (x, s->rate(), how);
         std::shared_ptr<const Wavetable> t;
         if (r.error.empty()) t = Wavetable::create (s->name(), std::move (r.frames));
@@ -412,10 +451,10 @@ void RecordingView::showMenu (juce::Component& at)
             ui.p.edit ([&] (Patch& p) { auto& r = p.recordings[size_t (osc)]; r.sample = z.sample; r.slices.clear(); });
             const auto set = [&] (int p, float v) { const auto& q = ui.p.parameter (P::osc (osc, p)); ui.p.setParam (P::osc (osc, p), q.info().toNorm (v)); };
             set (OscType, TypeSample); set (RecRoot, z.root - z.tune); set (RecStart, z.start); set (RecEnd, z.end); set (RecLoopStart, z.loopStart); set (RecLoopEnd, z.loopEnd);
-            set (RecMode, z.loop == Zone::NoLoop ? ReadMode::OneShot : ReadMode::Forward); set (RecSlicing, SliceOff);
+            set (RecMode, z.loops() ? ReadMode::Forward : ReadMode::OneShot); set (RecSlicing, SliceOff);
             ui.p.endEdit();
         });
-        if (part) { m.addItem ("Look for its recordings in a folder...", seenInstrument != nullptr, false, [part] { part->lookElsewhere(); }); m.addItem ("Load an instrument...", [part, this] { part->showFiles (*this); }); }
+        if (part) { m.addItem ("Look for its recordings in a folder...", seenInstrument != nullptr || part->looksForThem(), false, [part] { part->lookElsewhere(); }); m.addItem ("Load an instrument...", [part, this] { part->showFiles (*this); }); }
         ui.showMenu (m, at);
         return;
     }
@@ -463,9 +502,15 @@ void RecordingPart::tick()
     if (now (OscType) != type || now (RecSlicing) != slicing || (now (SetOwnEnv) != 0) != own || gone != lost)
     {
         if (type >= 0 && now (OscType) != type) { ++request; loading = {}; }
+        // Slices are asked for and there are none yet: at the attacks. Only when it is asked here, not when a sound arrives.
+        const auto& s = ui.patch().recordings[size_t (osc)];
+        const bool wanted = slicing == SliceOff && now (RecSlicing) != SliceOff && s.sample && s.slices.empty() && s.sample == heard;
         type = now (OscType); slicing = now (RecSlicing); own = now (SetOwnEnv) != 0; lost = gone;
         arrange();
+        if (wanted) view.slice (0);
     }
+    heard = ui.patch().recordings[size_t (osc)].sample;
+    if (i != lastInstrument) { lastInstrument = i; if (failed != juce::File()) { failed = juce::File(); arrange(); } }
 }
 void RecordingPart::arrange()
 {
@@ -474,7 +519,7 @@ void RecordingPart::arrange()
     mode.setVisible (one); how.setVisible (one); leave.setVisible (one && slicing == SliceOff); toEnd.setVisible (one && slicing != SliceOff);
     sliced[0]->setVisible (one && slicing == SliceKeys); sliced[1]->setVisible (one && slicing == SliceOne);
     ownEnv.setVisible (many); for (auto* e : envelope) e->setVisible (many && own);
-    locate.setVisible (many && lost);
+    locate.setVisible (many && (lost || failed != juce::File()));
     resized();
 }
 void RecordingPart::resized()
@@ -549,15 +594,19 @@ void RecordingPart::lookElsewhere()
     chooser = std::make_unique<juce::FileChooser> ("Where are its recordings?", state::instrumentFolder());
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& c)
     {
-        const auto folder = c.getResult();
-        const auto i = ui.p.patch().recordings[size_t (osc)].instrument;
-        if (! folder.isDirectory() || ! i) return;
-        also = folder;
-        const auto name = utf8 (i->file).replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false);
-        auto f = state::findInstrument (utf8 (i->file));
-        if (! f.existsAsFile()) if (const auto found = folder.findChildFiles (juce::File::findFiles, true, name); ! found.isEmpty()) f = found[0];
-        if (f.existsAsFile()) load (f); else tell (ui, name + " is not in " + folder.getFileName() + " either", *this);
+        lookIn (c.getResult());
     });
+}
+void RecordingPart::lookIn (const juce::File& folder)
+{
+    const auto i = ui.p.patch().recordings[size_t (osc)].instrument;
+    if (! folder.isDirectory() || (! i && failed == juce::File())) return;
+    also = folder;
+    if (failed != juce::File()) { load (failed); return; }
+    const auto name = utf8 (i->file).replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false);
+    auto f = state::findInstrument (utf8 (i->file));
+    if (! f.existsAsFile()) if (const auto found = folder.findChildFiles (juce::File::findFiles, true, name); ! found.isEmpty()) f = found[0];
+    if (f.existsAsFile()) load (f); else tell (ui, name + " is not in " + folder.getFileName() + " either", *this);
 }
 void RecordingPart::load (const juce::File& f)
 {
@@ -593,6 +642,7 @@ void RecordingPart::load (const juce::File& f)
             }
             if (r->set.instrument)
             {
+                if (std::exchange (self->failed, juce::File()) != juce::File()) self->arrange();
                 p.beginEdit();
                 p.edit ([&] (Patch& x) { x.recordings[size_t (o)].instrument = r->set.instrument; });
                 set (OscType, TypeMultisample);
@@ -601,7 +651,8 @@ void RecordingPart::load (const juce::File& f)
                     tell (self->ui, juce::String (gone.size()) + (gone.size() == 1 ? " recording of " : " recordings of ") + f.getFileName() + " could not be read (" + gone[0] + (gone.size() > 1 ? ", ..." : "") + "). Right-click the display to look for them in another folder", *self);
                 return;
             }
-            tell (self->ui, r->error, *self);
+            if (! r->set.missing.isEmpty()) { self->failed = f; self->ui.p.setParam (P::osc (o, OscType), self->ui.p.parameter (P::osc (o, OscType)).info().toNorm (TypeMultisample)); self->arrange(); }
+            tell (self->ui, r->error + (self->failed == f ? " Choose the folder they are in with LOOK IN A FOLDER" : ""), *self);
         };
     }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } });
 }

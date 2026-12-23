@@ -157,6 +157,13 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Boucle courte** : un fondu plus long que ce qui précède la boucle prend le son de la boucle elle-même.
 - **Marques** : elles tombent au passage par zéro le plus proche. Maj les laisse libres.
 - **Tranche par touche** : jouée à sa hauteur d'origine. « Une tranche » suit le clavier.
-- **SFZ** : lu sans JUCE. Ce qui n'est pas suivi est signalé, jamais ignoré en silence. Les noms de fichiers sont cherchés sans tenir compte de la casse, car beaucoup de banques viennent d'autres systèmes.
+- **SFZ** : lu sans JUCE. Ce qui n'est pas suivi est compté sur la carte des zones et détaillé dans son info-bulle. Les noms de fichiers sont cherchés sans tenir compte de la casse, car beaucoup de banques viennent d'autres systèmes.
+- **Alternance** : chaque touche compte ses propres tours. Un compteur commun ferait toujours jouer le même son à deux touches qui alternent.
+- **`pitch_keytrack`** ne porte que sur la distance entre les touches. Les réglages d'accord et la molette agissent en entier.
+- **Dossier de secours** : quand plusieurs fichiers ont le même nom, celui dont les dossiers ressemblent le plus au chemin écrit est pris. Ce dossier est retenu dans le son.
+- **Instruments lourds** : au-delà de 128 Mo en mémoire, un projet n'en garde que la place, sinon l'hôte écrirait des centaines de mégaoctets à chaque sauvegarde. Un preset « contenu inclus » et un pack les emportent, jusqu'à 1 Go. L'info-bulle de la carte le dit.
+- **Instrument incomplet** : jamais intégré, pour ne pas remplacer l'original par ce qu'il en reste.
+- **Projet ouvert par l'hôte** : l'instrument est lu pendant l'appel de l'hôte, comme les réponses de convolution. Un export peut partir juste après, et il doit être complet. Depuis l'interface, tout se lit en fond.
+- **Tranches demandées sans découpe** : l'enregistrement est découpé à ses attaques.
 - **Sons intégrés** : en FLAC 24 bits dans l'état. Au-delà d'un pas de 24 bits, rien n'est perdu.
 - **Petits réglages** : sous 40 pixels de haut, un potentiomètre devient un champ avec sa valeur. Un disque de 8 pixels ne se lit pas.

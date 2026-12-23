@@ -110,6 +110,12 @@ void RecordingOsc::turn (const Sample& s, Lane& v) noexcept
     const bool forward = v.speed * v.way >= 0;
     if (mode == ReadMode::OneShot || leave)
     {
+        if (v.way < 0) // out of a loop on its way back: it turns once more at the edge, then goes on to the end
+        {
+            const double edge = forward ? lb : la;
+            if (forward ? v.at >= edge : v.at <= edge) { v.at = clamp (2 * edge - v.at, 0.0, size - 1); v.way = 1; }
+            return;
+        }
         if ((forward ? v.at >= b : v.at < a) && v.left <= 0) v.alive = false;
         return;
     }
@@ -167,7 +173,7 @@ void RecordingOsc::render (const Sample& s, float* left, float* right, float* mo
                 float y[2] {}, close = 1;
                 if (v.alive)
                 {
-                    if (ends) // what is cut in the middle of the sound still does not click
+                    if (ends && v.way > 0) // what is cut in the middle of the sound still does not click
                     {
                         const double left2 = (v.speed * v.way >= 0 ? b - v.at : v.at - a) / std::max (1e-6, std::fabs (v.speed)) * ending;
                         if (left2 < 1) { const float t = float (std::max (0.0, left2)); close = t * t * (3 - 2 * t); }
@@ -264,17 +270,18 @@ Loop findLoop (const Sample& s, float from, float to)
 
 std::vector<float> grid (const Sample&, int parts) { std::vector<float> v; for (int i = 0; i < std::max (1, parts); ++i) v.push_back (float (i) / float (std::max (1, parts))); return v; }
 
-std::vector<float> slices (const Sample& s, float threshold)
+std::vector<float> slices (const Sample& s, float threshold) { return slices (s, attacks (s), threshold); }
+Attacks attacks (const Sample& s)
 {
     // Energy that appears, band by band, from one frame to the next.
     const auto x = middle (s);
     const int n = int (x.size()), hop = std::max (16, int (s.rate() * 0.004));
     constexpr int size = 1024;
-    std::vector<float> places { 0 };
-    if (n < size * 2) return places;
+    std::vector<double> rise;
+    if (n < size * 2) return { hop, rise };
     const Fft f { size_t (size) };
     std::vector<Fft::C> w (static_cast<size_t> (size));
-    std::vector<double> last (size / 2, 0.0), rise;
+    std::vector<double> last (size / 2, 0.0);
     for (int at = -size / 2; at < n; at += hop)
     {
         for (int i = 0; i < size; ++i) { const int k = at + i; w[size_t (i)] = k >= 0 && k < n ? double (x[size_t (k)]) * (0.5 - 0.5 * std::cos (2 * kPi * i / size)) : 0.0; }
@@ -283,6 +290,15 @@ std::vector<float> slices (const Sample& s, float threshold)
         for (int k = 1; k < size / 2; ++k) { const double e = std::log1p (40 * std::abs (w[size_t (k)]) / size * 4); sum += std::max (0.0, e - last[size_t (k)]); last[size_t (k)] = e; }
         rise.push_back (sum);
     }
+    return { hop, std::move (rise) };
+}
+std::vector<float> slices (const Sample& s, const Attacks& found, float threshold)
+{
+    const auto& rise = found.rise;
+    const int n = s.length(), hop = found.hop;
+    const auto x = [&] (int k) { return std::fabs (double (s.channel (0)[k]) + double (s.channel (1)[k])); };
+    std::vector<float> places { 0 };
+    if (rise.empty()) return places;
     const double top = *std::max_element (rise.begin(), rise.end());
     if (top <= 1e-9) return places;
     const int apart = std::max (1, int (0.03 * s.rate() / hop));
@@ -294,9 +310,9 @@ std::vector<float> slices (const Sample& s, float threshold)
         if (v < rise[size_t (i - 1)] || v < rise[size_t (i + 1)] || v < around / c * 1.6 || v < top * (0.02 + 0.98 * double (threshold))) continue;
         // The attack itself: where the sound begins to grow, just before.
         const int near = std::max (0, (i * hop) - hop), from = std::max (0, near - int (0.008 * s.rate())), to = std::min (n - 1, near + int (0.012 * s.rate()));
-        double loud = 0; for (int k = from; k < to; ++k) loud = std::max (loud, double (std::fabs (x[size_t (k)])));
+        double loud = 0; for (int k = from; k < to; ++k) loud = std::max (loud, x (k));
         int begin = near;
-        for (int k = from; k < to; ++k) if (double (std::fabs (x[size_t (k)])) > loud * 0.12) { begin = k; break; }
+        for (int k = from; k < to; ++k) if (x (k) > loud * 0.12) { begin = k; break; }
         const float place = nearestZero (s, float (double (begin) / n), 0.001);
         if (double (place - places.back()) * n > double (apart * hop)) places.push_back (place);
     }

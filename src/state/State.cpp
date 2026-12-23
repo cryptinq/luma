@@ -343,9 +343,10 @@ void write (const Sound& sound, const Extras& extras, juce::MemoryBlock& out)
         }
         if (x.instrument)
         {
-            whole[i] = ! x.instrument->zones.empty() && (x.instrument->file.empty() || (extras.embed && x.instrument->memory() <= largestEmbedded));
+            whole[i] = ! x.instrument->zones.empty() && (x.instrument->file.empty() || (extras.embed && x.instrument->missing == 0 && (extras.complete || x.instrument->memory() <= largestEmbedded)));
             o->setProperty ("instrumentName", utf8 (x.instrument->name));
             if (! x.instrument->file.empty()) o->setProperty ("instrument", utf8 (x.instrument->file));
+            if (! x.instrument->folder.empty()) o->setProperty ("instrumentFolder", utf8 (x.instrument->folder));
         }
         recordings.add (v);
     }
@@ -549,7 +550,8 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
             if (const auto place = v["instrument"].toString(); place.isNotEmpty() && ! x.instrument)
             {
                 const auto f = findInstrument (place);
-                auto t = loadInstrument (f);
+                const auto folder = v["instrumentFolder"].toString();
+                auto t = loadInstrument (f, findFolder (folder));
                 if (! t.missing.isEmpty()) missing.add (juce::String (t.missing.size()) + " recordings of " + f.getFileName());
                 else if (! t.instrument) missing.add ("the instrument " + place);
                 if (t.instrument) x.instrument = t.instrument;
@@ -557,7 +559,7 @@ bool read (const void* data, int size, Sound& sound, Extras& extras)
                 {
                     // Remembered, so that it can be looked for elsewhere and is not lost when the project is saved again.
                     auto lost = std::make_shared<Instrument>();
-                    lost->name = v["instrumentName"].toString().substring (0, 200).toStdString(); lost->file = place.toStdString();
+                    lost->name = v["instrumentName"].toString().substring (0, 200).toStdString(); lost->file = place.toStdString(); lost->folder = folder.toStdString();
                     x.instrument = std::move (lost);
                 }
             }

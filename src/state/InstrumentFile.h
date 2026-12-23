@@ -6,7 +6,7 @@ namespace houle::state
 {
 constexpr double longestSample = 600;              // seconds
 constexpr double largestInstrument = 3e9;          // bytes in memory
-constexpr double largestEmbedded = 128e6;          // above that, a sound only says where the instrument is
+constexpr double largestEmbedded = 128e6;          // above that, a project only says where the instrument is; a preset or a pack still carries it
 inline juce::File sampleFolder();
 inline juce::File instrumentFolder();
 
@@ -21,6 +21,7 @@ LoadedInstrument loadInstrument (const juce::File& sfz, const juce::File& also =
 // The file that an instrument was read from: as a sound writes it, and back. None when it is nowhere to be found.
 juce::String placeOfInstrument (const juce::File&);
 juce::File findInstrument (const juce::String& place);
+juce::File findFolder (const juce::String& place);     // where its recordings were, when it was elsewhere
 // The whole of it, for a sound that carries what it needs.
 bool encodeInstrument (const Instrument&, juce::MemoryBlock&);
 std::shared_ptr<const Instrument> decodeInstrument (const void*, size_t);

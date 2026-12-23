@@ -6,6 +6,7 @@
 namespace houle::state
 {
 static juce::String utf8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+static juce::String placeOf (const juce::File&);
 static bool stopped() { return juce::Thread::currentThreadShouldExit(); }
 
 // A path written on another system: case may differ, and separators do.
@@ -42,8 +43,30 @@ LoadedInstrument loadInstrument (const juce::File& file, const juce::File& also,
     if (! text.error.empty()) { out.error = file.getFileName() + ": " + utf8 (text.error) + "."; return out; }
     for (auto& i : text.ignored) out.ignored.add (utf8 (i));
 
-    std::map<juce::String, juce::File> elsewhere;  // by name, in the other folder
-    if (also.isDirectory()) for (const auto& e : juce::RangedDirectoryIterator (also, true, "*", juce::File::findFiles)) { elsewhere.emplace (e.getFile().getFileName().toLowerCase(), e.getFile()); if (stopped()) return out; }
+    std::multimap<juce::String, juce::File> elsewhere;  // by name, in the other folder
+    if (also.isDirectory())
+        for (const auto& e : juce::RangedDirectoryIterator (also, true, "*", juce::File::findFiles))
+        {
+            elsewhere.emplace (e.getFile().getFileName().toLowerCase(), e.getFile());
+            if (stopped() || elsewhere.size() >= 200000) break; // a whole disk: enough
+        }
+    if (stopped()) return out;
+    // Several may have the same name: the one whose folders are named alike, from the last one up.
+    bool used = false;
+    const auto lookFor = [&] (const juce::String& path) -> juce::File
+    {
+        auto wanted = juce::StringArray::fromTokens (path.toLowerCase(), "/", ""); wanted.removeEmptyStrings();
+        juce::File best; int most = -1;
+        const auto [a, b] = elsewhere.equal_range (wanted[wanted.size() - 1]);
+        for (auto i = a; i != b; ++i)
+        {
+            int same = 0;
+            for (auto f = i->second; same < wanted.size() && f.getFileName().toLowerCase() == wanted[wanted.size() - 1 - same]; f = f.getParentDirectory()) ++same;
+            if (same > most || (same == most && i->second.getFullPathName() < best.getFullPathName())) { most = same; best = i->second; }
+        }
+        used |= most > 0;
+        return best;
+    };
 
     auto made = std::make_shared<Instrument>();
     made->name = file.getFileNameWithoutExtension().toStdString(); made->file = placeOfInstrument (file).toStdString();
@@ -60,7 +83,7 @@ LoadedInstrument loadInstrument (const juce::File& file, const juce::File& also,
         {
             Known k;
             auto f = follow (folder, utf8 (path));
-            if (f == juce::File()) if (const auto e = elsewhere.find (utf8 (path).fromLastOccurrenceOf ("/", false, false).toLowerCase()); e != elsewhere.end()) f = e->second;
+            if (f == juce::File() && ! elsewhere.empty()) f = lookFor (utf8 (path));
             juce::String error;
             if (f != juce::File()) k.sample = loadSample (f, error, longestSample, &k.loop);
             if (k.sample && (bytes += double (k.sample->length()) * 16) > largestInstrument) { out.error = file.getFileName() + " is too large: its recordings would take more than " + juce::String (largestInstrument / 1e9, 0) + " GB of memory."; return out; }
@@ -75,11 +98,22 @@ LoadedInstrument loadInstrument (const juce::File& file, const juce::File& also,
         out.error = out.missing.isEmpty() ? file.getFileName() + " has nothing to play." : "The recordings of " + file.getFileName() + " are not where it says (" + out.missing[0] + ").";
         return out;
     }
+    made->missing = out.missing.size();
+    if (used) made->folder = placeOf (also).toStdString();
+    if (made->tooMany()) out.ignored.add ("more than " + juce::String (Instrument::layers) + " recordings at once");
+    for (auto& i : out.ignored) made->ignored.push_back (i.toStdString());
     out.instrument = std::move (made);
     return out;
 }
+juce::File findFolder (const juce::String& place)
+{
+    if (place.isEmpty() || place.startsWith ("//") || place.startsWith ("\\\\")) return {};
+    const auto f = juce::File::isAbsolutePath (place) ? juce::File (place) : userFolder().getChildFile (place);
+    return f.isDirectory() ? f : juce::File();
+}
 
-juce::String placeOfInstrument (const juce::File& f)
+juce::String placeOfInstrument (const juce::File& f) { return placeOf (f); }
+static juce::String placeOf (const juce::File& f)
 {
     return (f.isAChildOf (userFolder()) ? f.getRelativePathFrom (userFolder()) : f.getFullPathName()).replaceCharacter ('\\', '/');
 }
@@ -116,6 +150,8 @@ bool encodeInstrument (const Instrument& x, juce::MemoryBlock& out)
         w.writeString (utf8 (s->name())); w.writeInt (int (flac.getSize())); w.write (flac.getData(), flac.getSize());
     }
     w.writeString (utf8 (zones));
+    juce::StringArray ignored; for (auto& i : x.ignored) ignored.add (utf8 (i));
+    w.writeString (ignored.joinIntoString ("\n"));
     return true;
 }
 std::shared_ptr<const Instrument> decodeInstrument (const void* data, size_t size)
@@ -137,7 +173,9 @@ std::shared_ptr<const Instrument> decodeInstrument (const void* data, size_t siz
         r.skipNextBytes (n);
     }
     for (auto& region : sfz::parse (r.readString().toStdString()).regions)
-        if (const int i = utf8 (sfz::samplePath (region)).getIntValue(); i >= 0 && i < count) x->zones.push_back (sfz::zone (region, all[size_t (i)], {}));
+        if (const int i = utf8 (sfz::samplePath (region)).getIntValue(); i >= 0 && i < count)
+            if (auto z = sfz::zone (region, all[size_t (i)], {}); z.sample) x->zones.push_back (std::move (z));
+    for (auto& i : juce::StringArray::fromLines (r.readString())) if (i.isNotEmpty() && x->ignored.size() < 1000) x->ignored.push_back (i.toStdString());
     return x;
 }
 }

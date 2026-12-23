@@ -22,7 +22,8 @@ struct Zone
     float root = 60, tune = 0, track = 1;    // key, semitones, semitones for each key
     float gain = 1, pan = 0, velocity = 1;   // velocity: how much it matters for the level
     float start = 0, end = 1, loopStart = 0, loopEnd = 1; // 0 to 1
-    enum : int { NoLoop, Loop, Sustain };    // Sustain: until the key goes up
+    enum : int { NoLoop, Loop, Sustain, OneShot }; // Sustain: until the key goes up; OneShot: to its end, whatever the key does
+    bool loops() const noexcept { return loop == Loop || loop == Sustain; }
     int loop = NoLoop;
     float lowRandom = 0, highRandom = 1;
     int sequence = 1, position = 1;          // round robin: `position` out of `sequence`
@@ -35,7 +36,11 @@ class Instrument
 public:
     static constexpr int layers = 4;         // zones that one note may play together
     std::string name, file;                  // file: the SFZ it comes from, empty when unknown
+    std::string folder;                      // where its recordings were found, when it is elsewhere
+    int missing = 0;                         // recordings that could not be read
+    std::vector<std::string> ignored;        // what its file asks for and is not followed
     std::vector<Zone> zones;
+    bool tooMany() const;                    // somewhere, more than `layers` zones would play together
     int find (int key, int velocity, float random, uint32_t turn, const Zone* (&found)[layers]) const noexcept;
     double memory() const;                   // bytes
     bool operator== (const Instrument&) const = default;

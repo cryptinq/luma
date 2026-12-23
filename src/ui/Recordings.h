@@ -1,5 +1,6 @@
 #pragma once
 #include "state/InstrumentFile.h"
+#include "core/Recording.h"
 #include "core/TableImport.h"
 #include "ui/Controls.h"
 
@@ -52,6 +53,7 @@ private:
     int osc;
     std::shared_ptr<const Sample> seenSample;
     std::shared_ptr<const Instrument> seenInstrument;
+    juce::String about;                            // the instrument in a few words
     std::vector<float> slices, shownMarks;
     struct Peak { float low, high; };
     std::vector<Peak> peaks;                       // a column each, for the part in view
@@ -64,6 +66,10 @@ private:
     float loopA = 0, loopB = 1, threshold = 0.25f;
     bool automatic = false;                        // the slices come from the threshold, whose line is shown
     int working = 0;
+    std::shared_ptr<const recording::Attacks> attacks; // of attacksOf, for the threshold
+    std::shared_ptr<const Sample> attacksOf, attacksAsked;
+    void sliceAtThreshold();
+    juce::String describe();
     std::unique_ptr<Gesture> gesture;
 };
 
@@ -82,6 +88,8 @@ public:
     juce::String title() const;                    // of what is loaded
     bool busy() const { return loading.isNotEmpty(); }
     void lookElsewhere();                          // recordings that are missing: asks for a folder
+    void lookIn (const juce::File& folder);
+    bool looksForThem() const { return locate.isVisible(); }
 private:
     void tick() override;
     void arrange();
@@ -93,7 +101,9 @@ private:
     Switch leave, toEnd, ownEnv;
     Push locate;
     juce::String loading;
-    juce::File asked, also;
+    std::shared_ptr<const Sample> heard;            // at the last look
+    std::shared_ptr<const Instrument> lastInstrument;
+    juce::File asked, also, failed;                 // failed: an .sfz whose recordings are all missing
     std::unique_ptr<juce::FileChooser> chooser;
 };
 }

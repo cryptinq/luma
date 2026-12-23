@@ -37,6 +37,16 @@ int Instrument::find (int key, int velocity, float random, uint32_t turn, const 
         }
     return n;
 }
+bool Instrument::tooMany() const
+{
+    std::vector<uint8_t> at (128 * 128, 0);
+    for (auto& z : zones)
+        if (z.sample && z.position == 1 && z.lowRandom <= 0) // one of those that take turns
+            for (int k = std::max (0, z.lowKey); k <= std::min (127, z.highKey); ++k)
+                for (int v = std::max (1, z.lowVelocity); v <= std::min (127, z.highVelocity); ++v)
+                    if (++at[size_t (k * 128 + v)] > layers) return true;
+    return false;
+}
 double Instrument::memory() const
 {
     std::set<const Sample*> once; double sum = 0;
@@ -243,7 +253,7 @@ Zone zone (const Region& r, std::shared_ptr<const Sample> sample, const Loop& in
     if (end == -1) z.sample = nullptr; // this is how a region is switched off
     const auto mode = lower (word (r, { "loop_mode", "loopmode" }));
     const bool inFile = in.start >= 0 && in.end > in.start;
-    z.loop = mode == "loop_continuous" ? Zone::Loop : mode == "loop_sustain" ? Zone::Sustain : mode.empty() && inFile ? Zone::Loop : Zone::NoLoop;
+    z.loop = mode == "loop_continuous" ? Zone::Loop : mode == "loop_sustain" ? Zone::Sustain : mode == "one_shot" ? Zone::OneShot : mode.empty() && inFile ? Zone::Loop : Zone::NoLoop;
     z.loopStart = float (number (r, { "loop_start", "loopstart" }, inFile ? in.start : 0, 0, length) / length);
     z.loopEnd = float (std::min (1.0, (number (r, { "loop_end", "loopend" }, inFile ? in.end : length - 1, 0, 1e12) + 1) / length));
     z.lowRandom = float (number (r, { "lorand" }, 0, 0, 1)); z.highRandom = float (number (r, { "hirand" }, 1, 0, 1));
@@ -262,8 +272,8 @@ std::string write (const Zone& z, const std::string& sample)
     add ("pitch_keycenter", double (z.root), 60); add ("tune", double (z.tune) * 100, 0); add ("pitch_keytrack", double (z.track) * 100, 100);
     add ("volume", 20 * std::log10 (std::max (1e-7, double (z.gain))), 0); add ("pan", double (z.pan) * 100, 0); add ("amp_veltrack", double (z.velocity) * 100, 100);
     add ("offset", std::round (double (z.start) * length), 0); if (z.end < 1) add ("end", std::round (double (z.end) * length) - 1, -2);
-    if (z.loop != Zone::NoLoop) { s += z.loop == Zone::Loop ? " loop_mode=loop_continuous" : " loop_mode=loop_sustain"; add ("loop_start", std::round (double (z.loopStart) * length), -1); add ("loop_end", std::round (double (z.loopEnd) * length) - 1, -2); }
-    else s += " loop_mode=no_loop";
+    if (z.loops()) { s += z.loop == Zone::Loop ? " loop_mode=loop_continuous" : " loop_mode=loop_sustain"; add ("loop_start", std::round (double (z.loopStart) * length), -1); add ("loop_end", std::round (double (z.loopEnd) * length) - 1, -2); }
+    else s += z.loop == Zone::OneShot ? " loop_mode=one_shot" : " loop_mode=no_loop";
     add ("lorand", double (z.lowRandom), 0); add ("hirand", double (z.highRandom), 1); add ("seq_length", z.sequence, 1); add ("seq_position", z.position, 1);
     add ("ampeg_delay", double (z.env.delay), 0); add ("ampeg_attack", double (z.env.attack), 0); add ("ampeg_hold", double (z.env.hold), 0); add ("ampeg_decay", double (z.env.decay), 0);
     add ("ampeg_sustain", double (z.env.sustain) * 100, 100); add ("ampeg_release", double (z.env.release), 0.001);

@@ -160,8 +160,9 @@ juce::Result exportPack (const juce::File& file, const std::vector<Entry>& entri
         if (! missing.isEmpty()) return juce::Result::fail ("\"" + e.name + "\" needs " + missing.joinIntoString (", ") + ", which cannot be found.");
         // Whatever it names goes inside it: a pack is complete on any computer.
         juce::MemoryBlock b;
-        Extras x;
+        Extras x; x.complete = true;
         write (s, x, b);
+        if (b.getSize() > size_t (1) << 30) return juce::Result::fail ("\"" + e.name + "\" would take more than 1 GB with its recordings inside: it cannot go into a pack.");
         const auto path = "Presets/" + juce::File::createLegalFileName (name) + "/" + (e.id.contains ("/") && e.folder != name ? e.id.fromFirstOccurrenceOf ("/", false, false) : e.file.getFileName());
         auto unique = path;
         for (int k = 2; names.contains (unique, true); ++k) unique = path.dropLastCharacters (int (std::strlen ("." HOULE_PRESET_EXTENSION))) + " " + juce::String (k) + "." HOULE_PRESET_EXTENSION;

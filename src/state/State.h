@@ -24,6 +24,7 @@ struct Extras // saved with the project, not with the sound
     std::array<int, 128> controllers;
     juce::StringArray locks;             // names of the locked modules
     bool embed = true;                   // writing: wavetables and noises that are files of the user's folder too
+    bool complete = false;               // writing: instruments too large for a project go inside as well
     juce::StringArray missing;           // reading: what the sound asks for and cannot be found
     Extras() { controllers.fill (-1); }
 };

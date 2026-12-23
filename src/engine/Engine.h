@@ -163,6 +163,7 @@ private:
     int oversampling = 2;
     std::atomic<bool> offline { false };
     uint64_t time = 0, order = 0, notes = 0;
+    std::array<uint32_t, 128> played {};         // the turn of each key, 0: not played yet
     int stepLength = kTick, stepLeft = 0;
     int64_t idle = 0;
     float volume = 0, volumeStep = 0;

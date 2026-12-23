@@ -67,6 +67,9 @@ struct Loop { float start = 0, end = 1; };
 Loop findLoop (const Sample&, float from, float to);             // the cleanest one between these places
 float nearestZero (const Sample&, float at, double within = 0.02); // seconds; where both sides cross zero, or nearly
 std::vector<float> slices (const Sample&, float threshold);      // places of the attacks, the start first. threshold: 0 (all) to 1 (none)
+struct Attacks { int hop = 1; std::vector<double> rise; };       // what takes long to find, for every threshold
+Attacks attacks (const Sample&);
+std::vector<float> slices (const Sample&, const Attacks&, float threshold);
 std::vector<float> grid (const Sample&, int parts);
 double pitchOf (const Sample&);                                  // Hz of the note that is heard, 0: none
 std::shared_ptr<const Sample> cut (const Sample&, float from, float to);

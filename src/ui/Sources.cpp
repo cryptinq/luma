@@ -38,11 +38,18 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
     menu.addSeparator();
     addPresets (ui, menu, state::moduleFolder (m, slot < 0 ? -1 : ui.patch().fx.slots[size_t (slot)].type), at, [&ui, m, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {
-        module::Copy part;
-        juce::StringArray missing;
-        const auto r = state::loadModule (f, part, missing);
-        if (r.wasOk() && module::takes (ui.p, m, part)) { module::paste (ui.p, m, part, false); if (missing.isEmpty()) return; }
-        if (c) tell (ui, r.failed() ? r.getErrorMessage() : missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + missing.joinIntoString (", "), *c);
+        // It may hold an instrument of a few hundred megabytes.
+        ui.inBackground ([&ui, m, c, f]() -> std::function<void()>
+        {
+            struct Read { module::Copy part; juce::StringArray missing; juce::Result result = juce::Result::ok(); };
+            auto r = std::make_shared<Read>();
+            r->result = state::loadModule (f, r->part, r->missing);
+            return [&ui, m, c, r]
+            {
+                if (r->result.wasOk() && module::takes (ui.p, m, r->part)) { module::paste (ui.p, m, r->part, false); if (r->missing.isEmpty()) return; }
+                if (c) tell (ui, r->result.failed() ? r->result.getErrorMessage() : r->missing.isEmpty() ? juce::String ("This preset is for another kind of module") : "It plays without " + r->missing.joinIntoString (", "), *c);
+            };
+        }, [&ui, c] { if (c) tell (ui, "There is not enough memory for this preset", *c); });
     }, [p, m] (juce::File f) { return state::saveModule (f, p->sound(), m); });
     menu.addSeparator();
     addLock (ui, menu, slot < 0 ? m : int (module::Effects));

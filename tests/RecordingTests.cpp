@@ -253,7 +253,7 @@ TEST_CASE ("An instrument: the right recording for each note", "[quick]")
     const bool first = near (turns, 0.05, 700);
     CHECK (near (turns, 0.05, first ? 700 : 900)); CHECK (near (turns, 0.45, first ? 900 : 700)); CHECK (near (turns, 0.85, first ? 700 : 900));
     // Timbre: the recording of another key, at the pitch of this one.
-    CHECK (near (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); put (e, P::osc (0, P::OscOctave), 0); }), 0.1, 0.0 + 440 * std::exp2 (10.0 / 12)) == false);
+    CHECK (near (with ({ { 0, 0.8, 58, 100 } }, [] (Engine& e, Patch&) { put (e, P::osc (0, P::SetTimbre), 12); }), 0.1, 1500 * std::exp2 (-2.0 / 12)));
     // The envelope of the zone, then ours in its place.
     i->zones[0].env.attack = 0.4f; i->zones[0].env.release = 0.2f;
     const auto slow = with ({ { 0, 0.6, 48 } }, [] (Engine& e, Patch&) { put (e, P::env (0, P::EnvRelease), 2); });
@@ -415,4 +415,144 @@ TEST_CASE ("The oscillator with recordings, on screen", "[quick]")
         view->change (c); REQUIRE (wait ([&] { return p.patch().recordings[0].sample != old; }));
     }
     view->toWavetable (table::Import::Average); REQUIRE (wait ([&] { return value (P::OscType) == P::TypeWavetable; })); CHECK (p.patch().tables[0] != Wavetable::basicShapes());
+}
+
+TEST_CASE ("SFZ: turns for each key, one shot, tracking, too many at once", "[quick]")
+{
+    // K H K H: each of them alternates.
+    auto i = std::make_shared<Instrument>();
+    for (int k : { 48, 60 }) for (int turn : { 1, 2 }) { Zone z; z.sample = made ("z", 48000, 0.3, sine ((k == 48 ? 500 : 900) + 200 * turn)); z.lowKey = z.highKey = z.root = float (k) == 48 ? 48 : 60; z.sequence = 2; z.position = turn; z.velocity = 0; i->zones.push_back (z); }
+    const auto with = [&] (const std::shared_ptr<Instrument>& x, const std::vector<Note>& n, double seconds, const Setup& more = {}) { return play ([&] (Engine& e, Patch& p) { p.recordings[0].instrument = x; put (e, P::osc (0, P::OscType), P::TypeMultisample); if (more) more (e, p); }, seconds, n); };
+    const auto hz = [] (const Rendered& r, double at, double low, double high) { const auto near = [&] (double f) { return std::fabs (analysis::pitch (r.l.data() + size_t (at * 48000), 4096, 48000, f) - f) < 1; }; return near (low) ? low : near (high) ? high : 0.0; };
+    std::vector<Note> beat; for (int k = 0; k < 8; ++k) beat.push_back ({ k * 0.2, k * 0.2 + 0.15, k % 2 ? 60 : 48 });
+    const auto r = with (i, beat, 1.8);
+    for (int k = 0; k < 6; ++k) { const double a = hz (r, k * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900), b = hz (r, (k + 2) * 0.2 + 0.02, k % 2 ? 1100 : 700, k % 2 ? 1300 : 900); CAPTURE (k, a, b); CHECK (a > 0); CHECK (b > 0); CHECK (a != b); }
+    // One shot: a short key, and it is still heard to its end, as long as the envelope of the sound lets it.
+    const auto drum = [&] (const char* mode)
+    {
+        auto x = std::make_shared<Instrument>();
+        const auto text = sfz::parse (std::string ("<region> sample=a key=60 pitch_keytrack=0 loop_mode=") + mode, {});
+        x->zones.push_back (sfz::zone (text.regions.at (0), made ("a", 48000, 0.6, sine (700)), {}));
+        const auto again = sfz::parse (sfz::write (x->zones[0], "a"), {});
+        CHECK (sfz::zone (again.regions.at (0), x->zones[0].sample, {}) == x->zones[0]);
+        return x;
+    };
+    const Setup lasts = [] (Engine& e, Patch&) { put (e, P::env (0, P::EnvRelease), 5); };
+    CHECK (level (with (drum ("one_shot"), { { 0, 0.02, 60 } }, 1, lasts), 0.4, 0.55) > 0.05);
+    CHECK (level (with (drum ("no_loop"), { { 0, 0.02, 60 } }, 1, lasts), 0.4, 0.55) < 1e-5);
+    // The keys do not matter for it, the tuning does.
+    const auto up = with (drum ("one_shot"), { { 0, 0.5, 60 } }, 0.6, [] (Engine& e, Patch&) { put (e, P::osc (0, P::OscSemi), 7); });
+    CHECK (std::fabs (analysis::pitch (up.l.data() + 4800, 8192, 48000, 700 * std::exp2 (7.0 / 12)) - 700 * std::exp2 (7.0 / 12)) < 0.5);
+    // Any number is survived: far keys, a huge tracking, no speed.
+    for (float speed : { 0.0f, 1.0f, -4.0f })
+    {
+        auto x = drum ("no_loop"); x->zones[0].track = 12; x->zones[0].lowKey = 0; x->zones[0].highKey = 127; x->zones[0].root = 0; x->zones[0].tune = 200;
+        const auto y = with (x, { { 0, 0.2, 127 } }, 0.3, [&] (Engine& e, Patch&) { put (e, P::osc (0, P::RecSpeed), speed); put (e, P::osc (0, P::OscCoarse), 64); });
+        CHECK (analysis::level (y.l.data(), y.l.size()).nan == 0);
+    }
+    // Four at once, repeated without legato: the ones on their way out are not cut.
+    auto four = std::make_shared<Instrument>();
+    for (int k = 0; k < 4; ++k) { Zone z; z.sample = made ("s", 48000, 3, sine (500, 0.1)); z.velocity = 0; z.loop = Zone::Loop; four->zones.push_back (z); }
+    CHECK_FALSE (four->tooMany());
+    const auto mono = with (four, { { 0, 1, 60 }, { 0.3, 1, 60 }, { 0.5, 1, 60 } }, 1, [] (Engine& e, Patch&) { put (e, P::Mono, 1); });
+    CHECK (click (mono.l, 500, 48000, 2400, 45000) < -40);
+    four->zones.push_back (four->zones[0]); CHECK (four->tooMany());
+}
+
+TEST_CASE ("Out of a loop on its way back: it still goes on to the end", "[quick]")
+{
+    for (int mode : { int (ReadMode::Backward), int (ReadMode::PingPong) })
+        for (double up : { 0.45, 0.6, 0.75 })
+        {
+            CAPTURE (mode, up);
+            const auto r = play ([&] (Engine& e, Patch& p)
+            {
+                p.recordings[0].sample = made ("two", 48000, 1, [] (double t) { return 0.5 * std::sin (2 * kPi * (t < 0.5 ? 400 : 1600) * t); });
+                put (e, P::osc (0, P::RecMode), float (mode)); put (e, P::osc (0, P::RecLoopStart), 0.1f); put (e, P::osc (0, P::RecLoopEnd), 0.3f); put (e, P::osc (0, P::RecFade), 0); put (e, P::osc (0, P::RecLeave), 1); put (e, P::env (0, P::EnvRelease), 10);
+            }, 3, { { 0, up, 60 } });
+            size_t last = r.l.size(); while (last > 0 && std::fabs (r.l[last - 1]) < 1e-4f) --last;
+            REQUIRE (last > 24000); CHECK (last < 120000);
+            CHECK (std::fabs (analysis::pitch (r.l.data() + last - 12000, 8192, 48000, 1600) - 1600) < 3);
+        }
+}
+
+TEST_CASE ("From a wavetable to recordings while a key is held", "[quick]")
+{
+    auto i = std::make_shared<Instrument>(); { Zone z; z.sample = made ("z", 48000, 3, sine (700)); i->zones.push_back (z); }
+    for (int type : { P::TypeSample, P::TypeMultisample })
+    {
+        Engine e; Patch p; p.recordings[0].sample = made ("s", 48000, 3, sine (700)); p.recordings[0].instrument = i;
+        e.setPatch (p); e.prepare (48000); put (e, P::env (0, P::EnvRelease), 0.001f);
+        std::vector<float> l (48000), r (48000);
+        const MidiEvent on { 0, 0x90, 60, 100 }, off { 0, 0x80, 60, 0 };
+        for (int b = 0; b < 100; ++b)
+        {
+            if (b == 50) put (e, P::osc (0, P::OscType), float (type));
+            e.process (l.data() + b * 480, r.data() + b * 480, 480, b == 10 ? &off : &on, b == 0 || b == 10 || b == 20 ? 1 : 0, {}); // the same voice, a second time
+        }
+        CAPTURE (type);
+        CHECK (std::fabs (analysis::pitch (l.data() + 30000, 8192, 48000, 700) - 700) < 1);
+    }
+}
+
+TEST_CASE ("Recordings of an instrument that are elsewhere: same names, kept in a sound, in packs", "[quick]")
+{
+    const Home home;
+    const auto there = home.at.getChildFile ("Disk/Library"), here = home.at.getChildFile ("Set/two.sfz");
+    writeWav (there.getChildFile ("Soft/C4.wav"), *made ("a", 48000, 0.3, sine (500))); writeWav (there.getChildFile ("Loud/C4.wav"), *made ("b", 48000, 0.3, sine (900)));
+    here.getParentDirectory().createDirectory();
+    REQUIRE (here.replaceWithText ("<region> sample=Soft/C4.wav hivel=63 cutoff=100\n<region> sample=Loud\\C4.wav lovel=64\n"));
+    const auto none = state::loadInstrument (here); CHECK (! none.instrument); CHECK (none.missing.size() == 2);
+    const auto found = state::loadInstrument (here, home.at.getChildFile ("Disk"));
+    REQUIRE (found.instrument); REQUIRE (found.instrument->zones.size() == 2);
+    const auto pitch = [] (const Zone& z, double hz) { return analysis::pitch (z.sample->channel (0) + 100, 8192, 48000, hz); };
+    CHECK (std::fabs (pitch (found.instrument->zones[0], 500) - 500) < 2); CHECK (std::fabs (pitch (found.instrument->zones[1], 900) - 900) < 2);
+    CHECK (found.instrument->ignored == std::vector<std::string> { "cutoff" });
+    // Only named: the folder comes back too.
+    Sound s; s.values.assign (size_t (P::Count), 0); for (size_t k = 0; k < s.values.size(); ++k) s.values[k] = registry()[k].defaultNorm();
+    s.patch.recordings[0].instrument = found.instrument;
+    state::Extras x; x.embed = false; juce::MemoryBlock b; state::write (s, x, b);
+    Sound t; REQUIRE (state::read (b.getData(), int (b.getSize()), t, x)); CHECK (x.missing.isEmpty());
+    REQUIRE (t.patch.recordings[0].instrument); CHECK (t.patch.recordings[0].instrument->zones.size() == 2);
+    // Large: a project names it, a preset with its content inside carries it.
+    auto large = std::make_shared<Instrument> (*found.instrument);
+    { Zone z; z.sample = made ("long", 48000, 180, sine (300)); large->zones.push_back (z); }
+    s.patch.recordings[0].instrument = large;
+    state::Extras y; juce::MemoryBlock project; state::write (s, y, project);
+    const auto preset = home.at.getChildFile ("Presets/Large.houle"); REQUIRE (state::savePreset (preset, s, true).wasOk());
+    CHECK (preset.getSize() > juce::int64 (project.getSize()) + 1000000);
+    REQUIRE (home.at.getChildFile ("Set").deleteRecursively());
+    Sound u; juce::StringArray missing; REQUIRE (state::loadPreset (preset, u, missing).wasOk()); CHECK (missing.isEmpty()); CHECK (u.patch.recordings[0].instrument->zones.size() == 3); CHECK (u.patch.recordings[0].instrument->ignored == found.instrument->ignored);
+    // Some are missing: the rest is not written as if it were the whole.
+    auto part = std::make_shared<Instrument> (*found.instrument); part->missing = 1; s.patch.recordings[0].instrument = part;
+    juce::MemoryBlock c; state::Extras z; state::write (s, z, c); CHECK (c.getSize() < 40000);
+    // A region that is switched off, in a damaged sound: nothing to click on.
+    auto odd = std::make_shared<Instrument>(); { Zone q; q.sample = made ("q", 48000, 0.1, sine (500)); q.end = 0; odd->zones.push_back (q); }
+    juce::MemoryBlock d; REQUIRE (state::encodeInstrument (*odd, d)); const auto back = state::decodeInstrument (d.getData(), d.getSize()); REQUIRE (back); for (auto& q : back->zones) CHECK (q.sample != nullptr);
+}
+
+TEST_CASE ("On screen: slices that are asked for, an instrument whose recordings are elsewhere", "[quick]")
+{
+    const Home home;
+    writeWav (state::sampleFolder().getChildFile ("Beat.wav"), *made ("beat", 48000, 2, [] (double t) { const double u = std::fmod (t, 0.5); return 0.7 * std::exp (-u * 20) * std::sin (2 * kPi * 300 * u); }));
+    writeWav (home.at.getChildFile ("Elsewhere/a.wav"), *made ("a", 48000, 0.3, sine (440)));
+    const auto file = home.at.getChildFile ("Piano.sfz"); REQUIRE (file.replaceWithText ("<region> sample=a.wav pitch_keycenter=69"));
+    Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> window { p.createEditor() };
+    auto& e = dynamic_cast<Editor&> (*window);
+    const auto wait = [&] (auto&& done) { for (int i = 0; i < 1000; ++i) { e.frame(); if (done()) return true; std::this_thread::sleep_for (std::chrono::milliseconds (5)); } return false; };
+    RecordingPart* part = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* o = dynamic_cast<RecordingPart*> (&c); o && ! part) part = o; for (auto* k : c.getChildren()) look (*k); };
+    look (e.content); REQUIRE (part);
+    part->load (file); REQUIRE (wait ([&] { return part->looksForThem(); })); CHECK (! p.patch().recordings[0].instrument);
+    part->lookIn (home.at.getChildFile ("Elsewhere"));
+    REQUIRE (wait ([&] { return p.patch().recordings[0].instrument != nullptr; })); CHECK (p.patch().recordings[0].instrument->zones.size() == 1); e.frame(); CHECK_FALSE (part->looksForThem());
+    part->load (state::sampleFolder().getChildFile ("Beat.wav")); REQUIRE (wait ([&] { return p.patch().recordings[0].sample != nullptr; })); e.frame();
+    const auto set = [&] (int q, float v) { p.setParam (P::osc (0, q), p.parameter (P::osc (0, q)).info().toNorm (v)); };
+    set (P::RecSlicing, P::SliceKeys); REQUIRE (wait ([&] { return ! p.patch().recordings[0].slices.empty(); })); CHECK (p.patch().recordings[0].slices.size() == 4);
+    // By hand, on a recording without slices: the place that was clicked stays.
+    p.edit ([] (Patch& x) { x.recordings[0].slices.clear(); }); e.frame();
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource(); auto& view = part->view; const float x = float (view.getWidth()) * 0.4f, y = 30;
+    view.mouseDown (juce::MouseEvent (mouse, { x, y }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier), 0, 0, 0, 0, 0, &view, &view, juce::Time(), { x, y }, juce::Time(), 1, false));
+    const auto cut = p.patch().recordings[0].slices; REQUIRE (cut.size() == 2); CHECK (cut[0] == 0); CHECK (std::fabs (cut[1] - 0.4f) < 0.05f);
 }
