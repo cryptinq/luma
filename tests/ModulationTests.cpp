@@ -9,7 +9,7 @@
 #include <map>
 #include <random>
 #include <thread>
-using namespace houle;
+using namespace luma;
 
 static void hold (Engine& e, int blocks = 40)
 {

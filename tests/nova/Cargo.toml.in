@@ -1,7 +1,7 @@
 # Copied by run.py into .cache, with the path of Nova filled in. Not part of the product: this
 # program links Nova, which is under GPL-3.0-or-later.
 [package]
-name = "houle-nova"
+name = "luma-nova"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"

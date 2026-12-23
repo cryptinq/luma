@@ -2,7 +2,7 @@
 #include "core/Warp.h"
 #include "plugin/Processor.h"
 
-namespace houle::module
+namespace luma::module
 {
 const char* name (int m)
 {

@@ -2,7 +2,7 @@
 #include "core/Fx.h"
 #include "core/Pages.h"
 
-namespace houle
+namespace luma
 {
 inline V vtanh (V x) noexcept { return { std::tanh (x.l), std::tanh (x.r) }; }
 inline float smooth (float x) noexcept { return x * x * (3 - 2 * x); } // a fade without corners

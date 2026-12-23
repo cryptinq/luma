@@ -2,7 +2,7 @@
 #include "core/Lfo.h"
 #include "core/Math.h"
 
-namespace houle
+namespace luma
 {
 // What can be heard inside a voice, and used to modulate an oscillator.
 enum Node { NodeA, NodeB, NodeC, NodeSub, NodeNoise, NodeFilter1, NodeFilter2, numNodes };

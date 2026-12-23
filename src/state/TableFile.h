@@ -2,10 +2,10 @@
 #include "core/TableImport.h"
 #include <juce_core/juce_core.h>
 
-namespace houle { struct Sound; }
+namespace luma { struct Sound; }
 
 // Wavetables as files. Nothing here belongs to the audio thread; loading may be done on any other.
-namespace houle::state
+namespace luma::state
 {
 struct LoadedTable
 {

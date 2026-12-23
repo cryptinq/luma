@@ -5,7 +5,7 @@
 #include <chrono>
 #include <functional>
 #include <random>
-using namespace houle;
+using namespace luma;
 
 namespace
 {

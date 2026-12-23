@@ -7,7 +7,7 @@
 #if JUCE_MAC
  #include <CoreFoundation/CoreFoundation.h>
 #endif
-using namespace houle;
+using namespace luma;
 
 #if ! JUCE_MAC
 namespace juce::detail { bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages); } // JUCE only offers it with modal loops

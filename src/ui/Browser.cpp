@@ -2,7 +2,7 @@
 #include "plugin/Mix.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 static juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
@@ -104,7 +104,7 @@ Browser::Browser (Ui& u, std::function<void()> c)
     add ("SAVE...", [this] { saveForm(); }, "Saves the present sound as a preset of yours");
     add ("IMPORT...", [this]
     {
-        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*." HOULE_PRESET_EXTENSION ";*.zip");
+        chooser = std::make_unique<juce::FileChooser> ("Import presets or packs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*." LUMA_PRESET_EXTENSION ";*.zip");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [this] (const juce::FileChooser& x) { if (! x.getResults().isEmpty()) importFiles (x.getResults()); });
     }, "Presets or packs. They can also be dropped here");
     add ("EXPORT...", [this] { exportMenu(); }, "Writes a pack: presets of yours in one file, with all they need");
@@ -165,8 +165,8 @@ void Browser::filter()
         for (auto f = e.folder; f.isNotEmpty(); f = f.contains ("/") ? f.upToLastOccurrenceOf ("/", false, false) : juce::String()) folders.addIfNotAlreadyThere (f);
         if (const auto c = text (e.about.category); c.isNotEmpty()) kinds.addIfNotAlreadyThere (c);
     }
-    folders.removeString (HOULE_NAME); folders.sortNatural(); kinds.sortNatural();
-    places = { "All", "Favourites", HOULE_NAME }; places.addArray (folders);
+    folders.removeString (LUMA_NAME); folders.sortNatural(); kinds.sortNatural();
+    places = { "All", "Favourites", LUMA_NAME }; places.addArray (folders);
     categories = { "All" }; categories.addArray (kinds);
     if (inPlace != "*" && ! places.contains (inPlace)) inPlace = {};
     if (! categories.contains (inCategory)) inCategory = {};
@@ -371,7 +371,7 @@ void Browser::saveForm()
     for (auto& x : p.about.tags) t.add (text (x));
     tags.setText (t.joinIntoString (", "), false);
     author.setText (settingsFile().loadFileAsString().trim(), false);
-    folder.setText (inPlace.isNotEmpty() && inPlace != "*" && inPlace != HOULE_NAME ? inPlace : "My presets", false);
+    folder.setText (inPlace.isNotEmpty() && inPlace != "*" && inPlace != LUMA_NAME ? inPlace : "My presets", false);
     saveIt.setButtonText ("SAVE");
     saving = true;
     say ({});
@@ -386,7 +386,7 @@ bool Browser::save (bool replace)
     auto to = state::presetFolder();
     for (auto& part : juce::StringArray::fromTokens (folder.getText().replaceCharacter ('\\', '/'), "/", ""))
         if (const auto x = juce::File::createLegalFileName (part).trimCharactersAtStart (". ").trimCharactersAtEnd (". "); x.isNotEmpty()) to = to.getChildFile (x);
-    to = to.getChildFile (n + "." HOULE_PRESET_EXTENSION);
+    to = to.getChildFile (n + "." LUMA_PRESET_EXTENSION);
     if (to.exists() && ! replace) { say (n + " is already there: click again to replace it"); return false; }
 
     About a;
@@ -406,7 +406,7 @@ bool Browser::save (bool replace)
 }
 
 // --- Files
-bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return juce::File (x).hasFileExtension (HOULE_PRESET_EXTENSION ";zip"); }); }
+bool Browser::isInterestedInFileDrag (const juce::StringArray& f) { return std::any_of (f.begin(), f.end(), [] (auto& x) { return juce::File (x).hasFileExtension (LUMA_PRESET_EXTENSION ";zip"); }); }
 void Browser::filesDropped (const juce::StringArray& names, int, int)
 {
     juce::Array<juce::File> f;
@@ -424,7 +424,7 @@ void Browser::importFiles (const juce::Array<juce::File>& files)
         for (auto& f : files)
         {
             if (f.hasFileExtension ("zip")) { const auto r = state::importPack (f); added += r.added; kept += r.kept; if (r.error.isNotEmpty()) errors.add (r.error); continue; }
-            if (! f.hasFileExtension (HOULE_PRESET_EXTENSION)) continue;
+            if (! f.hasFileExtension (LUMA_PRESET_EXTENSION)) continue;
             Sound s;
             juce::StringArray missing;
             if (const auto r = state::loadPreset (f, s, missing); r.failed()) { errors.add (r.getErrorMessage()); continue; }

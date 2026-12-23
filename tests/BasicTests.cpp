@@ -1,6 +1,6 @@
 #include "Helpers.h"
 #include "plugin/Processor.h"
-using namespace houle;
+using namespace luma;
 
 TEST_CASE ("Parameters: identifiers are unique and text goes both ways", "[quick]")
 {

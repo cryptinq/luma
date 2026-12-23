@@ -5,7 +5,7 @@
 #include "state/Preferences.h"
 #include "ui/Theme.h"
 
-namespace houle
+namespace luma
 {
 class Ui;
 

@@ -4,7 +4,7 @@
 #include <array>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 constexpr int kFxSlots = 32, kRacks = 3;         // modules in a sound, whatever the rack
 

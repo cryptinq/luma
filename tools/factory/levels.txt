@@ -1,4 +1,4 @@
-# Written by houle-factory: the volume that brings each preset to the same level, in dB.
+# Written by luma-factory: the volume that brings each preset to the same level, in dB.
 Low Water ; -10.0
 Keel Growl ; -2.3
 Rubber Band ; -4.7

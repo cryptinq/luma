@@ -4,7 +4,7 @@
 #include "core/Math.h"
 #include <numeric>
 
-namespace houle::table
+namespace luma::table
 {
 namespace
 {

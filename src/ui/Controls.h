@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/Ui.h"
 
-namespace houle
+namespace luma
 {
 // The project's knob: a disc in which a level rises and falls, like the water in a tide gauge.
 // Each modulation is a coloured band on the rim, between the two levels it goes through.

@@ -5,7 +5,7 @@
 #include "ui/Effects.h"
 #include "ui/TableEditor.h"
 
-namespace houle
+namespace luma
 {
 // Everything is laid out on a fixed canvas, then scaled as a whole from 75 to 200 %.
 class Content final : public juce::Component

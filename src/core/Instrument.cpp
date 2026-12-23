@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <set>
 
-namespace houle
+namespace luma
 {
 // From 1 to 0, most of the way at once; exactly 0 at the end.
 static float fall (double x) noexcept { static const float last = std::exp (-5.0f); return x >= 1 ? 0.0f : x <= 0 ? 1.0f : (std::exp (float (-5 * x)) - last) / (1 - last); }

@@ -4,17 +4,17 @@
 #include "core/Filter.h"
 
 // "distortion,delay": these effects in the main rack, with their usual settings.
-inline bool addEffects (houle::Processor& p, const juce::String& names)
+inline bool addEffects (luma::Processor& p, const juce::String& names)
 {
     for (auto& n : juce::StringArray::fromTokens (names, ",", ""))
-        if (const int t = houle::findFxType (n.trim().toStdString()); t < 0 || houle::module::addEffect (p, 0, t) < 0) return false;
+        if (const int t = luma::findFxType (n.trim().toStdString()); t < 0 || luma::module::addEffect (p, 0, t) < 0) return false;
     return true;
 }
 
 // Sounds made for the tests, by name. Every render that uses them is reproducible.
-inline bool makeSound (houle::Processor& p, const juce::String& name)
+inline bool makeSound (luma::Processor& p, const juce::String& name)
 {
-    using namespace houle;
+    using namespace luma;
     const auto put = [&] (int i, float real) { p.setParam (i, registry()[size_t (i)].toNorm (real)); };
     if (name == "init") return true;
     if (name == "samples") // a recording cut in slices, one that loops, and an instrument with zones

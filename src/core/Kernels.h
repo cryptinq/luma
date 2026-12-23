@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace houle
+namespace luma
 {
 // Inner loops with explicit SIMD. The best version for the processor is chosen at run time.
 struct Kernels

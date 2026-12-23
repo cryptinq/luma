@@ -5,8 +5,8 @@ Nova n'a pas été modifié. Chaque défaut est décrit pour être corrigé de s
 ## N11 : la sortie MIDI d'un instrument est perdue
 
 **Étapes.**
-1. Piste 1 : Houle, arpégiateur en marche avec sa sortie MIDI, un accord tenu.
-2. Piste 2 : Houle, son court, entrée MIDI = piste 1, écoute de l'entrée activée.
+1. Piste 1 : Luma, arpégiateur en marche avec sa sortie MIDI, un accord tenu.
+2. Piste 2 : Luma, son court, entrée MIDI = piste 1, écoute de l'entrée activée.
 3. Lecture.
 
 `python tools/verify.py --nova` joue ce scénario (`tests/nova/run.py`, N11).
@@ -15,7 +15,7 @@ Nova n'a pas été modifié. Chaque défaut est décrit pour être corrigé de s
 
 **Obtenu.** La piste 2 reçoit l'accord du clip de la piste 1, tel qu'il est écrit. L'arpège n'arrive jamais.
 
-**Le même scénario dans un autre hôte.** `houle-host --to` (hôte JUCE de ce dépôt) relie la sortie MIDI du premier plugin à l'entrée du second, avec le même fichier VST3 et les mêmes sons. Les notes y tombent sur la grille ; la mesure est affichée sur la ligne N11 de `verify.py`.
+**Le même scénario dans un autre hôte.** `luma-host --to` (hôte JUCE de ce dépôt) relie la sortie MIDI du premier plugin à l'entrée du second, avec le même fichier VST3 et les mêmes sons. Les notes y tombent sur la grille ; la mesure est affichée sur la ligne N11 de `verify.py`.
 
 **Cause probable** (lecture du code, sans y toucher).
 - `vst3-host` recueille bien les événements de sortie (`take_output_events`), mais rien ne les lit dans `crates/`.

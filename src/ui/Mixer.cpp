@@ -1,6 +1,6 @@
 #include "ui/Mixer.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 

@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-namespace houle
+namespace luma
 {
 // Where each key sounds, from Scala files. Pitches are in semitones: 69 is the A of the reference, 440 Hz.
 struct Tuning

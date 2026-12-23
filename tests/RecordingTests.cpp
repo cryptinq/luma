@@ -12,7 +12,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <random>
 #include <thread>
-using namespace houle;
+using namespace luma;
 
 namespace
 {
@@ -59,7 +59,7 @@ void writeWav (const juce::File& f, const Sample& s, int loopStart = -1, int loo
 }
 struct Home
 {
-    juce::File at = juce::File::createTempFile ("houle");
+    juce::File at = juce::File::createTempFile ("luma");
     UserFolder user { at };
     Home() { at.createDirectory(); }
     ~Home() { at.deleteRecursively(); }
@@ -519,7 +519,7 @@ TEST_CASE ("Recordings of an instrument that are elsewhere: same names, kept in 
     { Zone z; z.sample = made ("long", 48000, 180, sine (300)); large->zones.push_back (z); }
     s.patch.recordings[0].instrument = large;
     state::Extras y; juce::MemoryBlock project; state::write (s, y, project);
-    const auto preset = home.at.getChildFile ("Presets/Large.houle"); REQUIRE (state::savePreset (preset, s, true).wasOk());
+    const auto preset = home.at.getChildFile ("Presets/Large.luma"); REQUIRE (state::savePreset (preset, s, true).wasOk());
     CHECK (preset.getSize() > juce::int64 (project.getSize()) + 1000000);
     REQUIRE (home.at.getChildFile ("Set").deleteRecursively());
     Sound u; juce::StringArray missing; REQUIRE (state::loadPreset (preset, u, missing).wasOk()); CHECK (missing.isEmpty()); CHECK (u.patch.recordings[0].instrument->zones.size() == 3); CHECK (u.patch.recordings[0].instrument->ignored == found.instrument->ignored);

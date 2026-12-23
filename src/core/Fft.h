@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // Plain radix-2 transform in double precision, for analysis and table preparation. Not for the audio thread.
 class Fft

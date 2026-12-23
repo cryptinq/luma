@@ -1,7 +1,7 @@
 #include "core/Kernels.h"
 #if defined(__SSE2__) || defined(_M_X64)
  #include <emmintrin.h>
- #define HOULE_X86 1
+ #define LUMA_X86 1
  #if defined(_MSC_VER)
   #include <intrin.h>
  #endif
@@ -11,12 +11,12 @@
  #error "SSE2 or NEON is required"
 #endif
 
-namespace houle
+namespace luma
 {
 namespace base
 {
 constexpr int W = 4;
-#if HOULE_X86
+#if LUMA_X86
 using V = __m128; using I = __m128i;
 static inline V set1 (float x) { return _mm_set1_ps (x); }
 static inline I seti (uint32_t x) { return _mm_set1_epi32 (int (x)); }
@@ -69,7 +69,7 @@ static inline void gather4 (const float* p, I idx, V& a, V& b, V& c, V& d)
 const Kernels& baseKernels() noexcept
 {
     static const Kernels k { base::readRow, base::readRows, base::pan,
-#if HOULE_X86
+#if LUMA_X86
         "SSE2" };
 #else
         "NEON" };
@@ -77,7 +77,7 @@ const Kernels& baseKernels() noexcept
     return k;
 }
 
-#if HOULE_X86
+#if LUMA_X86
 const Kernels& avx2Kernels() noexcept;
 static bool hasAvx2() noexcept
 {

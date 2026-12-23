@@ -1,4 +1,4 @@
-# Houle
+# Luma
 
 [English](README.md)
 
@@ -23,9 +23,9 @@ L'interface et le [guide](docs/GUIDE.md) sont en anglais. Les changements sont d
 
 Les fichiers se vérifient avec les sommes de `SHA256SUMS-*.txt`. Rien n'est signé pour l'instant.
 
-**Windows 10 ou plus récent (x64).** Lance `Houle-…-Windows.exe`. Le plug-in va dans `C:\Program Files\Common Files\VST3`. Windows peut afficher un avertissement bleu, car le programme n'est pas signé : *Informations complémentaires*, puis *Exécuter quand même*. Sans l'installateur, ouvre le zip et copie `Houle.vst3` dans ce dossier.
+**Windows 10 ou plus récent (x64).** Lance `Luma-…-Windows.exe`. Le plug-in va dans `C:\Program Files\Common Files\VST3`. Windows peut afficher un avertissement bleu, car le programme n'est pas signé : *Informations complémentaires*, puis *Exécuter quand même*. Sans l'installateur, ouvre le zip et copie `Luma.vst3` dans ce dossier.
 
-**macOS 11 ou plus récent (Apple Silicon et Intel).** Ouvre `Houle-…-macOS.pkg`. macOS le bloque la première fois : ouvre *Réglages Système → Confidentialité et sécurité* et choisis *Ouvrir quand même*. Le plug-in va dans `/Library/Audio/Plug-Ins/VST3`. Si ton logiciel le refuse encore, lance `sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Houle.vst3`.
+**macOS 11 ou plus récent (Apple Silicon et Intel).** Ouvre `Luma-…-macOS.pkg`. macOS le bloque la première fois : ouvre *Réglages Système → Confidentialité et sécurité* et choisis *Ouvrir quand même*. Le plug-in va dans `/Library/Audio/Plug-Ins/VST3`. Si ton logiciel le refuse encore, lance `sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Luma.vst3`.
 
 **Linux (x86-64, glibc 2.35 ou plus récente : Ubuntu 22.04, Debian 12, Fedora 36).** Extrais l'archive et lance `./install.sh` : le plug-in va dans `~/.vst3`, l'application dans `~/.local/bin`. `./install.sh --remove` les enlève. Tes presets ne sont jamais touchés.
 

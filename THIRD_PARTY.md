@@ -1,6 +1,6 @@
 # Third-party software
 
-Written by `tools/licences.py`. What Houle contains and was not written for it.
+Written by `tools/licences.py`. What Luma contains and was not written for it.
 
 | Part | Licence |
 |---|---|

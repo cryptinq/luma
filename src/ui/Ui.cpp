@@ -2,7 +2,7 @@
 #include "state/ModuleFile.h"
 #include "core/Stop.h"
 
-namespace houle
+namespace luma
 {
 Live::Live (Ui& u) : ui (u) { u.live.push_back (this); }
 Live::~Live() { ui.live.erase (std::remove (ui.live.begin(), ui.live.end(), this), ui.live.end()); }
@@ -216,7 +216,7 @@ void addPresets (Ui& ui, juce::PopupMenu& m, const juce::File& folder, juce::Com
             const auto n = juce::File::createLegalFileName (ui.question->getTextEditorContents ("name").trim()).trimCharactersAtEnd (". ");
             ui.question->setVisible (false);
             if (answer == 0 || n.isEmpty() || c == nullptr) return;
-            const auto f = folder.getChildFile (n + "." HOULE_PRESET_EXTENSION);
+            const auto f = folder.getChildFile (n + "." LUMA_PRESET_EXTENSION);
             if (f.exists()) { tell (ui, "\"" + n + "\" is already there: choose another name", *c); return; }
             if (const auto r = save (f); r.failed()) tell (ui, r.getErrorMessage(), *c);
         }), false);

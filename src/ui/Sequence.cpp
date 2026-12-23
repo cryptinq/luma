@@ -3,7 +3,7 @@
 #include "state/ModuleFile.h"
 #include "state/Factory.h"
 
-namespace houle
+namespace luma
 {
 using namespace P;
 using juce::Justification;
@@ -780,7 +780,7 @@ struct ClipPage::Midi final : juce::Button
         const auto& c = page.roll().clip();
         const auto name = juce::File::createLegalFileName (c.name.empty() ? "Clip " + juce::String (page.slot + 1) : nameOf (c.name)).trimCharactersAtEnd (". ");
         // The host reads it after the drop: the folder is emptied at the next drag.
-        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (HOULE_NAME " clips");
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (LUMA_NAME " clips");
         folder.deleteRecursively();
         const auto f = folder.getChildFile ((name.isEmpty() ? "Clip " + juce::String (page.slot + 1) : name) + ".mid");
         if (const auto r = state::writeMidi (f, c); r.failed()) { tell (page.ui, r.getErrorMessage(), *this); return; }

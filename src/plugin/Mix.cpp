@@ -1,7 +1,7 @@
 #include "plugin/Mix.h"
 #include "state/Audition.h"
 
-namespace houle::mix
+namespace luma::mix
 {
 namespace
 {

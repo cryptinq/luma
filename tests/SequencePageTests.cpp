@@ -4,7 +4,7 @@
 #include "plugin/Processor.h"
 #include "state/ClipFile.h"
 #include "ui/Editor.h"
-using namespace houle;
+using namespace luma;
 
 template <typename T> static T* find (juce::Component& c)
 {

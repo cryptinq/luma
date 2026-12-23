@@ -7,7 +7,7 @@
 #   > source destination amount [* second source]        ~amount: both ways
 #   macro Name : destination amount ; ...                vel AMOUNT: loudness by velocity
 #   any other line: settings by their identifier
-# The line "level" is written by houle-factory, which measures each preset.
+# The line "level" is written by luma-factory, which measures each preset.
 
 = Low Water ; Bass ; deep, round, sub ; Plain and heavy. Macro 1 opens it.
 a Under the Keel ; level 80% ; phase_random 0%
@@ -3425,7 +3425,7 @@ macro Wind : noise.level 35%
 macro Hall : fx2.mix 40%
 
 = Ship of Theseus ; Texture ; evolving, organic, long ; By the time you listen again, nothing is the same.
-a Houle ; position 0% ; level 54% ; unison 3 ; detune 14%
+a Luma ; position 0% ; level 54% ; unison 3 ; detune 14%
 b Three Bodies ; position 20% ; octave -1 ; level 30%
 f1 lp12 ; cutoff 1.8 kHz ; resonance 12%
 f2 notch12 ; cutoff 900 Hz ; on on

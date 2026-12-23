@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/Panels.h"
 
-namespace houle
+namespace luma
 {
 // A strip for each source, filter, bus, then what is not processed and the main mix.
 class MixPage final : public juce::Component

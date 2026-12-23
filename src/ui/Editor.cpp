@@ -2,7 +2,7 @@
 #include "state/SampleFile.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 static const char* const pageNames[] = { "OSC", "MIX", "FX", "ARP", "CLIP", "MATRIX", "GLOBAL" };
 
@@ -75,7 +75,7 @@ struct Content::TakeHandle final : juce::Button, Live
         dragged = true;
         // A name of its own each time: the project of the host keeps reading the file it was given.
         const auto name = juce::File::createLegalFileName (juce::String::fromUTF8 (ui.patch().name.c_str())).trimCharactersAtEnd (". ");
-        const auto f = state::userFolder().getChildFile ("Takes").getNonexistentChildFile ((name.isEmpty() ? juce::String (HOULE_NAME) : name) + juce::Time::getCurrentTime().formatted (" %Y-%m-%d %H.%M.%S"), ".wav");
+        const auto f = state::userFolder().getChildFile ("Takes").getNonexistentChildFile ((name.isEmpty() ? juce::String (LUMA_NAME) : name) + juce::Time::getCurrentTime().formatted (" %Y-%m-%d %H.%M.%S"), ".wav");
         if (const auto r = write (f); r.failed()) { tell (ui, r.getErrorMessage(), *this); return; }
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
     }
@@ -95,7 +95,7 @@ struct Content::TakeHandle final : juce::Button, Live
 
 Content::Content (Processor& p) : ui (p, *this)
 {
-    setWantsKeyboardFocus (true); setTitle ("Houle");
+    setWantsKeyboardFocus (true); setTitle ("Luma");
     undo = std::make_unique<Push> ("UNDO", [&p] { p.undo(); }, "Undo");
     redo = std::make_unique<Push> ("REDO", [&p] { p.redo(); }, "Redo");
     init = std::make_unique<Push> ("INIT", [&p] { p.initialise(); }, "Start again from an empty sound");
@@ -173,7 +173,7 @@ void Content::paint (juce::Graphics& g)
     g.fillRect (0, 0, width, 48);
     g.setColour (theme::text);
     g.setFont (theme::label (22, true));
-    g.drawText (juce::String (HOULE_NAME).toLowerCase(), 14, 0, 90, 48, juce::Justification::centredLeft);
+    g.drawText (juce::String (LUMA_NAME).toLowerCase(), 14, 0, 90, 48, juce::Justification::centredLeft);
 }
 void Content::resized()
 {

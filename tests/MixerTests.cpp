@@ -3,8 +3,8 @@
 #include "plugin/Modules.h"
 #include <functional>
 #include <random>
-using namespace houle;
-using namespace houle::FxP;
+using namespace luma;
+using namespace luma::FxP;
 using Setup = std::function<void (Engine&, Patch&)>;
 
 static void put (Engine& e, int i, float real) { e.setParam (i, e.info (i).toNorm (real)); }
@@ -286,7 +286,7 @@ TEST_CASE ("click_mixer", "[quick]")
     };
     double worst = -300;
     std::string where;
-    const auto look = [&] (const std::string& name, const std::function<void (Engine&, Patch&, int)>& f) { const double d = top (f); if (std::getenv ("HOULE_VERBOSE")) std::printf ("%-28s %7.1f\n", name.c_str(), d); if (d > worst) { worst = d; where = name; } };
+    const auto look = [&] (const std::string& name, const std::function<void (Engine&, Patch&, int)>& f) { const double d = top (f); if (std::getenv ("LUMA_VERBOSE")) std::printf ("%-28s %7.1f\n", name.c_str(), d); if (d > worst) { worst = d; where = name; } };
     const auto flip = [&] (int param, float a, float b, const Setup& start = {}) { look (registry()[size_t (param)].id, [=] (Engine& e, Patch& p, int i) { if (i == 0) { if (start) start (e, p); put (e, param, a); } if (i % 40 == 20) put (e, param, i % 80 == 20 ? b : a); }); };
     for (int to = P::ToBus1; to <= P::Nowhere; ++to) flip (P::strip (0, P::StripOut), 0, float (to));
     flip (P::strip (0, P::StripAmount), 1, 0.3f); flip (P::strip (0, P::StripDirect), 0, 1);

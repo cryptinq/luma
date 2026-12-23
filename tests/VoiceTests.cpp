@@ -1,7 +1,7 @@
 #include "Helpers.h"
 #include "engine/Patch.h"
 #include <catch2/catch_approx.hpp>
-using namespace houle;
+using namespace luma;
 
 // An engine played by hand, block after block.
 struct Hands

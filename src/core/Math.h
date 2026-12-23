@@ -9,7 +9,7 @@
  #include <immintrin.h>
 #endif
 
-namespace houle
+namespace luma
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kTick = 16; // modulation step, in samples at the host's rate

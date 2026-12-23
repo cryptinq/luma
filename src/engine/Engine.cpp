@@ -2,7 +2,7 @@
 #include "params/Registry.h"
 #include <cstring>
 
-namespace houle
+namespace luma
 {
 using namespace P;
 
@@ -27,7 +27,7 @@ struct Glide // a controller: two poles, so that a jump has no edge
 struct Engine::Motion
 {
     Envelope env[numEnvs];
-    houle::Lfo lfo[numLfos];
+    luma::Lfo lfo[numLfos];
     double glide = 1; // 0 -> 1
     double age = 0;   // since the note began, seconds
     float fade = 1;   // stolen: goes down to 0 within a few milliseconds
@@ -57,7 +57,7 @@ struct Engine::Motion
 };
 struct Engine::Shared
 {
-    houle::Lfo lfo[numLfos];
+    luma::Lfo lfo[numLfos];
     Glide wheel, pressure, bend, expression[1 + kNumExpressions];
     // The mixer: where each strip goes, whether it is heard; the same for the buses and the four mixes.
     Glide place[numStrips][numMixes], open[numStrips], busPlace[2][busPlaces], mixOpen[numMixes];
@@ -121,7 +121,7 @@ struct Engine::Voice
     uint64_t born = 0, released = 0;
     float gain = 0, dgain = 0;   // amplitude of the voice
     bool dying = false;
-    houle::Filter filter[numFilters];
+    luma::Filter filter[numFilters];
     struct Ramp { float v = 0, d = 0; void to (float x, float k, bool snap) noexcept { if (snap) { v = x; d = 0; } else d = (x - v) * k; } float next() noexcept { return v += d; } };
     Ramp send[numSources][numFilters];           // to each filter
     Ramp to[numStrips][numMixes];                // to each mix
@@ -249,7 +249,7 @@ void Engine::collect()
 void Engine::prepare (double sr)
 {
     rate = sr;
-    const size_t each = houle::Filter::memoryNeeded (rate * 4);
+    const size_t each = luma::Filter::memoryNeeded (rate * 4);
     filterMemory.assign (each * size_t (maxVoices * numFilters), 0.0f);
     racks.prepare (rate);
     oversampling = 0; // everything is prepared again
@@ -505,7 +505,7 @@ LfoSettings Engine::lfoSettings (int l, const float* v) const noexcept
     return s;
 }
 
-void Engine::advanceLfo (houle::Lfo& o, int l, const float* v, int n, int ahead) noexcept
+void Engine::advanceLfo (luma::Lfo& o, int l, const float* v, int n, int ahead) noexcept
 {
     auto s = lfoSettings (l, v);
     const float* p = v + lfo (l, 0);

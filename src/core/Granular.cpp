@@ -1,7 +1,7 @@
 #include "core/Granular.h"
 #include <array>
 
-namespace houle
+namespace luma
 {
 static std::array<std::array<GrainWindow, GrainWindow::amounts>, GrainWindow::Count>& windows()
 {

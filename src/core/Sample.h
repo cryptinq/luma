@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 // A stereo recording, kept at several rates (each half of the one before) so that it can be read
 // fast without aliasing.
@@ -24,7 +24,7 @@ public:
     static const std::vector<const char*>& noiseNames();
     static std::shared_ptr<const Sample> noise (int index);
 
-    // Those that Houle computes live as long as a sound uses them: all together they would take 90 MB. The steps of undo
+    // Those that Luma computes live as long as a sound uses them: all together they would take 90 MB. The steps of undo
     // keep light(), which says how to make them again, exactly the same; whole() gives them back. The others stay as they are.
     static std::shared_ptr<const Sample> computed (std::shared_ptr<const Sample>, std::function<std::shared_ptr<const Sample>()> again);
     static std::shared_ptr<const Sample> light (const std::shared_ptr<const Sample>& s) { return s && s->brief ? s->brief : s; }

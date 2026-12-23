@@ -4,7 +4,7 @@
 #include "ui/Editor.h"
 #include "ui/Theme.h"
 #include <set>
-using namespace houle;
+using namespace luma;
 
 static double light (juce::Colour c)
 {

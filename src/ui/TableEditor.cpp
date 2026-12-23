@@ -2,7 +2,7 @@
 #include "core/Formula.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 static constexpr int N = kFrameSize;

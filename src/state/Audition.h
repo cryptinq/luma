@@ -8,7 +8,7 @@
 
 // A sound played to nobody: two single notes, a chord, then what remains of them. It tells the level of
 // a sound, and whether it is one. Never on the audio thread.
-namespace houle::audition
+namespace luma::audition
 {
 struct Way { int macro = -1; float wheel = 0, velocity = 1; }; // a macro turned all the way, the wheel, softer notes
 struct Heard

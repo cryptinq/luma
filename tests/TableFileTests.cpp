@@ -8,7 +8,7 @@
 #include "ui/Editor.h"
 #include <catch2/catch_approx.hpp>
 #include <random>
-using namespace houle;
+using namespace luma;
 using table::Frames;
 static constexpr int N = kFrameSize;
 
@@ -525,7 +525,7 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     // "Loading..." stays until the table is there, whatever is drawn meanwhile.
     panel->stepTable (1); o.editor.frame(); if (o.now() == basic) CHECK (name->getButtonText() == "Loading...");
     REQUIRE (wait (o, [&] { return o.now() != basic; })); go (-1); CHECK (o.now() == basic);
-    std::vector<Frames> ours; // those that come with Houle are first
+    std::vector<Frames> ours; // those that come with Luma are first
     for (auto& t : factory::tables()) ours.push_back (factory::table (t.name)->source());
     for (auto& t : ours) CHECK (go (1) == t);
     CHECK (go (1) == a); CHECK (go (1) == b);
@@ -601,7 +601,7 @@ TEST_CASE ("What loads arrives where it was asked for, even out of sight", "[qui
     end(); CHECK (o.p.patch().fx.slots[0].impulse->name() == "long");
 
     // Adding the effect is undone before its response has come: nothing is written there, and it can be redone.
-    const Sound withPreset = o.p.sound(); const auto kept = state::moduleFolder (module::Fx1, FxKind::Convolution).getChildFile ("Kept.houle"); REQUIRE (state::saveModule (kept, withPreset, module::Fx1).wasOk());
+    const Sound withPreset = o.p.sound(); const auto kept = state::moduleFolder (module::Fx1, FxKind::Convolution).getChildFile ("Kept.luma"); REQUIRE (state::saveModule (kept, withPreset, module::Fx1).wasOk());
     for (int way : { 0, 1, 2 }) // a response; the same, then another effect in the same place; a preset of the module
     {
         CAPTURE (way); o.p.initialise(); ui.showRack (0); o.editor.frame();

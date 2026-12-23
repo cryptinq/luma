@@ -6,7 +6,7 @@
 
 #include "core/Pages.h"
 
-namespace houle
+namespace luma
 {
 // An impulse response cut into parts and transformed, for one rate. Heavy to make: never on the audio thread.
 // The first part is computed sample by sample, so nothing comes late; then the parts grow.

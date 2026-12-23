@@ -6,7 +6,7 @@
 #include "ui/Movement.h"
 #include "state/TableFile.h"
 #include "UserFolder.h"
-using namespace houle;
+using namespace luma;
 
 TEST_CASE ("Editor: opens at its normal size, then remembers the one that was chosen", "[quick]")
 {
@@ -561,7 +561,7 @@ TEST_CASE ("The four drawn filters: elements added, dragged, changed, removed", 
 
 TEST_CASE ("An impulse response dropped on the convolution", "[quick]")
 {
-    const auto folder = juce::File::createTempFile ("houle");
+    const auto folder = juce::File::createTempFile ("luma");
     const UserFolder mine (folder);
     Processor p;
     p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);

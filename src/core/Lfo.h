@@ -3,7 +3,7 @@
 #include <array>
 #include <vector>
 
-namespace houle
+namespace luma
 {
 struct ShapePoint { float x = 0, y = 0, curve = 0; }; // curve bends the segment that starts here, -1 .. 1
 

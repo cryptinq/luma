@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <string>
 
-namespace houle
+namespace luma
 {
 // Numbers with a point, whatever the language of the program that hosts us: strtod and printf follow it.
 // Reads as strtod does: *end is where the number stops, and is `s` when there is none.

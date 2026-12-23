@@ -1,7 +1,7 @@
 #include "plugin/Locks.h"
 #include "plugin/Processor.h"
 
-namespace houle::module
+namespace luma::module
 {
 const char* lockName (int m) { return m == Effects ? "Effects" : m == Clips ? "Clips" : m == Arpeggiator ? "Arpeggiator" : name (m); }
 int lockOfModule (int m) { return m < Arp1 ? m : m < Clip1 ? int (Arpeggiator) : m < Fx1 ? int (Clips) : int (Effects); }

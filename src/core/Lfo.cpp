@@ -1,7 +1,7 @@
 #include "core/Lfo.h"
 #include "core/Envelope.h"
 
-namespace houle
+namespace luma
 {
 float Shape::at (float x) const
 {

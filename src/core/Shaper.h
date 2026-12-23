@@ -1,7 +1,7 @@
 #pragma once
 #include "core/Math.h"
 
-namespace houle
+namespace luma
 {
 // Waveshapers, shared by the warps and the distortion effect. All of them are bounded to about
 // [-1, 1]. The gain is applied before.

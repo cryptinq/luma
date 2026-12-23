@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <new>
 #if defined(__linux__) && ! defined(__SANITIZE_ADDRESS__) && ! defined(__SANITIZE_THREAD__)
- #define HOULE_HOOK_LIBC 1
+ #define LUMA_HOOK_LIBC 1
  #include <dlfcn.h>
  #include <pthread.h>
 #endif
@@ -15,10 +15,10 @@ static void note() noexcept { if (depth > 0) count.fetch_add (1, std::memory_ord
 
 AudioThreadScope::AudioThreadScope() { ++depth; }
 AudioThreadScope::~AudioThreadScope() { --depth; }
-static const bool watched = [] { houle::pagesWatch = note; return true; }(); // what goes straight to the system
+static const bool watched = [] { luma::pagesWatch = note; return true; }(); // what goes straight to the system
 int AudioThreadScope::violations() { return count.load(); }
 
-#if HOULE_HOOK_LIBC
+#if LUMA_HOOK_LIBC
 // glibc: every allocation goes through these, C++ or not.
 extern "C"
 {

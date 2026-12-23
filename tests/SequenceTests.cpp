@@ -7,7 +7,7 @@
 #include <map>
 #include <random>
 #include <set>
-using namespace houle;
+using namespace luma;
 
 // The arpeggiator, the clips and what the keyboard does to the notes. What is checked is mostly the MIDI output,
 // which tells everything that goes to the voices, to the sample.
@@ -507,7 +507,7 @@ TEST_CASE ("Clips and arpeggios in files, copies and locks", "[quick]")
     module::initialise (p, module::Clip1 + 4); CHECK (p.patch().score.clips[4]->blank());
     p.undo(); CHECK (*p.patch().score.clips[4] == c);
 
-    const auto file = juce::File::createTempFile (".houle");
+    const auto file = juce::File::createTempFile (".luma");
     CHECK (state::saveBank (file, p.sound(), true).wasOk());
     Processor q; juce::StringArray missing; CHECK (state::loadBank (file, q, true, missing).wasOk()); CHECK (*q.patch().score.clips[1] == c); CHECK (*q.patch().score.patterns[0] == *Score::plainPattern());
     state::clearBank (q, true); CHECK (q.patch().score.clips[1]->blank());

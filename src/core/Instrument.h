@@ -3,7 +3,7 @@
 #include <functional>
 #include <map>
 
-namespace houle
+namespace luma
 {
 // Envelope of a zone, in seconds. What it is worth at any time is worked out directly: nothing to remember.
 struct ZoneEnvelope

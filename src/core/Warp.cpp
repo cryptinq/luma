@@ -1,7 +1,7 @@
 #include "core/Warp.h"
 #include "core/Shaper.h"
 
-namespace houle
+namespace luma
 {
 static const WarpInfo table[] = {
     { "off", "Off", "", "", 0 },
@@ -15,12 +15,12 @@ static const WarpInfo table[] = {
     { "tube", "Tube", "Distortion", "", 0 }, { "soft", "Soft", "Distortion", "", 0 }, { "hard", "Hard", "Distortion", "", 0 }, { "diode", "Diode", "Distortion", "", 0 },
     { "fold", "Fold", "Distortion", "", 0 }, { "sine_fold", "Sine Fold", "Distortion", "", 0 }, { "rectify", "Rectify", "Distortion", "", 0 }, { "lopsided", "Lopsided", "Distortion", "", 0 },
     { "downsample", "Downsample", "Distortion", "", 0 },
-#define HOULE_NODES(kind, Name) \
+#define LUMA_NODES(kind, Name) \
     { kind "_a", Name " (Osc A)", Name, "", 0 }, { kind "_b", Name " (Osc B)", Name, "", 0 }, { kind "_c", Name " (Osc C)", Name, "", 0 }, { kind "_sub", Name " (Sub)", Name, "", 0 }, \
     { kind "_noise", Name " (Noise)", Name, "", 0 }, { kind "_filter1", Name " (Filter 1)", Name, "", 0 }, { kind "_filter2", Name " (Filter 2)", Name, "", 0 }
-    HOULE_NODES ("fm", "FM"), HOULE_NODES ("pd", "PD"), HOULE_NODES ("am", "AM"), HOULE_NODES ("rm", "RM"),
+    LUMA_NODES ("fm", "FM"), LUMA_NODES ("pd", "PD"), LUMA_NODES ("am", "AM"), LUMA_NODES ("rm", "RM"),
     { "spec_bend", "Spectral Bend +/-", "Spectral", "", 0.5f }, { "spec_shift", "Spectral Shift", "Spectral", "", 0.5f }, { "spec_smear", "Smear", "Spectral", "", 0 }, { "spec_gate", "Spectral Gate", "Spectral", "", 0 }
-#undef HOULE_NODES
+#undef LUMA_NODES
 };
 static_assert (sizeof table / sizeof *table == WarpMode::Count);
 const WarpInfo& warpInfo (int m) { return table[m >= 0 && m < WarpMode::Count ? m : 0]; }

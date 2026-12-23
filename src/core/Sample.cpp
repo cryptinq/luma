@@ -4,7 +4,7 @@
 #include <array>
 #include <functional>
 
-namespace houle
+namespace luma
 {
 std::shared_ptr<const Sample> Sample::computed (std::shared_ptr<const Sample> s, std::function<std::shared_ptr<const Sample>()> again)
 {

@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace houle
+namespace luma
 {
 namespace
 {

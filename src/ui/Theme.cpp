@@ -1,7 +1,7 @@
 #include "ui/Theme.h"
-#include "HouleAssets.h"
+#include "LumaAssets.h"
 
-namespace houle::theme
+namespace luma::theme
 {
 static juce::Typeface::Ptr face (int which)
 {

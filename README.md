@@ -1,4 +1,4 @@
-# Houle
+# Luma
 
 [Français](README.fr.md)
 
@@ -29,9 +29,9 @@ The [user guide](docs/GUIDE.md) says how to use it in a few minutes. Changes are
 
 Files are checked with the sums of `SHA256SUMS-*.txt`. Nothing is signed for now.
 
-**Windows 10 or later (x64).** Run `Houle-…-Windows.exe`. It puts the plug-in in `C:\Program Files\Common Files\VST3`. Windows may show a blue warning, since the program is not signed: *More info*, then *Run anyway*. Without the installer, open the zip and copy `Houle.vst3` to that folder.
+**Windows 10 or later (x64).** Run `Luma-…-Windows.exe`. It puts the plug-in in `C:\Program Files\Common Files\VST3`. Windows may show a blue warning, since the program is not signed: *More info*, then *Run anyway*. Without the installer, open the zip and copy `Luma.vst3` to that folder.
 
-**macOS 11 or later (Apple Silicon and Intel).** Open `Houle-…-macOS.pkg`. macOS blocks it the first time, since it is not notarised: open *System Settings → Privacy & Security* and choose *Open Anyway*. The plug-in goes to `/Library/Audio/Plug-Ins/VST3`. If your music software still refuses it, run `sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Houle.vst3`.
+**macOS 11 or later (Apple Silicon and Intel).** Open `Luma-…-macOS.pkg`. macOS blocks it the first time, since it is not notarised: open *System Settings → Privacy & Security* and choose *Open Anyway*. The plug-in goes to `/Library/Audio/Plug-Ins/VST3`. If your music software still refuses it, run `sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Luma.vst3`.
 
 **Linux (x86-64, glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36).** Extract the archive and run `./install.sh`: the plug-in goes to `~/.vst3`, the application to `~/.local/bin`. `./install.sh --remove` takes them away. Your presets are never touched.
 
@@ -57,7 +57,7 @@ cmake --build build
 python tools/verify.py --quick
 ```
 
-The results are in `build/Houle_artefacts/Release`. `python tools/package.py` makes the installers for the current system. `tools/render` plays a preset to a WAV file without any host, `tools/shot` draws the interface to a picture.
+The results are in `build/Luma_artefacts/Release`. `python tools/package.py` makes the installers for the current system. `tools/render` plays a preset to a WAV file without any host, `tools/shot` draws the interface to a picture.
 
 - `src/core`, `src/engine`, `src/params`: the sound, in plain C++, without JUCE.
 - `src/state`, `src/plugin`, `src/ui`: files, plug-in, interface.

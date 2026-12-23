@@ -1,7 +1,7 @@
 #pragma once
 #include "core/Recording.h"
 
-namespace houle
+namespace luma
 {
 struct GrainWindow
 {

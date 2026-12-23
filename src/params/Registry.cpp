@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include <unordered_map>
 
-namespace houle
+namespace luma
 {
 float ParamInfo::toReal (float n) const noexcept
 {

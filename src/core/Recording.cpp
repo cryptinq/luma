@@ -2,7 +2,7 @@
 #include "core/Fft.h"
 #include <cctype>
 
-namespace houle
+namespace luma
 {
 void RecordingOsc::start (float from, float random, Random& rnd, bool rising) noexcept
 {

@@ -5,7 +5,7 @@
 #include "state/State.h"
 #include "ui/Curves.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 using namespace FxP;

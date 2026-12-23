@@ -1,7 +1,7 @@
 #include "ui/Curves.h"
 #include "state/State.h"
 
-namespace houle
+namespace luma
 {
 static juce::File shapeFolder() { return state::userFolder().getChildFile ("Shapes"); }
 

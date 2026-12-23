@@ -6,7 +6,7 @@
 #include "engine/Patch.h"
 #include <catch2/catch_approx.hpp>
 #include <complex>
-using namespace houle;
+using namespace luma;
 using C = std::complex<double>;
 
 struct Bench

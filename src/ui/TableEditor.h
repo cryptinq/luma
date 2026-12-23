@@ -3,7 +3,7 @@
 #include "ui/Controls.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-namespace houle
+namespace luma
 {
 // The wavetable of an oscillator, image by image: drawn, by harmonics, by formula. It covers the page;
 // the keyboard stays below, so that every change is heard.

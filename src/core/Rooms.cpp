@@ -1,7 +1,7 @@
 #include "core/Sample.h"
 #include <mutex>
 
-namespace houle
+namespace luma
 {
 namespace
 {

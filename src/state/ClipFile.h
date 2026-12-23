@@ -3,7 +3,7 @@
 #include <juce_core/juce_core.h>
 
 // Clips to and from MIDI files, and from a recording cut into slices.
-namespace houle::state
+namespace luma::state
 {
 constexpr const char* midiFiles = "*.mid;*.midi";
 bool isMidi (const juce::File&);

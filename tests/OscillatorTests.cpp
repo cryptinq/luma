@@ -1,6 +1,6 @@
 #include "Helpers.h"
 #include "core/Kernels.h"
-using namespace houle;
+using namespace luma;
 
 static void saw (Engine& e) { set (e, "osc_a_position", 2.0f / 7); set (e, "osc_a_phase_random", 0); set (e, "polyphony", 8); }
 

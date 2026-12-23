@@ -5,7 +5,7 @@
 
 // The single source of truth for parameters. The interface, the matrix, the presets and the
 // tests all derive from it. A published identifier is never renamed nor reused.
-namespace houle
+namespace luma
 {
 enum class Curve { Linear, Exponential, Power, Integer, Choice, Toggle };
 enum class Unit { None, Percent, Bipolar, Gain, Hertz, Seconds, Decibels, Semitones, Cents, Degrees, Octaves, Pan, Ratio, Bpm, Key };

@@ -2,7 +2,7 @@
 #include "core/Fft.h"
 #include <mutex>
 
-namespace houle
+namespace luma
 {
 constexpr int N = kSpectralSize, H = kSpectralHop;
 

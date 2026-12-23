@@ -1,7 +1,7 @@
 #pragma once
 #include <atomic>
 
-namespace houle
+namespace luma
 {
 // Long work on a thread of its own asks now and then whether anyone still waits for it. The thread
 // that starts the work says where to look; elsewhere the answer is always no.

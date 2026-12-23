@@ -5,7 +5,7 @@ int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
     // No test may read or write the folder of the person who runs it.
-    const auto home = juce::File::createTempFile ("houle-tests");
+    const auto home = juce::File::createTempFile ("luma-tests");
     int failed = 0;
     {
         const UserFolder user (home);

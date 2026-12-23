@@ -2,7 +2,7 @@
 #include "ui/Controls.h"
 #include <set>
 
-namespace houle
+namespace luma
 {
 // Draws and edits a curve: LFO shapes, matrix curves, velocity and note curves.
 class ShapeEditor final : public juce::Component, public juce::SettableTooltipClient, private Live

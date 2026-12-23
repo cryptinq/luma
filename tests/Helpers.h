@@ -14,7 +14,7 @@
 inline void measure (const std::string& name, double value, const char* op, double limit, const std::string& unit)
 {
     const bool ok = op[0] == '<' ? value <= limit : value >= limit;
-    if (const char* f = std::getenv ("HOULE_MEASURES"))
+    if (const char* f = std::getenv ("LUMA_MEASURES"))
         if (auto* h = std::fopen (f, "a"))
         {
             std::fprintf (h, "{\"name\":\"%s\",\"value\":%.6g,\"op\":\"%s\",\"limit\":%.6g,\"unit\":\"%s\"}\n", name.c_str(), std::isfinite (value) ? value : 1e30, op, limit, unit.c_str());
@@ -75,16 +75,16 @@ template <class Work> double coreCost (double audioSeconds, Work&& work)
 struct Rendered { std::vector<float> l, r; };
 struct Note { double on, off; int key; int vel = 100; };
 
-inline void set (houle::Engine& e, const char* id, float real)
+inline void set (luma::Engine& e, const char* id, float real)
 {
-    const int i = houle::findParam (id);
+    const int i = luma::findParam (id);
     REQUIRE (i >= 0);
-    e.setParam (i, houle::registry()[size_t (i)].toNorm (real));
+    e.setParam (i, luma::registry()[size_t (i)].toNorm (real));
 }
 
-inline Rendered render (houle::Engine& e, double rate, double seconds, int block, const std::vector<Note>& notes, houle::Transport t = {})
+inline Rendered render (luma::Engine& e, double rate, double seconds, int block, const std::vector<Note>& notes, luma::Transport t = {})
 {
-    std::vector<houle::MidiEvent> ev;
+    std::vector<luma::MidiEvent> ev;
     for (auto& n : notes)
     {
         ev.push_back ({ int (n.on * rate), 0x90, uint8_t (n.key), uint8_t (n.vel) });
@@ -95,7 +95,7 @@ inline Rendered render (houle::Engine& e, double rate, double seconds, int block
     const int total = int (seconds * rate);
     Rendered out { std::vector<float> (size_t (total)), std::vector<float> (size_t (total)) };
     size_t next = 0;
-    std::vector<houle::MidiEvent> now;
+    std::vector<luma::MidiEvent> now;
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = std::min (block, total - pos);

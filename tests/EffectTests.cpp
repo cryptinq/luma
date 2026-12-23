@@ -2,7 +2,7 @@
 #include "core/Recording.h"
 #include <catch2/catch_approx.hpp>
 #include <functional>
-using namespace houle;
+using namespace luma;
 
 static void playRecording (Patch& p, int osc)
 {

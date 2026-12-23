@@ -5,7 +5,7 @@
 #include <cstring>
 #include <cstdlib>
 
-namespace houle::table
+namespace luma::table
 {
 namespace
 {
@@ -287,7 +287,7 @@ double sizeFromText (const std::string& given, double rate)
     if (below) ++i;
     if (i + 1 != t.size() || t[i] < '0' || t[i] > '9') return 0;
     const int octave = below ? '0' - t[i] : t[i] - '0';
-    return rate / (440 * std::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Houle
+    return rate / (440 * std::exp2 ((note + 12 * (octave + 2) - 69) / 12.0)); // C3 is note 60, as everywhere in Luma
 }
 
 std::vector<unsigned char> toWav (const Frames& f)
@@ -295,7 +295,7 @@ std::vector<unsigned char> toWav (const Frames& f)
     std::vector<unsigned char> o;
     const auto word = [&] (uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) o.push_back ((unsigned char) (v >> (8 * i))); };
     const auto text = [&] (const char* t) { o.insert (o.end(), t, t + std::strlen (t)); };
-    const char* clm = "<!>2048 00000000 wavetable (Houle)";
+    const char* clm = "<!>2048 00000000 wavetable (Luma)";
     const uint32_t clmSize = uint32_t (std::strlen (clm)), dataSize = uint32_t (f.size() * 4), samples = uint32_t (f.size());
     text ("RIFF"); word (4 + (8 + 18) + (8 + 4) + (8 + clmSize + clmSize % 2) + (8 + dataSize), 4); text ("WAVE");
     text ("fmt "); word (18, 4); word (3, 2); word (1, 2); word (44100, 4); word (44100 * 4, 4); word (4, 2); word (32, 2); word (0, 2);

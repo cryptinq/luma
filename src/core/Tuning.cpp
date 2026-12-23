@@ -14,7 +14,7 @@
  #pragma GCC diagnostic pop
 #endif
 
-namespace houle
+namespace luma
 {
 float Tuning::at (int key) const noexcept
 {

@@ -2,7 +2,7 @@
 #include "plugin/Modules.h"
 #include "ui/Curves.h"
 
-namespace houle
+namespace luma
 {
 // Initialise, copy, paste, swap: the same menu for every module.
 void moduleMenu (Ui&, int module, juce::Component& at);

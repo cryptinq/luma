@@ -4,7 +4,7 @@
 #include <functional>
 #include <mutex>
 
-namespace houle
+namespace luma
 {
 namespace
 {
@@ -150,7 +150,7 @@ std::shared_ptr<const Sample> Sample::noise (int i)
     if (! m)
     {
         auto p = noises()[k].make();
-        m = create (noises()[k].name, houle::rate, std::move (p.side[0]), std::move (p.side[1]), true);
+        m = create (noises()[k].name, luma::rate, std::move (p.side[0]), std::move (p.side[1]), true);
         if (k == 0) usual = m; else m = computed (m, [k] { return noise (int (k)); });
         made[k] = m;
     }

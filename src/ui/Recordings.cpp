@@ -4,7 +4,7 @@
 #include "state/SampleFile.h"
 #include "state/TableFile.h"
 
-namespace houle
+namespace luma
 {
 using juce::Justification;
 using namespace P;

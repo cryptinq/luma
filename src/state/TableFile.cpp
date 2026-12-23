@@ -5,7 +5,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_graphics/juce_graphics.h>
 
-namespace houle::state
+namespace luma::state
 {
 const char* const soundFiles = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
 const char* const tableFiles = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.png";

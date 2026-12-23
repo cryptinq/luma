@@ -4,7 +4,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 ## Ambiguïtés, risques et contradictions relevés à la première lecture
 
-1. **Dépôt GitHub.** La spec l'annonce, il n'existait pas. Choix : dépôt **privé** `houle`, sans publication. Les minutes d'Actions y sont comptées (macOS × 10) : la CI ne tourne que sur `main` et à la demande.
+1. **Dépôt GitHub.** La spec l'annonce, il n'existait pas. Choix : dépôt **privé** `luma`, sans publication. Les minutes d'Actions y sont comptées (macOS × 10) : la CI ne tourne que sur `main` et à la demande.
 2. **`git diff` de SPEC.md.** `--final` compare avec le premier commit, donc `SPEC.md` est seul (avec `.gitignore`) dans ce commit.
 3. **« Aucun NaN, même avec un état corrompu » et « rendu identique après rechargement ».** Un état illisible est refusé en bloc, sans rien changer. Un état lisible dont une valeur est hors limites est ramené dans les limites.
 4. **Suréchantillonnage 2× par défaut et « latence déclarée si elle n'est pas nulle ».** Les voix tournent à la fréquence suréchantillonnée, puis un filtre demi-bande à phase minimale (IIR) redescend. Il n'ajoute pas de latence à déclarer.
@@ -20,7 +20,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **pluginval 1.0.4** (dernière version stable ; la 2.0 est en bêta) et **validator** du SDK VST3 3.8.0 : téléchargés par `tools/verify.py --setup`, version et empreinte vérifiées. Outils de test, pas livrés.
 - **Xvfb** : absent de la machine et pas de `sudo`. Le paquet Ubuntu est extrait dans `.cache`.
 - **`tools/contained`** : toute commande lourde tourne dans son propre cgroup (6 Go, sans swap), pour que le terminal ne soit pas tué.
-- **LTO** réservé aux paquets (`HOULE_LTO`) : il multiplie le temps d'édition de liens.
+- **LTO** réservé aux paquets (`LUMA_LTO`) : il multiplie le temps d'édition de liens.
 
 ## Dépendances
 
@@ -47,7 +47,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Annuler** : une étape ne contient que ce que l'utilisateur a changé. L'automation et les contrôleurs MIDI n'y entrent pas. Ouvrir un projet efface l'historique.
 - **État, format 2** : listes par nom, entiers tels quels, valeurs continues écrites deux fois (0 à 1, exacte, et réelle, qui prend le relais si la plage du paramètre a changé). Le format 1 se lit toujours.
 - **LFO modulé** : une ligne qui vise un LFO agit sur celui de chaque voix et sur le LFO partagé (dernière voix).
-- **Sanitizers** : trois tâches de CI sous Linux (adresse, comportement indéfini, threads) sur `houle-tests`, sans les mesures de vitesse.
+- **Sanitizers** : trois tâches de CI sous Linux (adresse, comportement indéfini, threads) sur `luma-tests`, sans les mesures de vitesse.
 
 ## Phase 3
 
@@ -106,7 +106,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 
 - **Place** : l'éditeur couvre la page et les modulateurs, pas l'en-tête ni le clavier. Choisir une image déplace la position de l'oscillateur : on entend ce que l'on voit.
 - **Dessin entendu en direct** : la table est republiée au plus six fois par seconde, car chaque remplacement est un court silence. Un geste reste un seul pas d'annulation.
-- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer. Les courbes et les lignes de matrice restées comme Houle les donne ne sont pas gardées non plus, et deux pas voisins partagent le même patch : N10 a montré que chaque preset parcouru coûtait 38 Ko, il en coûte 9.
+- **Annulation sans limite** : les images identiques sont partagées entre les pas. Au-delà des quatre derniers, une table ne garde que ses images, sans les niveaux qui servent à la jouer. Les courbes et les lignes de matrice restées comme Luma les donne ne sont pas gardées non plus, et deux pas voisins partagent le même patch : N10 a montré que chaque preset parcouru coûtait 38 Ko, il en coûte 9.
 - **WAV sans bloc `clm `** : lu tel quel si sa longueur est un multiple de 2048 échantillons et tient en 256 images. Sinon, l'import propose ses modes.
 - **Capture** : à la note où un tour dure 2048 échantillons. L'oscillateur seul est pris sans modulation ni accord, une image par position ; ses warps passent alors à Off, puisqu'ils sont dans la table.
 - **Nom** : une table modifiée porte « (edited) » jusqu'à son export.
@@ -118,17 +118,17 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 ## Phase 7 : presets et version 0.5
 
 - **Contenu calculé à la demande** : les tables d'usine sont des formules (`tools/factory/wavetables.txt`), les presets du texte (`presets.txt`). Tout est dans le binaire. Une table est calculée la première fois qu'on la demande, puis gardée. Un projet ne cite que son nom.
-- **Niveaux** : `houle-factory` joue une phrase de référence (deux notes, puis un accord), mesure la crête et écrit le volume qui l'amène à −6 dBFS (`levels.txt`). Il vérifie aussi que chaque macro change le son d'au moins −30 dB et ne dépasse pas 0 dBFS. Le test `factory_presets` refait ce contrôle.
-- **Fichier `.houle`** : le même conteneur que l'état d'un projet, avec les métadonnées dans un premier bloc `META`. Le navigateur lit ce bloc seul.
-- **Contenu utilisateur** : intégré par défaut. Sinon le preset cite le chemin dans le dossier de Houle, à condition que ce fichier contienne exactement la même chose. Un chemin qui sort du dossier est ignoré. Un pack exporté contient toujours tout.
+- **Niveaux** : `luma-factory` joue une phrase de référence (deux notes, puis un accord), mesure la crête et écrit le volume qui l'amène à −6 dBFS (`levels.txt`). Il vérifie aussi que chaque macro change le son d'au moins −30 dB et ne dépasse pas 0 dBFS. Le test `factory_presets` refait ce contrôle.
+- **Fichier `.luma`** : le même conteneur que l'état d'un projet, avec les métadonnées dans un premier bloc `META`. Le navigateur lit ce bloc seul.
+- **Contenu utilisateur** : intégré par défaut. Sinon le preset cite le chemin dans le dossier de Luma, à condition que ce fichier contienne exactement la même chose. Un chemin qui sort du dossier est ignoré. Un pack exporté contient toujours tout.
 - **Changement sans clic** : l'ancien son s'éteint en 12 ms, puis tout est remis à zéro d'un coup. Les notes jouées pendant ce temps attendent. La molette, la pédale et la pression restent où elles sont. Annuler un chargement passe par le même chemin.
 - **Qualité** : un preset ne change pas le suréchantillonnage choisi. C'est un réglage de l'ordinateur, pas du son.
 - **Verrous** : ils appartiennent au projet. Un module verrouillé garde ses réglages, son contenu et les modulations dont la source a encore un sens. Les racks se verrouillent ensemble, car leurs modules n'ont pas d'identité d'un preset à l'autre.
 - **Aléatoire** : le hasard pur donne surtout du bruit. RANDOM croise trois presets de la liste affichée, puis varie le résultat. HYBRID prend sources, filtres, modulateurs et effets d'un côté ou de l'autre. Chaque candidat est joué en silence, réglé à −6 dBFS et rejeté s'il est muet.
-- **Presets de module** : un `.houle` où tout le reste est comme dans Init, dans un dossier par type de module.
-- **Packs** : rien n'est écrit hors du dossier de Houle, ni par-dessus un fichier existant. Seuls les presets, sons et images sont pris.
+- **Presets de module** : un `.luma` où tout le reste est comme dans Init, dans un dossier par type de module.
+- **Packs** : rien n'est écrit hors du dossier de Luma, ni par-dessus un fichier existant. Seuls les presets, sons et images sont pris.
 - **Thread sanitizer** : `fuzz` et `factory_presets` n'y tournent pas, car rien n'y est partagé entre threads et ils y dureraient plus d'une heure. Ils tournent sur les trois systèmes et avec les deux autres sanitizers.
-- **`fuzz`** : 30 parties de 20 s, chacune avec sa graine (`HOULE_SEED` en rejoue une). « Revient à zéro » signifie sous −120 dBFS. Une fois les notes relâchées, le test ramène à des valeurs finies les réglages qui peuvent durer sans fin : réinjection du delay, durée de la réverbération, relâchement.
+- **`fuzz`** : 30 parties de 20 s, chacune avec sa graine (`LUMA_SEED` en rejoue une). « Revient à zéro » signifie sous −120 dBFS. Une fois les notes relâchées, le test ramène à des valeurs finies les réglages qui peuvent durer sans fin : réinjection du delay, durée de la réverbération, relâchement.
 - **N10** : la souris clique sur la flèche du preset suivant dans la fenêtre ouverte par Nova, toutes les deux secondes pendant dix minutes.
 - **Installateurs** : `tools/package.py`, non signés, installés pour de vrai puis comparés à la compilation (sur la CI pour Windows et macOS).
 - **N10, clic au changement** : le nouveau son part du silence. On cherche donc le début des zéros exacts après le clic de souris, et on compare la quatrième différence des 20 ms qui précèdent à celle du son d'avant. L'ancienne mesure prenait l'attaque de la note suivante pour un clic. Le seuil (6 dB) n'a pas bougé, et 90 % des changements au moins doivent montrer ce silence.
@@ -219,7 +219,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **La en Hz** : sans effet quand une session MTS-ESP donne les hauteurs, puisqu'elle fixe déjà la fréquence de chaque note.
 - **Dernière prise** : une seconde de silence arrête l'enregistrement. Ce qui a été joué reste disponible aussi longtemps qu'on veut.
 - **JPEG** : la bibliothèque de l'Independent JPEG Group vient avec JUCE. Son texte et sa phrase obligatoire sont dans `THIRD_PARTY.md`, comparé à l'inventaire de JUCE à chaque vérification.
-- **Rendus de référence** : `tests/references` garde 13 sons courts, comparés à −80 dB (RMS, par rapport au son). Après un changement voulu du son : `HOULE_WRITE_REFERENCES=1 houle-tests reference_renders`.
+- **Rendus de référence** : `tests/references` garde 13 sons courts, comparés à −80 dB (RMS, par rapport au son). Après un changement voulu du son : `LUMA_WRITE_REFERENCES=1 luma-tests reference_renders`.
 - **Projets de la 0.5** : `tests/fixtures/0.5` contient sept états enregistrés par la vraie version 0.5, et leur rendu par cette version. La 1.0 en redonne six à −140 dB près. Le septième, « Night Watch », n'est comparé que réglage par réglage : au septième tour d'un LFO libre qui tombe juste sur une frontière entre deux pas, l'arrondi change le pas, soit 0,33 ms une fois en 1,5 s.
 - **Contenu calculé** (tables, bruits, salles, échantillons d'usine) : gardé seulement tant qu'un son s'en sert. Tout garder prenait 70 à 140 Mo de plus après une promenade dans les presets, ce que N10 a montré. Les étapes d'annulation n'en gardent que le nom et le recalculent à l'identique (au pire 0,12 s pour une table) ; les quatre dernières restent entières, pour que l'annulation soit immédiate.
 - **Chargements en retard** : tout ce qui se charge en arrière-plan pour le son en cours est abandonné si un autre son est arrivé entre-temps (preset, projet, INIT, annulation d'un preset), ou si le module visé a été remplacé. La dernière demande gagne. Un enregistrement de clip en cours s'arrête aussi, et ses notes ne vont pas dans le nouveau son.

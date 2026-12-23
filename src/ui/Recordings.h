@@ -5,7 +5,7 @@
 #include "core/TableImport.h"
 #include "ui/Controls.h"
 
-namespace houle
+namespace luma
 {
 // The recording of an oscillator with its marks, or the map of the zones of an instrument.
 // Marks are dragged; away from them, dragging moves and zooms the view.

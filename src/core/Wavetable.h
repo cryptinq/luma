@@ -5,7 +5,7 @@
 #include <vector>
 #include "core/Pages.h"
 
-namespace houle
+namespace luma
 {
 constexpr int kFrameSize = 2048, kMaxFrames = 256;
 

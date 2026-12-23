@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-namespace houle
+namespace luma
 {
 struct MidiEvent { int offset; uint8_t status, d1, d2; };
 

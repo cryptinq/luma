@@ -1,7 +1,7 @@
 #pragma once
 #include "core/Math.h"
 
-namespace houle
+namespace luma
 {
 // AHDSR computed in closed form: any number of samples in one call, stages exact to the sample.
 class Envelope

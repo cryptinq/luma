@@ -10,7 +10,7 @@ Rien ici ne bloque le développement.
 
 ## À écouter et à essayer
 
-**Phase 1.** Ouvre le Standalone (`build/Houle_artefacts/Release/Standalone/Houle`).
+**Phase 1.** Ouvre le Standalone (`build/Luma_artefacts/Release/Standalone/Luma`).
 - Tiens une note grave en scie (POS vers 30 %), puis monte de deux octaves note par note : la brillance ne doit pas sauter.
 - UNISON à 7, puis tourne DETUNE et BLEND : le niveau doit rester stable.
 - Joue vite avec POLY à 2 : les notes volées s'éteignent sans clic.
@@ -45,7 +45,7 @@ Rien ici ne bloque le développement.
 - Sample : dépose une boucle de batterie, choisis SLICES « One per Key » et joue à partir de C2. Les attaques doivent être franches.
 - Sample : dépose un son tenu, menu de l'affichage, recherche de boucle, puis Forward et Ping-Pong avec FADE à 30 %. Entends-tu le raccord ?
 - Multisample : charge un SFZ que tu connais et compare-le à ton lecteur habituel. Dis-moi ce qui diffère (niveau, vélocité, enveloppe).
-- Banques gratuites pour essayer : VCSL (Versilian Community Sample Library, CC0, dépôt GitHub `sgossner/VCSL`) et FreePats (`freepats.zenvoid.org`, licence indiquée pour chaque instrument, souvent CC0). Rien n'est joint à Houle : vérifie la licence avant d'en redistribuer.
+- Banques gratuites pour essayer : VCSL (Versilian Community Sample Library, CC0, dépôt GitHub `sgossner/VCSL`) et FreePats (`freepats.zenvoid.org`, licence indiquée pour chaque instrument, souvent CC0). Rien n'est joint à Luma : vérifie la licence avant d'en redistribuer.
 
 **Phase 10.** Page OSC, menu de type de l'oscillateur A, un son tenu (voix, corde) puis une boucle de batterie.
 - Granular : SPEED à 0, déplace la tête à la souris, puis monte DENSITY et RND POS. Le nuage doit rester plein, sans battement ni clic.
@@ -58,7 +58,7 @@ Rien ici ne bloque le développement.
 - Parcours les 200 presets. Les niveaux et l'absence de clic sont mesurés, pas la beauté.
 - Joue, attends, puis glisse le bouton de droite de l'en-tête dans une piste : c'est ta dernière prise.
 
-**Autres DAW.** Je n'ai ici que Nova et mes propres hôtes de test. Restent à essayer chez toi, si tu les as : Ableton Live, Bitwig Studio, Cubase, FL Studio, REAPER et Studio One. Pour chacun : ouvrir, jouer, automatiser une macro, sauver, rouvrir, exporter, et choisir Houle comme entrée MIDI d'une autre piste.
+**Autres DAW.** Je n'ai ici que Nova et mes propres hôtes de test. Restent à essayer chez toi, si tu les as : Ableton Live, Bitwig Studio, Cubase, FL Studio, REAPER et Studio One. Pour chacun : ouvrir, jouer, automatiser une macro, sauver, rouvrir, exporter, et choisir Luma comme entrée MIDI d'une autre piste.
 
 **Phase 11.** Pages ARP et CLIP, avec un son court.
 - ARP : ON, tiens un accord et essaie toutes les formes (SHAPE), puis « DRAW A PATTERN » avec des liaisons (TIE) et des glissés (SLIDE). Le rythme te paraît-il naturel ?

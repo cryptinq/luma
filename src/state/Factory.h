@@ -7,10 +7,10 @@
 #include "core/Score.h"
 #include "core/Sample.h"
 
-namespace houle { struct Sound; }
+namespace luma { struct Sound; }
 
-// What comes with Houle, computed from the texts of tools/factory. Never on the audio thread.
-namespace houle::factory
+// What comes with Luma, computed from the texts of tools/factory. Never on the audio thread.
+namespace luma::factory
 {
 struct TableInfo { std::string name, folder; };
 const std::vector<TableInfo>& tables();

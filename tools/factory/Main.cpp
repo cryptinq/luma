@@ -1,14 +1,14 @@
-// houle-factory                  checks the texts and every preset, says what is wrong
-// houle-factory --levels FILE    also measures the presets and writes the levels that bring them to -6 dBFS
-// houle-factory --only NAME      one preset, in detail
-// houle-factory --out FOLDER     writes the wavetables as WAV files
+// luma-factory                  checks the texts and every preset, says what is wrong
+// luma-factory --levels FILE    also measures the presets and writes the levels that bring them to -6 dBFS
+// luma-factory --only NAME      one preset, in detail
+// luma-factory --out FOLDER     writes the wavetables as WAV files
 #include "Args.h"
 #include "state/Audition.h"
 #include "state/Factory.h"
 #include "state/TableFile.h"
 #include <iostream>
 
-using namespace houle;
+using namespace luma;
 
 int main (int argc, char** argv)
 {
@@ -20,7 +20,7 @@ int main (int argc, char** argv)
     if (args.has ("--out"))
         for (auto& t : factory::tables()) state::saveTable (args.file ("--out").getChildFile (juce::String (t.folder)).getChildFile (juce::String (t.name) + ".wav"), factory::table (t.name)->source());
 
-    juce::StringArray lines { "# Written by houle-factory: the volume that brings each preset to the same level, in dB." };
+    juce::StringArray lines { "# Written by luma-factory: the volume that brings each preset to the same level, in dB." };
     const auto& all = factory::presets();
     for (size_t i = 0; i < all.size(); ++i)
     {

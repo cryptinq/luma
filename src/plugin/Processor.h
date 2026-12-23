@@ -11,7 +11,7 @@
 #include <atomic>
 #include <functional>
 
-namespace houle
+namespace luma
 {
 class Processor;
 class Parameter final : public juce::AudioProcessorParameterWithID
@@ -56,7 +56,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return HOULE_NAME; }
+    const juce::String getName() const override { return LUMA_NAME; }
     double getTailLengthSeconds() const override;
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }

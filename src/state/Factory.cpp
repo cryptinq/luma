@@ -1,6 +1,6 @@
 #include "state/Factory.h"
 #include "core/Number.h"
-#include "HouleAssets.h"
+#include "LumaAssets.h"
 #include "core/Filter.h"
 #include "core/TableEdit.h"
 #include "core/Fft.h"
@@ -9,7 +9,7 @@
 #include <map>
 #include <mutex>
 
-namespace houle::factory
+namespace luma::factory
 {
 namespace
 {
@@ -487,10 +487,10 @@ static Sound make (const Preset& p, std::vector<std::string>* errors)
     Reader r (errors);
     for (auto& l : p.text) r.read (l);
     r.s.patch.name = p.info.name;
-    r.s.patch.about = { p.info.category, HOULE_NAME, p.info.note, p.info.tags };
+    r.s.patch.about = { p.info.category, LUMA_NAME, p.info.note, p.info.tags };
     const auto& levels = presetList().levels;
     if (const auto it = levels.find (p.info.name); it != levels.end()) r.s.values[P::MasterVolume] = registry()[P::MasterVolume].toNorm (std::pow (10.0f, it->second / 20));
-    else if (errors) errors->push_back (p.info.name + ": its level has not been measured (houle-factory)");
+    else if (errors) errors->push_back (p.info.name + ": its level has not been measured (luma-factory)");
     return std::move (r.s);
 }
 Sound preset (size_t i) { return make (presetList().all[i], nullptr); }

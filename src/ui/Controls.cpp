@@ -1,6 +1,6 @@
 #include "ui/Controls.h"
 
-namespace houle
+namespace luma
 {
 void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title)
 {

@@ -9,7 +9,7 @@
 #include <array>
 #include <string>
 
-namespace houle
+namespace luma
 {
 // What is said about a sound, for whoever looks for it.
 struct About { std::string category, author, notes; std::vector<std::string> tags; bool operator== (const About&) const = default; };

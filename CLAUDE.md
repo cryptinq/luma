@@ -1,4 +1,4 @@
-# Houle
+# Luma
 
 Read `SPEC.md` (never edit it) and `docs/PROGRESS.md` first. Reply to the user in French; code, comments, commits and interface in English.
 
@@ -6,8 +6,8 @@ Read `SPEC.md` (never edit it) and `docs/PROGRESS.md` first. Reply to the user i
 - Build: `tools/contained cmake --build build` (first: `cmake -S . -B build -G Ninja`)
 - Quick tests, after each change: `python tools/verify.py --quick`
 - Everything: `python tools/verify.py`, phase N: `--phase N`, Nova: `--nova`, end: `--final`
-- Render: `tools/headless build/bin/houle-render --preset P --midi M --seconds 8 --out out/a.wav --report out/a.json` (`--set id=value`)
-- Screenshot: `tools/headless build/bin/houle-shot --page osc --scale 1.0 --out out/a.png`, then open it
+- Render: `tools/headless build/bin/luma-render --preset P --midi M --seconds 8 --out out/a.wav --report out/a.json` (`--set id=value`)
+- Screenshot: `tools/headless build/bin/luma-shot --page osc --scale 1.0 --out out/a.png`, then open it
 - Code questions: `graphify query "…"`; after large changes `graphify update .`. Nova's graph: `.cache/nova-graph/src`
 
 ## Conventions

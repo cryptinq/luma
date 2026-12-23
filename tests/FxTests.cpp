@@ -2,8 +2,8 @@
 #include <catch2/catch_approx.hpp>
 #include <functional>
 #include <random>
-using namespace houle;
-using namespace houle::FxP;
+using namespace luma;
+using namespace luma::FxP;
 using Values = std::vector<std::pair<int, float>>; // position, real value
 
 // One effect on its own, on a given sound.
@@ -86,7 +86,7 @@ TEST_CASE ("click_effects: added, moved, removed and switched while playing", "[
     const auto look = [&] (const std::string& name, double steady, double moved)
     {
         CAPTURE (name, steady, moved);
-        if (std::getenv ("HOULE_VERBOSE")) std::printf ("%-28s %7.1f %7.1f\n", name.c_str(), steady, moved);
+        if (std::getenv ("LUMA_VERBOSE")) std::printf ("%-28s %7.1f %7.1f\n", name.c_str(), steady, moved);
         if (steady < -70) { if (moved > worst) { worst = moved; where = name; } }
         else CHECK (moved < steady + 6);
     };

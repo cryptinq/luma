@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/Controls.h"
 
-namespace houle
+namespace luma
 {
 // The square of an LFO with two outputs: across is X, up is Y. A path is drawn and edited there; the course
 // of the others is only shown.

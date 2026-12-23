@@ -2,7 +2,7 @@
 #include "ui/Panels.h"
 #include "ui/Sources.h"
 
-namespace houle
+namespace luma
 {
 // The steps of a drawn arpeggio: which note of the chord, then a lane for each of their settings.
 class StepEditor final : public juce::Component, public juce::SettableTooltipClient, private Live

@@ -3,7 +3,7 @@
 #include "core/PostWarp.h"
 #include "core/Sample.h"
 
-namespace houle
+namespace luma
 {
 struct ReadMode { enum : int { OneShot, Forward, Backward, PingPong, Tail, Count }; };
 

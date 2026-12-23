@@ -3,7 +3,7 @@
 #include "core/Shaper.h"
 #include <vector>
 
-namespace houle
+namespace luma
 {
 UnisonLayout layoutUnison (const UnisonSettings& s) noexcept
 {

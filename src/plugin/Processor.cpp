@@ -4,7 +4,7 @@
 #include "ui/Editor.h"
 #include <map>
 
-namespace houle
+namespace luma
 {
 Parameter::Parameter (Processor& p, Engine& e, int i)
     : AudioProcessorParameterWithID ({ registry()[size_t (i)].id, 1 }, registry()[size_t (i)].name,
@@ -314,7 +314,7 @@ void Processor::setParam (int index, float norm)
     endEdit();
 }
 
-// The curves that are as Houle gives them, and the lines of the matrix that do nothing, are most of a patch.
+// The curves that are as Luma gives them, and the lines of the matrix that do nothing, are most of a patch.
 // A step that waits keeps them empty.
 template <class F> static void usualCurves (Patch& p, F&& each)
 {
@@ -616,4 +616,4 @@ void Processor::initialise()
 }
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new houle::Processor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new luma::Processor(); }

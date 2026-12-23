@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/Panels.h"
 
-namespace houle
+namespace luma
 {
 // One effect: its switch, its choices, its display and its knobs. What has no use for the present
 // choices is hidden.

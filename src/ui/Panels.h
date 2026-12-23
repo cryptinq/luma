@@ -6,7 +6,7 @@
 #include "ui/Sources.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-namespace houle
+namespace luma
 {
 // A wavetable: the present image, or the whole table as the relief of a sea floor.
 class WaveView final : public juce::Component, public juce::SettableTooltipClient, public DropTarget, private Live
@@ -65,7 +65,7 @@ private:
     void offer (const juce::Array<juce::File>&); // loads a wavetable at once, asks how to cut anything else
     int loading = 0;
     juce::File asked;                    // the last one asked for
-    int askedOurs = -1;                  // or its index among those that come with Houle; neither: the basic shapes
+    int askedOurs = -1;                  // or its index among those that come with Luma; neither: the basic shapes
     void loadOurs (int index);
     void fetch (std::function<state::LoadedTable()>);
     std::shared_ptr<const Wavetable> askedIn; // the table in use since then: another one makes it void

@@ -3,7 +3,7 @@
 #include "ui/Controls.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-namespace houle
+namespace luma
 {
 // Every preset, in the place of the page: macros, modulators and keyboard stay. A click loads the sound;
 // a phrase can play it over and over meanwhile.

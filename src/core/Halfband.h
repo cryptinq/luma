@@ -1,7 +1,7 @@
 #pragma once
 #include "core/Math.h"
 
-namespace houle
+namespace luma
 {
 // Two-path polyphase half-band filter made of all-pass sections (elliptic, after Valenzuela and
 // Constantinides). Minimum phase: it adds no latency that would have to be declared to the host.
