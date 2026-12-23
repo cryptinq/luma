@@ -511,6 +511,27 @@ void Processor::bakeMacro (int m)
         const auto r = now.routes[size_t (i)];
         const auto real = [&] (int line) { return amounts.toReal (parameter (P::matrix (line)).getValue()); };
         const float set = real (i);
+        // What drives its amount may push it to its limit of 100 %. Then only the macro is replaced, by a curve that stays at its value.
+        float most = std::fabs (set);
+        int other = Source::None;
+        for (int j = 0; j < P::numRoutes; ++j)
+            if (const auto& d = now.routes[size_t (j)]; j != i && d.used() && d.dest == P::matrix (i))
+            {
+                const bool driven = std::any_of (now.routes.begin(), now.routes.end(), [&] (const Route& o) { return o.used() && o.dest == P::matrix (j); });
+                most += 2 * (driven ? 1.0f : std::fabs (real (j))); // an amount goes from -1 to 1, a value from 0 to 1
+                if (d.source != source) other = d.source;
+            }
+        if (most > 1 && other != Source::None && r.on)
+        {
+            edit ([&] (Patch& p)
+            {
+                auto& q = p.routes[size_t (i)];
+                const auto still = [&] (Shape& s) { const float y = s.at (value); s = Route::straight(); for (auto& t : s.points) t.y = y; };
+                if (r.source == source) { q.source = other; still (q.curve); }
+                if (r.aux == source) { q.aux = other; still (q.auxCurve); }
+            });
+            continue;
+        }
         float share = 1; // of its amount that is left once the macro is counted
         const bool alone = r.aux == Source::None || r.aux == source;
         if (r.aux == source) { const float a = r.auxCurve.at (value); share *= r.invert ? 1 - a : a; }

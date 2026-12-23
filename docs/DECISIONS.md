@@ -79,7 +79,7 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Bruits calculés** : tirés une fois, à graine fixée, puis lus comme un enregistrement. Un son est donc le même sur chaque machine.
 - **Bruit venu d'un fichier** : deux minutes au plus, arrondi à 24 bits au chargement, rangé en FLAC dans l'état, avec sa fréquence à part. L'aller-retour est exact au bit près.
 - **Copier un oscillateur sur celui qui le module** : A modulé par B, collé sur B, devient B modulé par A.
-- **Une ligne qui règle la quantité d'une autre** la suit partout : déplacée, triée, copiée, verrouillée, mélangée ou retirée avec elle. Quand une macro est appliquée, ce qui réglait la quantité de sa ligne agit directement sur la destination.
+- **Une ligne qui règle la quantité d'une autre** la suit partout : déplacée, triée, copiée, verrouillée, mélangée ou retirée avec elle. Quand une macro est appliquée, ce qui réglait la quantité de sa ligne agit directement sur la destination. Si cette quantité pouvait atteindre sa limite de 100 %, la ligne reste, avec une courbe plate à la valeur de la macro : le son est exactement le même. Un contrôleur MIDI appris sur une quantité reste lié au numéro de la ligne, comme une automation du DAW.
 - **Échanger deux oscillateurs** : les warps et les lignes de la matrice qui les écoutent suivent, ainsi que leur tranche de mixage, leur zone (notes et vélocités) et les automations des clips. Le son ne change pas. Copier, coller et initialiser ne touchent pas à la zone : elle dit où l'oscillateur joue, pas ce qu'il joue.
 - **Mesures `cpu_*`** : la meilleure de cinq passes, pour ne pas compter le travail des autres programmes. Les seuils sont inchangés.
 

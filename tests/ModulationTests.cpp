@@ -404,6 +404,28 @@ TEST_CASE ("What drives the amount of a line goes where that line goes", "[quick
         CHECK (used (p) == 4);
         CHECK (analysis::differenceDb (before, listen (p)) < -90);
     }
+    // The same with amounts that reach their limit, on each side of the line.
+    for (float drive : { 0.3f, 0.6f, 1.0f, -0.8f })
+        for (int way : { 0, 1, 2, 3 })
+        {
+            CAPTURE (drive, way);
+            Processor p;
+            const int m = Source::Macro1 + 2;
+            p.setParam (P::macro (2), way == 3 ? 0.8f : 1.0f); p.setParam (P::osc (0, P::OscPhaseRandom), 0);
+            p.edit ([&] (Patch& s)
+            {
+                auto& r = s.routes[0]; r.dest = way == 0 ? position : P::osc (0, P::OscFine); r.source = way == 1 ? int (Source::Velocity) : m;
+                if (way) r.aux = way == 2 ? int (Source::Velocity) : m;
+                r.bipolar = way == 3; r.curve.points[0].y = 0.1f;
+            });
+            p.setParam (P::matrix (0), 0.5f);
+            p.addRoute (Source::Velocity, P::matrix (0), drive);
+            const auto before = listen (p);
+            p.bakeMacro (2);
+            for (auto& r : p.patch().routes) { CHECK (r.source != m); CHECK (r.aux != m); }
+            CHECK (analysis::differenceDb (before, listen (p)) < -90);
+            const auto now = listen (p); p.setParam (P::macro (2), 0.1f); CHECK (analysis::differenceDb (now, listen (p)) < -90); // the macro has no hold any more
+        }
 }
 
 TEST_CASE ("A MIDI controller moves the parameter it is assigned to, and is saved", "[quick]")
