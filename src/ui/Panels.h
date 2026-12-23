@@ -84,6 +84,7 @@ private:
     Choice law, stack, memory, tuning;
     juce::String tableName;
     bool fetching = false; // a table is on its way
+    int fetchingFor = 0;   // the sound it is for
 };
 
 struct FilterParams { int on, type, cutoff, resonance, drive, clean, var, mix, level, spread, y; }; // where they are in the registry

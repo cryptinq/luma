@@ -78,6 +78,7 @@ public:
     std::array<std::atomic<bool>, module::NumLocks> locks {};
     void setLock (int which, bool on) { locks[size_t (which)] = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } // the project has changed
     module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
+    int soundNumber() const noexcept { return sounds.load(); } // moves when another whole sound comes: preset, project, undo of one
     int version() const noexcept { return changes.load(); } // moves whenever the patch does
     // Changes made between the two are one step of undo. Calls may be nested. A step holds only what
     // the user has changed: automation and MIDI controllers are left alone.
@@ -125,7 +126,7 @@ private:
     juce::MidiBuffer outgoing; bool outgoingOurs = false;
     mutable juce::CriticalSection lock;                    // never taken by the audio thread
     Patch current;
-    std::atomic<int> changes { 0 };
+    std::atomic<int> changes { 0 }, sounds { 0 };
     int depth = 0;
     bool whole = false;
     struct Step

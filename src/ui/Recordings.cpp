@@ -422,7 +422,7 @@ void RecordingView::change (Change c)
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
     const float a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd));
-    ui.inBackground ([s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound ([s, c, a, b, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto made = c == Change::Trim ? recording::cut (*s, a, b) : c == Change::Normalise ? recording::normalise (*s) : c == Change::Reverse ? recording::reverse (*s) : recording::fadeEdges (*s, 0.01);
         return [=] { if (self != nullptr && id == self->working && self->ui.patch().recordings[size_t (self->osc)].sample == s) self->apply (made, c == Change::Normalise || c == Change::FadeEdges); };
@@ -432,7 +432,7 @@ void RecordingView::loopItself()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound ([s, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto l = recording::findLoop (*s, std::min (a, b), std::max (a, b));
         return [=]
@@ -450,7 +450,7 @@ void RecordingView::slice (int parts)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound ([s, parts, t = threshold, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const auto v = parts > 0 ? recording::grid (*s, parts) : recording::slices (*s, t);
         return [=]
@@ -469,7 +469,7 @@ void RecordingView::findRoot()
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound ([s, id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const double hz = recording::pitchOf (*s);
         return [=]
@@ -485,7 +485,7 @@ void RecordingView::toWavetable (table::Import how)
 {
     const auto s = ui.patch().recordings[size_t (osc)].sample;
     if (! s) return;
-    ui.inBackground ([s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
+    ui.forThisSound ([s, how, a = value (P::osc (osc, RecStart)), b = value (P::osc (osc, RecEnd)), id = ++working, self = juce::Component::SafePointer<RecordingView> (this)]() -> std::function<void()>
     {
         const int n = s->length(), i0 = clamp (int (std::min (a, b) * float (n)), 0, n - 1), i1 = clamp (int (std::max (a, b) * float (n)), i0 + 1, n);
         // Both sides, or the louder one where they cancel each other.
@@ -733,7 +733,7 @@ void RecordingPart::load (const juce::File& f)
     const bool many = f.hasFileExtension ("sfz");
     loading = "Loading " + f.getFileNameWithoutExtension() + "...";
     struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; std::shared_ptr<const Spectrum> ready; };
-    ui.inBackground ([f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
+    ui.forThisSound ([f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
     {
         auto r = std::make_shared<Read>();
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }
@@ -775,6 +775,7 @@ void RecordingPart::load (const juce::File& f)
             if (! r->set.missing.isEmpty()) { self->failed = f; self->ui.p.setParam (P::osc (o, OscType), self->ui.p.parameter (P::osc (o, OscType)).info().toNorm (TypeMultisample)); self->arrange(); }
             tell (self->ui, r->error + (self->failed == f ? " Choose the folder they are in with LOOK IN A FOLDER" : ""), *self);
         };
-    }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } });
+    }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } },
+    [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) self->loading = {}; });
 }
 }

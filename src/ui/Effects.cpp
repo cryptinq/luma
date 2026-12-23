@@ -423,7 +423,7 @@ void EffectPanel::loadImpulse (const juce::File& f)
 {
     curves[0]->setButtonText ("Loading...");
     juce::Component::SafePointer<EffectPanel> self (this);
-    ui.inBackground ([f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
+    ui.forThisSound ([f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
@@ -434,7 +434,7 @@ void EffectPanel::loadImpulse (const juce::File& f)
             self->response = nullptr;            // shows the name again, whatever happened
             if (s) self->setImpulse (s); else tell (self->ui, error, *self->curves[0]);
         };
-    }, [self] { if (self) self->response = nullptr; });
+    }, [self] { if (self) self->response = nullptr; }, [self] { if (self) self->response = nullptr; });
 }
 bool EffectPanel::isInterestedInFileDrag (const juce::StringArray& f) { return type == FxKind::Convolution && f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void EffectPanel::filesDropped (const juce::StringArray& f, int, int) { loadImpulse (juce::File (f[0])); }

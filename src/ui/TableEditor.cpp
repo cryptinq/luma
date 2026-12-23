@@ -442,7 +442,7 @@ bool TableEditor::applyFormula (const juce::String& text)
     if (work < 4e6) { changeThen ([&] (table::Frames& x) { table::apply (x, f, selected, seed); }, chosen().first, chosen().last); return true; }
     // Longer than a frame or two: elsewhere, and only if nothing else has changed the table meanwhile.
     say ("Computing...");
-    ui.inBackground ([from, f, seed, o = osc, at = selected, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    ui.forThisSound ([from, f, seed, o = osc, at = selected, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto x = from->source();
         table::apply (x, f, at, seed);
@@ -457,7 +457,7 @@ bool TableEditor::applyFormula (const juce::String& text)
             self->choose (r.first); self->choose (r.last, true);
             self->say ({});
         };
-    }, failed());
+    }, failed(), [self = juce::Component::SafePointer<TableEditor> (this)] { if (self) self->say ({}); });
     return true;
 }
 void TableEditor::showFormulas()
@@ -608,7 +608,7 @@ void TableEditor::filesDropped (const juce::StringArray& names, int x, int y)
 void TableEditor::replaceImage (const juce::File& file, int k)
 {
     say ("Loading...");
-    ui.inBackground ([file, k, o = osc, from = ui.patch().tables[size_t (osc)], id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    ui.forThisSound ([file, k, o = osc, from = ui.patch().tables[size_t (osc)], id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto r = state::importCycles ({ file });
         return [r, k, o, from, id, self]
@@ -620,7 +620,7 @@ void TableEditor::replaceImage (const juce::File& file, int k)
             self->changeThen ([&] (table::Frames& f) { std::copy (r.table->frame (0), r.table->frame (0) + N, table::frame (f, k)); }, k);
             self->say ({});
         };
-    }, failed());
+    }, failed(), [self = juce::Component::SafePointer<TableEditor> (this)] { if (self) self->say ({}); });
 }
 void TableEditor::importAs (const juce::Array<juce::File>& files, table::Import how)
 {
@@ -645,7 +645,7 @@ void TableEditor::import (const juce::Array<juce::File>& files, table::Import ho
 {
     awaiting.clear();
     say ("Loading...");
-    ui.inBackground ([files, how, size = typedSize() > 0 ? formula.getText() : juce::String(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    ui.forThisSound ([files, how, size = typedSize() > 0 ? formula.getText() : juce::String(), o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how, size);
         return [r, o, id, self]
@@ -659,7 +659,7 @@ void TableEditor::import (const juce::Array<juce::File>& files, table::Import ho
             if (o == self->osc) self->choose (0);
             self->say (r.period > 0 && r.period != N ? "Cut every " + juce::String (r.period, 1) + " samples, " + juce::String (r.table->frames()) + " images" : juce::String());
         };
-    }, failed());
+    }, failed(), [self = juce::Component::SafePointer<TableEditor> (this)] { if (self) self->say ({}); });
 }
 void TableEditor::showExport()
 {
@@ -691,7 +691,7 @@ void TableEditor::showExport()
 void TableEditor::capture (bool whole)
 {
     say ("Listening...");
-    ui.inBackground ([sound = ui.p.sound(), whole, o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
+    ui.forThisSound ([sound = ui.p.sound(), whole, o = osc, id = ++loading, self = juce::Component::SafePointer<TableEditor> (this)]() -> std::function<void()>
     {
         auto t = state::capture (sound, whole ? -1 : o);
         return [t, o, whole, id, self]
@@ -705,7 +705,7 @@ void TableEditor::capture (bool whole)
             if (o == self->osc) self->choose (0);
             self->say ({});
         };
-    }, failed());
+    }, failed(), [self = juce::Component::SafePointer<TableEditor> (this)] { if (self) self->say ({}); });
 }
 
 bool TableEditor::keyPressed (const juce::KeyPress& k)

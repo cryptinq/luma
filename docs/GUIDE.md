@@ -26,7 +26,7 @@ A disc is full when its value is at its highest. The small mark on the rim is wh
 
 Click the header of an oscillator to give it room. Its **type** is chosen next to its name:
 
-- **Wavetable.** POS goes through the images of the table. The pencil opens the editor. Drop an audio file on the display to make a table of it.
+- **Wavetable.** POS goes through the images of the table. EDIT opens the editor. Drop an audio file on the display to make a table of it.
 - **Sample.** Drop a recording. Loops, slices and pitch are under its waveform, where the markers can be dragged. Slices can be played one per key.
 - **Multisample.** Opens an SFZ instrument.
 - **Granular.** DENSITY grains at once, each LENGTH long, taken around the place that is playing. SPEED at zero freezes it.

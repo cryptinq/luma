@@ -535,6 +535,45 @@ TEST_CASE ("The arrows of an oscillator go through every file", "[quick]")
     panel->stepTable (1); panel->stepTable (1); CHECK (wait (o, [&] { return o.now() == b; }));
 }
 
+TEST_CASE ("A picture dropped on an oscillator that plays recordings becomes its wavetable", "[quick]")
+{
+    const Folder folder;
+    juce::Image i (juce::Image::RGB, 64, 8, true); for (int x = 0; x < 64; ++x) i.setPixelAt (x, x / 8, juce::Colours::white);
+    { juce::FileOutputStream o (folder["hills.png"]); REQUIRE (juce::PNGImageFormat().writeImageToStream (i, o)); }
+    const auto wanted = state::importTable (folder["hills.png"], table::Import (0)); REQUIRE (wanted.table);
+    for (int type : { P::TypeSample, P::TypeMultisample, P::TypeGranular })
+    {
+        Open o; o.editor.content.editTable (-1);
+        auto& q = o.p.parameter (P::osc (0, P::OscType)); o.p.setParam (P::osc (0, P::OscType), q.info().toNorm (float (type))); o.editor.frame();
+        auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
+        panel->loadTable ({ folder["hills.png"] }, table::Import (0)); // what the menu of the drop calls
+        CAPTURE (type); CHECK (wait (o, [&] { return q.getValue() == 0; })); CHECK (o.now() == wanted.table->source());
+        CHECK (o.p.undo()); CHECK (int (q.info().toReal (q.getValue()) + 0.5f) == type); // one step
+    }
+}
+
+TEST_CASE ("What was still loading when a preset came does not change it", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100);
+    Open o;
+    Sound preset = o.p.sound(); preset.patch.name = "New"; preset.patch.tables[0] = Wavetable::create ("Its own", anyFrames (2, 9)); preset.patch.noise = Sample::noise (3);
+    const auto quiet = [&] { CHECK (o.editor.content.ui.working()); CHECK (wait (o, [&] { return ! o.editor.content.ui.working(); })); o.editor.frame(); };
+    const auto same = [&] { const auto s = o.p.sound(); CHECK (s.patch == preset.patch); CHECK (s.values == preset.values); };
+    auto* noise = part<NoisePanel> (o.editor.content, ""); REQUIRE (noise != nullptr);
+    auto* panel = part<OscPanel> (o.editor.content, "Oscillator A"); REQUIRE (panel != nullptr);
+    o.t.import ({ folder["long.wav"] }, table::Import::Estimate); o.p.load (preset); quiet(); same();
+    o.t.capture (true); o.p.load (preset); quiet(); same();
+    o.editor.content.editTable (-1);
+    panel->loadTable ({ folder["long.wav"] }, table::Import::Estimate); o.p.load (preset); o.editor.frame();
+    CHECK (part<juce::Button> (*panel, "Wavetable")->getButtonText() == "Its own"); // at once
+    quiet(); same(); CHECK (part<juce::Button> (*panel, "Wavetable")->getButtonText() == "Its own");
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.load (preset); quiet(); same();
+    // The project of the host, and undo of a preset, are other sounds too. An ordinary change is not.
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.setSound (preset); quiet(); same();
+    noise->filesDropped ({ folder["long.wav"].getFullPathName() }, 0, 0); o.p.setParam (P::Amp, 0.3f); CHECK (wait (o, [&] { return o.p.patch().noise->name() == "long"; }));
+}
+
 TEST_CASE ("A sound dropped on an oscillator is cut at the size typed next", "[quick]")
 {
     const Folder folder;

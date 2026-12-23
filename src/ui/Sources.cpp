@@ -39,7 +39,7 @@ void moduleMenu (Ui& ui, int m, juce::Component& at)
     addPresets (ui, menu, state::moduleFolder (m, slot < 0 ? -1 : ui.patch().fx.slots[size_t (slot)].type), at, [&ui, m, c = juce::Component::SafePointer<juce::Component> (&at)] (juce::File f)
     {
         // It may hold an instrument of a few hundred megabytes.
-        ui.inBackground ([&ui, m, c, f]() -> std::function<void()>
+        ui.forThisSound ([&ui, m, c, f]() -> std::function<void()>
         {
             struct Read { module::Copy part; juce::StringArray missing; juce::Result result = juce::Result::ok(); };
             auto r = std::make_shared<Read>();
@@ -240,7 +240,7 @@ void NoisePanel::showNoises()
 void NoisePanel::load (const juce::File& f)
 {
     name.setButtonText ("Loading...");
-    ui.inBackground ([f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
+    ui.forThisSound ([f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
@@ -253,7 +253,7 @@ void NoisePanel::load (const juce::File& f)
             m.addSectionHeader (error);
             self->ui.showMenu (m, self->name);
         };
-    }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; });
+    }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; });
 }
 bool NoisePanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void NoisePanel::filesDropped (const juce::StringArray& f, int, int) { load (juce::File (f[0])); }

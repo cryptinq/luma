@@ -213,6 +213,7 @@ namespace { struct SoundHeld { explicit SoundHeld (Engine& x) : e (x) { e.hold (
 
 void Processor::setSound (const Sound& s)
 {
+    ++sounds;
     const SoundHeld out (engine);
     const EffectsHeld held (*this);
     FxPatch old;
@@ -242,6 +243,7 @@ void Processor::loadPreset (Sound s)
 
 void Processor::load (const Sound& s)
 {
+    ++sounds;
     const SoundHeld out (engine);
     const EffectsHeld held (*this);
     beginEdit();
@@ -362,7 +364,7 @@ void Processor::pack (Step& s, const Step* previous)
 void Processor::go (const Step& s, bool back)
 {
     std::unique_ptr<SoundHeld> out;
-    if (s.whole) out = std::make_unique<SoundHeld> (engine);
+    if (s.whole) { out = std::make_unique<SoundHeld> (engine); ++sounds; }
     const EffectsHeld held (*this);
     if (s.from)
     {
