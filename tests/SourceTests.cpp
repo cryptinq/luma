@@ -226,7 +226,7 @@ TEST_CASE ("Oscillator page: warps, tuning, sub and noise panels", "[quick]")
     const auto bent = image();
     CHECK (differ (plain, bent) > 100);
     slot->choose (WarpMode::Remap1); editor.frame();
-    auto* curve = part<Push> (*slot, [] (Push& b) { return b.getButtonText() == "CURVE"; });
+    auto* curve = part<Push> (*slot, [] (Push& b) { return b.getButtonText() == "Curve"; });
     CHECK (curve->isVisible());
     put (p, P::osc (0, P::OscWarp1Amount), 1);
     const auto straight = image();

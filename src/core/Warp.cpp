@@ -5,13 +5,13 @@ namespace luma
 {
 static const WarpInfo table[] = {
     { "off", "Off", "", "", 0 },
-    { "sync", "Sync", "Sync", "", 0 }, { "soft_sync", "Soft Sync", "Sync", "SOFT", 0 },
+    { "sync", "Sync", "Sync", "", 0 }, { "soft_sync", "Soft Sync", "Sync", "Soft", 0 },
     { "bend_in", "Bend +", "Phase", "", 0 }, { "bend_out", "Bend -", "Phase", "", 0 }, { "bend", "Bend +/-", "Phase", "", 0.5f },
     { "pwm", "PWM", "Phase", "", 0 }, { "asym_up", "Asym +", "Phase", "", 0 }, { "asym_down", "Asym -", "Phase", "", 0 }, { "asym", "Asym +/-", "Phase", "", 0.5f },
     { "flip", "Flip", "Phase", "", 0 }, { "mirror", "Mirror", "Phase", "", 0 },
     { "remap1", "Remap 1", "Remap", "", 0 }, { "remap2", "Remap 2 (mirrored)", "Remap", "", 0 }, { "remap3", "Remap 3 (sine)", "Remap", "", 0 }, { "remap4", "Remap 4 (x4)", "Remap", "", 0 },
     { "quantize", "Quantize", "Phase", "", 0 }, { "odd_even", "Odd/Even", "Phase", "", 0.5f },
-    { "low_pass", "Low-pass", "Filter", "RES", 1 }, { "high_pass", "High-pass", "Filter", "RES", 0 },
+    { "low_pass", "Low-pass", "Filter", "Res", 1 }, { "high_pass", "High-pass", "Filter", "Res", 0 },
     { "tube", "Tube", "Distortion", "", 0 }, { "soft", "Soft", "Distortion", "", 0 }, { "hard", "Hard", "Distortion", "", 0 }, { "diode", "Diode", "Distortion", "", 0 },
     { "fold", "Fold", "Distortion", "", 0 }, { "sine_fold", "Sine Fold", "Distortion", "", 0 }, { "rectify", "Rectify", "Distortion", "", 0 }, { "lopsided", "Lopsided", "Distortion", "", 0 },
     { "downsample", "Downsample", "Distortion", "", 0 },

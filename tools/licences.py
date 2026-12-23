@@ -16,7 +16,7 @@ PARTS = [
     ("Signalsmith Stretch", "MIT", "external/signalsmith-stretch/LICENSE.txt"),
     ("Surge tuning-library", "MIT", "external/tuning-library/LICENSE.md"),
     ("MTS-ESP client", "0BSD", "external/MTS-ESP/LICENSE"),
-    ("B612 and B612 Mono fonts", "SIL Open Font License", "assets/fonts/OFL.txt"),
+    ("Inter fonts", "SIL Open Font License", "assets/fonts/OFL.txt"),
     ("zlib, in JUCE", "zlib", J + "juce_core/zip/zlib/LICENSE"),
     ("FLAC, in JUCE", "BSD", J + "juce_audio_formats/codecs/flac/Flac Licence.txt"),
     ("Ogg, in JUCE", "BSD", J + "juce_audio_formats/codecs/ogg/COPYING"),

@@ -8,40 +8,42 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
 {
     // which: a strip of P::strip, or P::numStrips + one of the four mixes.
     Strip (Ui& u, int w) : Live (u), which (w), mute (u, w < P::numStrips ? P::strip (w, P::StripMute) : P::mixStrip (w - P::numStrips, P::MixMute), "M", "silences it"),
-        open ("EFFECTS", [this] { ui.showRack (rack()); }, "Goes to this rack")
+        open ("Effects", [this] { ui.showRack (rack()); }, "Goes to this rack")
     {
-        static const char* const names[] = { "OSC A", "OSC B", "OSC C", "SUB", "NOISE", "FILTER 1", "FILTER 2", "MAIN", "BUS 1", "BUS 2", "DIRECT" };
+        static const char* const names[] = { "Osc A", "Osc B", "Osc C", "Sub", "Noise", "Filter 1", "Filter 2", "Main", "Bus 1", "Bus 2", "Direct" };
         name = names[w];
         setTitle (name);
-        addAndMakeVisible (mute);
+        mute.colour = theme::hot; addAndMakeVisible (mute);
         const auto knob = [&] (int p, const char* c, const char* h = "") { addAndMakeVisible (knobs.add (new Floater (u, p, c, h))); };
         if (w < P::numSources)
         {
             for (int f = 0; f < 2; ++f)
                 addAndMakeVisible (filters.add (new Push (f ? "F2" : "F1", [this, f] { const bool a = goesThrough (ui, which, 0), b = goesThrough (ui, which, 1); sendThrough (ui, which, f == 0 ? ! a : a, f == 1 ? ! b : b); }, f ? "Goes through the second filter" : "Goes through the first filter")));
-            for (auto* b : filters) b->colour = theme::wave;
+            for (int f = 0; f < 2; ++f) filters[f]->colour = moduleColour (P::numSources + f);
             balance = std::make_unique<Floater> (u, P::sourceBalance (w), "F1 > F2", "how much goes to each filter");
             addAndMakeVisible (*balance);
         }
         if (w == P::numSources)
         {
-            series = std::make_unique<Switch> (u, P::FilterSeries, "TO FILTER 2", "in series: this filter feeds the second one, when that one is on");
+            series = std::make_unique<Switch> (u, P::FilterSeries, "To filter 2", "in series: this filter feeds the second one, when that one is on");
             addAndMakeVisible (*series);
         }
         if (w < P::numStrips)
         {
-            out = std::make_unique<Choice> (u, P::strip (w, P::StripOut), w < P::numSources ? "THE REST TO" : "TO", w < P::numSources ? "where what no filter takes goes" : "where what comes out goes");
-            knob (P::strip (w, P::StripBus1), "BUS 1", "sent to the first bus besides"); knob (P::strip (w, P::StripBus2), "BUS 2", "sent to the second bus besides");
-            knob (P::strip (w, P::StripAmount), "AMOUNT", "how much goes to the destination above"); knob (P::strip (w, P::StripDirect), "DIRECT", "sent past all the effects besides");
+            out = std::make_unique<Choice> (u, P::strip (w, P::StripOut), w < P::numSources ? "The rest to" : "To", w < P::numSources ? "where what no filter takes goes" : "where what comes out goes");
+            knob (P::strip (w, P::StripBus1), "Bus 1", "sent to the first bus besides"); knob (P::strip (w, P::StripBus2), "Bus 2", "sent to the second bus besides");
+            knob (P::strip (w, P::StripAmount), "Amount", "how much goes to the destination above"); knob (P::strip (w, P::StripDirect), "Direct", "sent past all the effects besides");
         }
-        else if (w == P::numStrips + P::ToBus1 || w == P::numStrips + P::ToBus2) out = std::make_unique<Choice> (u, P::busOut (w - P::numStrips - 1), "TO", "where it goes after its effects");
+        else if (w == P::numStrips + P::ToBus1 || w == P::numStrips + P::ToBus2) out = std::make_unique<Choice> (u, P::busOut (w - P::numStrips - 1), "To", "where it goes after its effects");
         if (out) addAndMakeVisible (*out);
         if (rack() >= 0) { addAndMakeVisible (open); view.setTitle ("Effects of this channel"); view.setViewedComponent (&inside, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (6); addAndMakeVisible (view); }
         const int f = w - P::numSources, m = w - P::numStrips;
-        knob (w < P::numOscs ? P::osc (w, P::OscPan) : w == P::SourceSub ? P::sub (P::SubPan) : w == P::SourceNoise ? P::noise (P::NoisePan) : m < 0 ? P::filterPan (f) : P::mixStrip (m, P::MixPan), "PAN");
-        knob (w < P::numOscs ? P::osc (w, P::OscLevel) : w == P::SourceSub ? P::sub (P::SubLevel) : w == P::SourceNoise ? P::noise (P::NoiseLevel) : m < 0 ? P::filter (f, P::FltLevel) : P::mixStrip (m, P::MixLevel), "LEVEL");
+        knob (w < P::numOscs ? P::osc (w, P::OscPan) : w == P::SourceSub ? P::sub (P::SubPan) : w == P::SourceNoise ? P::noise (P::NoisePan) : m < 0 ? P::filterPan (f) : P::mixStrip (m, P::MixPan), "Pan");
+        knob (w < P::numOscs ? P::osc (w, P::OscLevel) : w == P::SourceSub ? P::sub (P::SubLevel) : w == P::SourceNoise ? P::noise (P::NoiseLevel) : m < 0 ? P::filter (f, P::FltLevel) : P::mixStrip (m, P::MixLevel), "Level");
+        knobs.getLast()->asFader();
         tick();
     }
+    static constexpr int faderHeight = 160;
     int rack() const { const int m = which - P::numStrips; return m >= 0 && m < kRacks ? m : -1; }
     void tick() override
     {
@@ -70,50 +72,49 @@ struct MixPage::Strip final : juce::Component, juce::SettableTooltipClient, Live
         resized(); repaint();
     }
     bool value (int p) const { return ui.p.parameter (p).getValue() > 0.5f; }
-    juce::Rectangle<float> meter() const { return { 7, float (getHeight()) - 122, 8, 114 }; }
+    juce::Rectangle<float> meter() const { return { float (getWidth()) / 2 + 24, float (getHeight()) - faderHeight - 1, 5, float (faderHeight) - 40 }; }
     void paint (juce::Graphics& g) override
     {
         drawPanel (g, getLocalBounds());
-        g.setColour (on && ! muted ? theme::text : theme::dim); g.setFont (theme::label (12, true));
-        g.drawText (name, 8, 6, getWidth() - 34, 20, Justification::centredLeft);
+        g.setColour (on && ! muted ? (which < P::numStrips ? moduleColour (which) : theme::text) : theme::dim); g.setFont (theme::label (12, true));
+        g.drawText (name, 11, 8, getWidth() - 40, 20, Justification::centredLeft);
         const auto m = meter();
-        g.setColour (theme::well); g.fillRoundedRectangle (m, 2);
-        const float h = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (level, -60.0f) + 60) / 66) * m.getHeight();
-        g.setColour (level > 1 ? theme::action : theme::wave); g.fillRoundedRectangle (m.withTop (m.getBottom() - h), 2);
-        g.setColour (theme::line); g.fillRect (m.getX(), m.getY() + m.getHeight() * 6 / 66, m.getWidth(), 1.0f); // 0 dB
+        theme::meter (g, m, level);
+        g.setColour (theme::dim); g.fillRect (m.getRight() + 2, m.getY() + m.getHeight() * 6 / 66, 4.0f, 1.0f); // 0 dB
         g.setColour (theme::dim); g.setFont (theme::label (10));
-        if (rack() >= 0 && shown.empty()) g.drawText ("no effect", 8, listTop, getWidth() - 12, 16, Justification::centredLeft);
+        if (rack() >= 0 && shown.empty()) g.drawText ("no effect", 11, listTop, getWidth() - 12, 16, Justification::centredLeft);
     }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (6);
-        mute.setBounds (r.getRight() - 22, r.getY(), 22, 20);
-        r.removeFromTop (26);
-        if (out) { out->setBounds (r.removeFromTop (34)); r.removeFromTop (6); }
+        auto r = getLocalBounds().reduced (8);
+        mute.setBounds (r.getRight() - 24, r.getY(), 24, 20);
+        r.removeFromTop (28);
+        auto low = r.removeFromBottom (faderHeight - 4);
+        const int last = knobs.size();
+        knobs[last - 1]->setBounds (low); // the meter stands beside it
+        knobs[last - 2]->setBounds (r.removeFromBottom (58));
+        if (out) { out->setBounds (r.removeFromTop (36)); r.removeFromTop (6); }
         if (! filters.isEmpty())
         {
             auto row = r.removeFromTop (20);
             filters[0]->setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (2)); filters[1]->setBounds (row.withTrimmedLeft (2));
             r.removeFromTop (4);
-            balance->setBounds (r.removeFromTop (58)); r.removeFromTop (6);
+            balance->setBounds (r.removeFromTop (36)); r.removeFromTop (4);
         }
         if (series) series->setBounds (r.removeFromTop (20));
-        auto low = getLocalBounds().reduced (6).removeFromBottom (116).withTrimmedLeft (14);
-        const int last = knobs.size();
-        knobs[last - 2]->setBounds (low.removeFromTop (54)); low.removeFromTop (4); knobs[last - 1]->setBounds (low);
         if (which < P::numStrips)
         {
-            auto sends = getLocalBounds().reduced (6).withTrimmedBottom (124).removeFromBottom (120);
-            for (int row : { 2, 0 }) { auto s = sends.removeFromTop (58); sends.removeFromTop (4); knobs[row]->setBounds (s.removeFromLeft (s.getWidth() / 2)); knobs[row + 1]->setBounds (s); }
+            auto sends = r.removeFromBottom (112);
+            for (int row : { 2, 0 }) { auto s = sends.removeFromTop (56); knobs[row]->setBounds (s.removeFromLeft (s.getWidth() / 2)); knobs[row + 1]->setBounds (s); }
         }
         if (rack() >= 0)
         {
-            open.setBounds (r.removeFromTop (20)); r.removeFromTop (4);
+            open.setBounds (r.removeFromTop (22)); r.removeFromTop (6);
             listTop = r.getY();
-            view.setBounds (r.withBottom (getHeight() - 130));
-            const int high = effects.size() * 21, w = view.getWidth() - (high > view.getHeight() ? view.getScrollBarThickness() + 2 : 0);
+            view.setBounds (r.withTrimmedBottom (6));
+            const int high = effects.size() * 23, w = view.getWidth() - (high > view.getHeight() ? view.getScrollBarThickness() + 2 : 0);
             inside.setSize (w, high);
-            for (int i = 0; i < effects.size(); ++i) effects[i]->setBounds (shown[size_t (i)].second * 8, i * 21, w - shown[size_t (i)].second * 8, 19);
+            for (int i = 0; i < effects.size(); ++i) effects[i]->setBounds (shown[size_t (i)].second * 8, i * 23, w - shown[size_t (i)].second * 8, 20);
         }
     }
     const int which;

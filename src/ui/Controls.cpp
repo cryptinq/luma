@@ -5,11 +5,34 @@ namespace luma
 void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title)
 {
     g.setColour (theme::panel);
-    g.fillRoundedRectangle (r.toFloat(), 4);
+    g.fillRoundedRectangle (r.toFloat(), 10);
     if (title.isEmpty()) return;
-    g.setColour (theme::dim);
-    g.setFont (theme::label (12, true));
-    g.drawText (title, r.removeFromTop (24).withTrimmedLeft (10), juce::Justification::centredLeft);
+    g.setColour (theme::text);
+    g.setFont (theme::label (12.5f, true));
+    g.drawText (title, r.removeFromTop (28).withTrimmedLeft (12), juce::Justification::centredLeft);
+}
+juce::Colour parameterColour (int i)
+{
+    if (i >= P::macroBase && i < P::matrixBase) return sourceColour (Source::Macro1);
+    if (i >= P::envBase && i < P::lfoBase) return sourceColour (Source::Env1 + (i - P::envBase) / P::EnvParams);
+    if (i >= P::lfoBase && i < P::oscBase) return sourceColour (Source::Lfo1 + (i - P::lfoBase) / P::LfoParams);
+    if (i >= P::oscBase && i < P::subBase) return moduleColour ((i - P::oscBase) / P::OscParams);
+    if (i >= P::subBase && i < P::noiseBase) return moduleColour (P::SourceSub);
+    if (i >= P::noiseBase && i < P::filterBase) return moduleColour (P::SourceNoise);
+    if (i >= P::filterBase && i < P::filterBase + P::numFilters * P::FltParams) return moduleColour (P::numSources + (i - P::filterBase) / P::FltParams);
+    if (P::stripOf (i) >= 0) return moduleColour (P::stripOf (i));
+    if (i >= P::filterPan (0) && i < P::mixStripBase) return moduleColour (P::numSources + i - P::filterPan (0));
+    if (i >= P::zoneBase && i < P::Count) return moduleColour ((i - P::zoneBase) / P::ZoneParams);
+    return theme::accent;
+}
+
+int switchOf (int i)
+{
+    for (int s = 0; s < P::numSources; ++s)
+        if (i >= (s < P::numOscs ? P::osc (s, 0) : s == P::SourceSub ? P::subBase : P::noiseBase) && i < (s < P::numOscs ? P::osc (s + 1, 0) : s == P::SourceSub ? P::noiseBase : P::filterBase)) return P::sourceOn (s);
+    if (i >= P::filterBase && i < P::filter (P::numFilters, 0)) return P::filter ((i - P::filterBase) / P::FltParams, P::FltOn);
+    if (P::isFx (i)) return P::fx ((i - P::fxBase) / P::FxSlotParams, P::FxOn);
+    return -1;
 }
 
 // --- Floater
@@ -25,40 +48,70 @@ void Floater::tick()
 {
     if (! ui.visible (*this)) return;
     const float v = param.getValue(), n = ui.now (param.index);
-    if (v == shown && version == ui.p.version() && std::fabs (n - live) < 0.002f) return;
-    shown = v; live = n; version = ui.p.version();
+    const int o = switchOf (param.index);
+    const bool on = o < 0 || ui.p.parameter (o).getValue() > 0.5f;
+    if (on == heard && v == shown && version == ui.p.version() && std::fabs (n - live) < 0.002f) return;
+    heard = on; shown = v; live = n; version = ui.p.version();
     repaint();
 }
 
 juce::Rectangle<float> Floater::disc() const
 {
     auto area = getLocalBounds().toFloat();
-    if (flat()) return area.withTrimmedTop (12).reduced (0.5f);
-    area.removeFromBottom (caption.isEmpty() || compact() ? 12.0f : 24.0f);
-    const float d = juce::jmin (area.getWidth(), area.getHeight()) - 8;
+    if (fader) return area.withTrimmedBottom (26).withSizeKeepingCentre (24, area.getHeight() - 26 - 14);
+    if (flat()) return area.withTrimmedTop (13).reduced (0.5f);
+    if (beside())
+    {
+        const float d = std::min (area.getHeight() - 8, 32.0f);
+        return { 7, area.getCentreY() - d / 2, d, d };
+    }
+    area.removeFromBottom (caption.isEmpty() || compact() ? 13.0f : 26.0f);
+    const float d = juce::jmin (area.getWidth() - 10, area.getHeight() - 8, 48.0f);
     return area.withSizeKeepingCentre (d, d);
 }
+juce::Rectangle<int> Floater::captionArea() const
+{
+    auto r = getLocalBounds();
+    if (caption.isEmpty()) return {};
+    if (flat()) return r.removeFromTop (13);
+    if (beside()) return r.withTrimmedLeft (int (disc().getRight()) + 9).withSizeKeepingCentre (r.getWidth() - int (disc().getRight()) - 9, 28).removeFromTop (14);
+    return compact() ? r.removeFromBottom (13) : r.removeFromBottom (26).removeFromTop (13);
+}
+juce::Rectangle<int> Floater::valueArea() const
+{
+    if (flat()) return disc().toNearestInt();
+    if (beside()) return captionArea().translated (0, 14);
+    return getLocalBounds().removeFromBottom (13);
+}
+float Floater::ring (int count) const { return std::min (3.0f, 6.0f / float (std::max (1, count))); }
 
 float Floater::step (bool fine) const
 {
     return param.isDiscrete() ? 1.0f / float (juce::jmax (1, param.getNumSteps() - 1)) : fine ? 0.002f : 0.02f;
 }
 
-// Angle, from the top, at which the rim crosses a level.
-static float rimAngle (float level) { return std::acos (juce::jlimit (-1.0f, 1.0f, 2 * level - 1)); }
+// From half past seven to half past four.
+static float angleOf (float n) { return juce::MathConstants<float>::pi * 1.5f * (juce::jlimit (0.0f, 1.0f, n) - 0.5f); }
+static void arc (juce::Graphics& g, juce::Point<float> c, float radius, float from, float to, float width)
+{
+    juce::Path p;
+    p.addCentredArc (c.x, c.y, radius, radius, 0, from, to, true);
+    g.strokePath (p, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 
 void Floater::paintField (juce::Graphics& g)
 {
     const auto d = disc();
+    const auto own = colour();
     const float v = param.getValue(), strength = isEnabled() && (! ui.dragging || param.info().modulatable) ? 1.0f : 0.35f;
     g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::label (10.5f));
-    g.drawText (caption, getLocalBounds().removeFromTop (12), juce::Justification::centred, false);
-    juce::Path shape; shape.addRoundedRectangle (d, 3);
-    g.setColour (theme::well); g.fillPath (shape);
+    g.drawText (caption, captionArea(), juce::Justification::centred, false);
+    juce::Path shape; shape.addRoundedRectangle (d, 5);
+    g.setColour (isMouseOver (true) ? theme::line : theme::control); g.fillPath (shape);
     {
         const juce::Graphics::ScopedSaveState s (g);
         g.reduceClipRegion (shape);
-        g.setColour (theme::wave.withAlpha (0.28f * strength)); g.fillRect (d.withWidth (d.getWidth() * v));
+        g.setColour (own.withAlpha (0.3f * strength)); g.fillRect (d.withWidth (d.getWidth() * v));
         if (ui.isModulated (param.index) || ui.p.engine.shownDriven (param.index)) { g.setColour (theme::text); g.fillRect (d.getX() + d.getWidth() * ui.now (param.index) - 0.75f, d.getY(), 1.5f, d.getHeight()); }
         const auto lines = ui.routesTo (param.index);
         const float each = d.getWidth() / float (std::max<size_t> (1, lines.size()));
@@ -71,95 +124,116 @@ void Floater::paintField (juce::Graphics& g)
         }
     }
     const bool here = ui.dragging && ui.hovered == param.index, offered = ui.dragging && param.info().modulatable;
-    g.setColour (offered ? sourceColour (ui.dragging) : hasKeyboardFocus (false) || ui.p.learning() == param.index ? theme::action : isMouseOver (true) ? theme::dim : theme::line);
-    g.strokePath (shape, juce::PathStrokeType (here ? 2.5f : 1.0f));
-    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::value (10));
+    if (offered || hasKeyboardFocus (false) || ui.p.learning() == param.index)
+    {
+        g.setColour (offered ? sourceColour (ui.dragging) : ui.p.learning() == param.index ? theme::action : theme::accent);
+        g.strokePath (shape, juce::PathStrokeType (here ? 2.5f : 1.2f));
+    }
+    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::value (10.5f));
     auto text = line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0);
     if (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) > d.getWidth() - 2) text = text.upToFirstOccurrenceOf (" ", false, false); // the unit goes first
-    g.drawText (text, d.toNearestInt(), juce::Justification::centred, false);
+    g.drawText (text, valueArea(), juce::Justification::centred, false);
+}
+void Floater::paintFader (juce::Graphics& g, float strength)
+{
+    const auto d = disc();
+    const auto own = colour();
+    const float v = param.getValue(), x = d.getCentreX();
+    const auto y = [&] (float n) { return d.getBottom() - juce::jlimit (0.0f, 1.0f, n) * d.getHeight(); };
+    const auto bar = [&] (float cx, float from, float to, float w) { g.fillRoundedRectangle (cx - w / 2, std::min (from, to), w, std::fabs (from - to), w / 2); };
+    g.setColour (theme::line); bar (x, d.getY(), d.getBottom(), 3);
+    g.setColour (own.withMultipliedAlpha (strength)); bar (x, y (0), y (v), 3);
+    const auto lines = ui.routesTo (param.index);
+    const float between = ring (int (lines.size()));
+    for (size_t k = 0; k < lines.size(); ++k)
+    {
+        const auto& r = ui.patch().routes[size_t (lines[k])];
+        const float amount = ui.p.parameter (P::matrix (lines[k])).info().toReal (ui.p.parameter (P::matrix (lines[k])).getValue());
+        const float a = y (r.bipolar ? v - amount / 2 : v), b = y (r.bipolar ? v + amount / 2 : v + amount);
+        g.setColour (sourceColour (r.source).withAlpha (r.on ? 1.0f : 0.3f));
+        bar (d.getRight() + between * (float (k) + 0.65f), a, std::fabs (a - b) < 3 ? a - 3 : b, between * (overRim ? 0.9f : 0.7f));
+    }
+    if (! lines.empty() || ui.p.engine.shownDriven (param.index)) { g.setColour (theme::text); g.fillRoundedRectangle (x - 6, y (ui.now (param.index)) - 1, 12, 2, 1); }
+    const auto cap = juce::Rectangle<float> (24, 11).withCentre ({ x, y (v) });
+    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (cap.translated (0, 1.5f), 5.5f);
+    g.setColour (juce::Colour (0xfff6f4ee).withMultipliedBrightness (isMouseOver (true) ? 1.0f : 0.9f).withMultipliedAlpha (std::max (0.5f, strength))); g.fillRoundedRectangle (cap, 5.5f);
+    if (ui.dragging && param.info().modulatable) { g.setColour (sourceColour (ui.dragging).withAlpha (ui.hovered == param.index ? 1.0f : 0.5f)); g.drawRoundedRectangle (d.expanded (2, 6), theme::corner, ui.hovered == param.index ? 2.4f : 1.2f); }
 }
 void Floater::paint (juce::Graphics& g)
 {
     if (flat()) { paintField (g); return; }
-    auto area = getLocalBounds().toFloat();
-    const auto valueRow = area.removeFromBottom (12), captionRow = compact() ? valueRow : area.removeFromBottom (caption.isEmpty() ? 0.0f : 12.0f);
+    const float strength = isEnabled() && ! (ui.dragging && ! param.info().modulatable) ? 1.0f : 0.35f;
+    if (fader) paintFader (g, strength); else paintKnob (g, strength);
+    if (ui.p.learning() == param.index) { g.setColour (theme::action); fader ? g.drawRoundedRectangle (disc().expanded (2, 6), theme::corner, 2) : g.drawEllipse (disc().expanded (3), 2); }
+    if (hasKeyboardFocus (false)) theme::focus (g, getLocalBounds().toFloat());
+
     const bool showValue = ! compact() || isMouseOver (true) || gesture || hasKeyboardFocus (false);
-    const auto d = disc();
-    const float v = param.getValue();
-    const bool dim = ui.dragging && ! param.info().modulatable;
-    const float strength = isEnabled() && ! dim ? 1.0f : 0.35f;
-
-    juce::Path clip;
-    clip.addEllipse (d);
-    g.setColour (theme::well);
-    g.fillPath (clip);
+    const auto side = beside() ? juce::Justification::centredLeft : juce::Justification::centred;
+    const auto write = [&] (const juce::String& t, juce::Rectangle<int> r) { g.drawFittedText (t, beside() ? r : r.expanded (4, 0), side, 1, 0.7f); };
+    if (caption.isNotEmpty() && (! compact() || ! showValue))
     {
-        const juce::Graphics::ScopedSaveState s (g);
-        g.reduceClipRegion (clip);
-        // From the middle when the value has a sign.
-        const float zero = param.info().min < 0 && param.info().max > 0 ? param.info().toNorm (0) : 0;
-        const auto y = [&] (float n) { return d.getBottom() - n * d.getHeight(); };
-        g.setColour (theme::wave.withAlpha (0.28f * strength));
-        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (d.getX(), y (std::max (v, zero)), d.getRight(), y (std::min (v, zero))));
-        g.setColour (theme::wave.withMultipliedAlpha (strength));
-        g.fillRect (d.getX(), juce::jlimit (d.getY(), d.getBottom() - 2, y (v) - 1), d.getWidth(), 2.0f);
-        if (ui.isModulated (param.index) || ui.p.engine.shownDriven (param.index))
-        {
-            g.setColour (theme::text);
-            g.fillRect (d.getX(), y (ui.now (param.index)) - 0.75f, d.getWidth(), 1.5f);
-        }
+        g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded))); g.setFont (theme::label (10.5f));
+        write (caption, captionArea());
     }
-    g.setColour (hasKeyboardFocus (false) ? theme::action : isMouseOver (true) ? theme::dim : theme::line);
-    g.drawEllipse (d, 1.2f);
+    if (! showValue) return;
+    g.setColour (strength < 1 ? theme::dim.withMultipliedAlpha (theme::faded) : beside() ? colour() : theme::text); g.setFont (theme::value (10.5f));
+    write (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (param.getValue(), 0), valueArea());
+}
+void Floater::paintKnob (juce::Graphics& g, float strength)
+{
+    const bool over = isMouseOver (true);
+    const auto d = disc(), cap = d.reduced (4);
+    const auto c = d.getCentre();
+    const auto own = colour();
+    const float v = param.getValue(), radius = d.getWidth() / 2 - 1.2f;
 
-    int k = 0;
-    for (int l : ui.routesTo (param.index))
+    // The cap, and its line.
+    g.setColour (juce::Colours::black.withAlpha (0.45f * strength)); g.fillEllipse (cap.translated (0, 1.4f));
+    g.setColour ((over && isEnabled() ? theme::line : theme::control).withMultipliedAlpha (std::max (0.6f, strength))); g.fillEllipse (cap);
+    const float at = angleOf (v), size = cap.getWidth() / 2;
+    g.setColour (theme::text.withMultipliedAlpha (strength));
+    g.drawLine ({ c.getPointOnCircumference (size * 0.42f, at), c.getPointOnCircumference (size - 1.8f, at) }, 1.8f);
+    // The track, lit from zero: in the middle when the value has a sign.
+    g.setColour (theme::line); arc (g, c, radius, angleOf (0), angleOf (1), 1.8f);
+    const float zero = angleOf (param.info().min < 0 && param.info().max > 0 ? param.info().toNorm (0) : 0);
+    if (std::fabs (at - zero) > 0.01f) { g.setColour (own.withMultipliedAlpha (strength)); arc (g, c, radius, std::min (at, zero), std::max (at, zero), 2.4f); }
+
+    const auto lines = ui.routesTo (param.index);
+    const float between = ring (int (lines.size()));
+    for (size_t k = 0; k < lines.size(); ++k)
     {
-        const auto& r = ui.patch().routes[size_t (l)];
-        const float amount = ui.p.parameter (P::matrix (l)).info().toReal (ui.p.parameter (P::matrix (l)).getValue());
-        const float from = r.bipolar ? v - amount / 2 : v, to = r.bipolar ? v + amount / 2 : v + amount;
-        const float a = rimAngle (from), b = rimAngle (to), radius = d.getWidth() / 2 + 2.2f + float (k / 2) * 2.8f, side = k % 2 ? -1.0f : 1.0f;
-        juce::Path band;
-        band.addCentredArc (d.getCentreX(), d.getCentreY(), radius, radius, 0, side * a, side * (std::fabs (b - a) < 0.08f ? a + 0.08f : b), true);
+        const auto& r = ui.patch().routes[size_t (lines[k])];
+        const float amount = ui.p.parameter (P::matrix (lines[k])).info().toReal (ui.p.parameter (P::matrix (lines[k])).getValue());
+        const float from = angleOf (r.bipolar ? v - amount / 2 : v), to = angleOf (r.bipolar ? v + amount / 2 : v + amount);
         g.setColour (sourceColour (r.source).withAlpha (r.on ? 1.0f : 0.3f));
-        g.strokePath (band, juce::PathStrokeType (overRim ? 3.4f : 2.4f));
-        ++k;
+        arc (g, c, d.getWidth() / 2 + between * (float (k) + 0.65f), std::min (from, to), std::max (std::max (from, to), std::min (from, to) + 0.1f), between * (overRim ? 0.9f : 0.7f));
+    }
+    if (! lines.empty() || ui.p.engine.shownDriven (param.index)) // where it is now
+    {
+        g.setColour (theme::text.withMultipliedAlpha (strength));
+        g.fillEllipse (juce::Rectangle<float> (4.6f, 4.6f).withCentre (c.getPointOnCircumference (radius, angleOf (ui.now (param.index)))));
     }
     if (ui.dragging && param.info().modulatable)
     {
         const bool here = ui.hovered == param.index;
-        g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.45f));
-        g.drawEllipse (d.expanded (3), here ? 3.0f : 1.4f);
-        if (here) { g.setColour (sourceColour (ui.dragging).withAlpha (0.25f)); g.fillEllipse (d); }
+        g.setColour (sourceColour (ui.dragging).withAlpha (here ? 0.3f : 0.12f)); g.fillEllipse (d.expanded (4));
+        g.setColour (sourceColour (ui.dragging).withAlpha (here ? 1.0f : 0.6f)); g.drawEllipse (d.expanded (3), here ? 2.4f : 1.2f);
     }
-    if (ui.p.learning() == param.index) { g.setColour (theme::action); g.drawEllipse (d.expanded (3), 2); }
-
-    g.setColour (theme::dim.withMultipliedAlpha (std::max (strength, theme::faded)));
-    g.setFont (theme::label (10.5f));
-    if (! compact() || ! showValue) g.drawText (caption, captionRow, juce::Justification::centred, false);
-    if (! showValue) return;
-    g.setColour (theme::text.withMultipliedAlpha (std::max (strength, theme::faded)));
-    g.setFont (theme::value (10));
-    g.drawText (line >= 0 && gesture ? ui.p.parameter (P::matrix (line)).getText (ui.p.parameter (P::matrix (line)).getValue(), 0) : param.getText (v, 0),
-                valueRow.expanded (6, 0), juce::Justification::centred, false);
 }
 
 int Floater::lineAt (juce::Point<float> p)
 {
     const auto d = disc();
-    if (flat())
-    {
-        const auto lines = ui.routesTo (param.index);
-        if (lines.empty() || p.y < d.getBottom() - 5 || ! getLocalBounds().toFloat().contains (p)) return -1;
-        return lines[size_t (juce::jlimit (0, int (lines.size()) - 1, int ((p.x - d.getX()) / d.getWidth() * float (lines.size()))))];
-    }
-    const auto c = p - d.getCentre();
-    const float r = c.getDistanceFromOrigin() - d.getWidth() / 2;
-    if (r < -1.5f || r > 9) return -1;
     const auto lines = ui.routesTo (param.index);
     if (lines.empty()) return -1;
-    const int ring = std::max (0, int ((r - 0.8f) / 2.8f)), k = ring * 2 + (c.x < 0 ? 1 : 0);
-    return lines[size_t (std::min (k, int (lines.size()) - 1))];
+    if (flat())
+    {
+        if (p.y < d.getBottom() - 5 || ! getLocalBounds().toFloat().contains (p)) return -1;
+        return lines[size_t (juce::jlimit (0, int (lines.size()) - 1, int ((p.x - d.getX()) / d.getWidth() * float (lines.size()))))];
+    }
+    const float r = fader ? p.x - d.getRight() : p.getDistanceFrom (d.getCentre()) - d.getWidth() / 2;
+    if (r < -1.0f || r > 9 || (beside() && p.x > float (captionArea().getX()) - 1)) return -1;
+    return lines[size_t (juce::jlimit (0, int (lines.size()) - 1, int (std::max (0.0f, r) / ring (int (lines.size())))))];
 }
 
 void Floater::set (float n) { param.change (param.info().snap (juce::jlimit (0.0f, 1.0f, n))); }
@@ -221,7 +295,7 @@ bool Floater::keyPressed (const juce::KeyPress& k)
     return true;
 }
 
-void Floater::editText() { ui.typeValue (param.index, *this, getLocalBounds().removeFromBottom (18)); }
+void Floater::editText() { ui.typeValue (param.index, *this, beside() ? valueArea().withSizeKeepingCentre (valueArea().getWidth(), 18).translated (-4, 0) : getLocalBounds().removeFromBottom (18)); }
 
 namespace
 {
@@ -253,6 +327,7 @@ Switch::Switch (Ui& u, int i, juce::String c, juce::String help) : Button (c), L
     setClickingTogglesState (false);
     setToggleable (true);
     setToggleState (param.getValue() > 0.5f, juce::dontSendNotification);
+    colour = parameterColour (i);
 }
 void Switch::tick() { if (const bool on = param.getValue() > 0.5f; on != getToggleState()) setToggleState (on, juce::dontSendNotification); }
 void Switch::clicked() { ui.p.setParam (param.index, param.getValue() > 0.5f ? 0.0f : 1.0f); tick(); }
@@ -264,15 +339,24 @@ void Switch::mouseDown (const juce::MouseEvent& e)
 }
 void Switch::paintButton (juce::Graphics& g, bool over, bool)
 {
-    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const auto r = getLocalBounds().toFloat();
     const bool on = getToggleState();
-    g.setColour (on ? theme::action : theme::well);
-    g.fillRoundedRectangle (r, 3);
-    g.setColour (hasKeyboardFocus (false) ? theme::text : over ? theme::dim : on ? theme::action : theme::line);
-    g.drawRoundedRectangle (r, 3, 1);
-    g.setColour (on ? theme::background : theme::dim);
-    g.setFont (theme::label (juce::jmin (11.0f, r.getHeight() - 4), on));
-    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred, false);
+    const auto own = colour;
+    if (pill)
+    {
+        const juce::Rectangle<float> p (getButtonText().isEmpty() ? r.getCentreX() - 12 : 2.0f, r.getCentreY() - 6.5f, 24, 13);
+        g.setColour (on ? own : over ? theme::line.brighter (0.15f) : theme::line); g.fillRoundedRectangle (p, 6.5f);
+        g.setColour (on ? theme::background : theme::dim); g.fillEllipse (on ? p.getRight() - 11 : p.getX() + 2, p.getY() + 2, 9, 9);
+        g.setColour (on ? theme::text : theme::dim); g.setFont (theme::label (12, true));
+        g.drawText (getButtonText(), getLocalBounds().withTrimmedLeft (32), juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        g.setColour (on ? theme::tint (own) : over ? theme::line : theme::control); g.fillRoundedRectangle (r, theme::corner);
+        g.setColour (on ? own : theme::dim); g.setFont (theme::label (juce::jmin (11.0f, r.getHeight() - 4), on));
+        g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred, false);
+    }
+    if (hasKeyboardFocus (false)) theme::focus (g, r);
 }
 
 // --- Choice
@@ -327,21 +411,15 @@ void Choice::paintButton (juce::Graphics& g, bool over, bool)
     {
         g.setColour (theme::dim);
         g.setFont (theme::label (10.5f));
-        g.drawText (caption, r.removeFromTop (12), juce::Justification::centredLeft, false);
+        g.drawText (caption, r.removeFromTop (14).withTrimmedLeft (1), juce::Justification::centredLeft, false);
     }
-    const auto f = r.toFloat().reduced (0.5f);
-    g.setColour (theme::well);
-    g.fillRoundedRectangle (f, 3);
-    const bool target = ui.dragging && param.info().modulatable;
-    g.setColour (target ? sourceColour (ui.dragging) : hasKeyboardFocus (false) ? theme::action : over ? theme::dim : theme::line);
-    g.drawRoundedRectangle (f, 3, target && ui.hovered == param.index ? 2.5f : 1);
-    juce::Path arrow;
-    arrow.addTriangle (f.getRight() - 12, f.getCentreY() - 2, f.getRight() - 5, f.getCentreY() - 2, f.getRight() - 8.5f, f.getCentreY() + 3);
-    g.setColour (theme::dim);
-    g.fillPath (arrow);
-    g.setColour (theme::text);
-    g.setFont (theme::label (11));
-    g.drawText (prefix + param.getText (param.getValue(), 0), r.withTrimmedLeft (6).withTrimmedRight (14), juce::Justification::centredLeft, true);
+    const auto f = r.toFloat();
+    g.setColour (over ? theme::line : theme::control); g.fillRoundedRectangle (f, theme::corner);
+    if (ui.dragging && param.info().modulatable) { g.setColour (sourceColour (ui.dragging)); g.drawRoundedRectangle (f.reduced (1), theme::corner, ui.hovered == param.index ? 2.5f : 1.2f); }
+    else if (hasKeyboardFocus (false)) theme::focus (g, f);
+    g.setColour (theme::dim); theme::icon (g, theme::Icon::Down, f.withLeft (f.getRight() - 18));
+    g.setColour (theme::text); g.setFont (theme::label (11.5f));
+    g.drawText (prefix + param.getText (param.getValue(), 0), r.withTrimmedLeft (8).withTrimmedRight (18), juce::Justification::centredLeft, true);
 }
 
 // --- Push
@@ -351,24 +429,18 @@ Push::Push (juce::String t, std::function<void()> a, juce::String help) : Button
     setTitle (help.isEmpty() ? t : help);
     setTooltip (help);
     onClick = std::move (a);
+    for (auto [sign, i] : { std::pair { "<", theme::Icon::Left }, { ">", theme::Icon::Right }, { "x", theme::Icon::Close }, { "<>", theme::Icon::Swap }, { "...", theme::Icon::More } }) if (t == sign) icon = i;
 }
 void Push::paintButton (juce::Graphics& g, bool over, bool down)
 {
-    const auto r = getLocalBounds().toFloat().reduced (0.5f);
-    const float a = isEnabled() ? 1.0f : 0.35f;
-    if (! flat || selected || down)
-    {
-        g.setColour (selected || down ? colour : theme::well);
-        g.fillRoundedRectangle (r, 3);
-    }
-    if (! flat || over || hasKeyboardFocus (false))
-    {
-        g.setColour ((hasKeyboardFocus (false) ? theme::action : over ? theme::dim : theme::line).withMultipliedAlpha (a));
-        g.drawRoundedRectangle (r, 3, 1);
-    }
-    g.setColour (isEnabled() ? selected || down ? theme::background : theme::text : theme::dim.withMultipliedAlpha (theme::faded));
-    g.setFont (theme::label (juce::jmin (12.0f, r.getHeight() - 5), selected));
-    g.drawText (getButtonText(), getLocalBounds().reduced (3, 0), juce::Justification::centred, true);
+    const auto r = getLocalBounds().toFloat();
+    const bool lit = selected || down;
+    if (! flat || lit || over) { g.setColour (lit ? theme::tint (colour) : over && isEnabled() ? theme::line : theme::control); g.fillRoundedRectangle (r, theme::corner); }
+    if (hasKeyboardFocus (false)) theme::focus (g, r);
+    g.setColour (! isEnabled() ? theme::dim : lit ? colour : flat && ! over ? theme::dim : theme::text);
+    if (icon != theme::Icon::None) { theme::icon (g, icon, r); return; }
+    g.setFont (theme::label (juce::jmin (11.5f, r.getHeight() - 5), selected));
+    g.drawText (getButtonText(), getLocalBounds().reduced (4, 0), juce::Justification::centred, true);
 }
 
 // --- ModTab
@@ -390,28 +462,30 @@ void ModTab::tick()
 }
 void ModTab::paint (juce::Graphics& g)
 {
-    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const auto r = getLocalBounds().toFloat();
     const auto c = sourceColour (source);
-    g.setColour (selected ? theme::panel.brighter (0.12f) : theme::panel);
-    g.fillRoundedRectangle (r, 3);
-    g.setColour (c.withAlpha (selected ? 1.0f : 0.55f));
-    g.fillRoundedRectangle (r.withWidth (3), 1.5f);
+    const bool over = isMouseOver();
+    g.setColour (selected ? theme::tint (c) : over ? theme::line : theme::control);
+    g.fillRoundedRectangle (r, theme::corner);
+    // Its dot is the handle. Once it drives something, it says how many times, and a bar follows its level.
+    auto t = getLocalBounds().withTrimmedLeft (17).withTrimmedRight (3);
     if (count > 0)
     {
-        g.setColour (c.withAlpha (0.8f));
-        g.fillRect (r.getX() + 3, r.getBottom() - 2, (r.getWidth() - 3) * juce::jlimit (0.0f, 1.0f, level), 2.0f);
+        const auto badge = juce::Rectangle<float> (count > 9 ? 17.0f : 13.0f, 13).withPosition (r.getX() + 4, r.getCentreY() - 6.5f);
+        g.setColour (c); g.fillRoundedRectangle (badge, 6.5f);
+        const float w = r.getWidth() - 12;
+        g.setColour (c.withAlpha (0.25f)); g.fillRoundedRectangle (r.getX() + 6, r.getBottom() - 2.5f, w, 1.5f, 0.75f);
+        g.setColour (c); g.fillRoundedRectangle (r.getX() + 6, r.getBottom() - 2.5f, w * juce::jlimit (0.0f, 1.0f, level), 1.5f, 0.75f);
+        g.setColour (theme::background); g.setFont (theme::label (9.5f, true));
+        g.drawText (juce::String (count), badge, juce::Justification::centred, false);
+        t.setLeft (int (badge.getRight()) + 4);
     }
-    if (selected || isMouseOver() || hasKeyboardFocus (false)) { g.setColour (hasKeyboardFocus (false) ? theme::action : c); g.drawRoundedRectangle (r, 3, 1); }
-    auto t = getLocalBounds().withTrimmedLeft (8).withTrimmedRight (3);
-    if (count > 0)
-    {
-        g.setColour (c);
-        g.setFont (theme::value (10));
-        g.drawText (juce::String (count), t.removeFromRight (count > 9 ? 13 : 8), juce::Justification::centredRight, false);
-    }
-    g.setColour (selected ? theme::text : theme::dim);
-    g.setFont (theme::label (10.5f, selected));
-    g.drawText (caption, t, juce::Justification::centredLeft, false);
+    else { g.setColour (c); g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre ({ r.getX() + 9.5f, r.getCentreY() })); }
+    if (hasKeyboardFocus (false)) theme::focus (g, r);
+    g.setColour (selected ? c : count > 0 || over ? theme::text : theme::dim);
+    g.setFont (theme::label (11, selected));
+    const bool room = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), caption) <= float (t.getWidth());
+    g.drawText (room ? caption : caption.fromLastOccurrenceOf (" ", false, false), t, juce::Justification::centredLeft, false); // the number is enough, by its colour
 }
 void ModTab::mouseDown (const juce::MouseEvent& e) 
 {

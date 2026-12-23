@@ -44,7 +44,7 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
     }
     void paint (juce::Graphics& g) override
     {
-        g.setColour (theme::well); g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+        theme::display (g, getLocalBounds().toFloat());
         const auto a = area();
         g.setColour (theme::line.withAlpha (0.6f));
         for (int i = 0; i <= ed.gridX; ++i) g.drawVerticalLine (int (a.getX() + a.getWidth() * float (i) / float (ed.gridX)), a.getY(), a.getBottom());
@@ -68,7 +68,7 @@ struct TableEditor::Canvas final : juce::Component, juce::SettableTooltipClient
                 if (std::exchange (first, false)) p.startNewSubPath (q); else p.lineTo (q);
             }
         }
-        g.setColour (theme::wave); g.strokePath (p, juce::PathStrokeType (1.6f));
+        g.setColour (moduleColour (ed.osc)); g.strokePath (p, juce::PathStrokeType (1.6f));
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -126,7 +126,7 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
     void refresh() { if (ed.shown) s = table::analyse (ed.drawer ? ed.work.data() : ed.shown->frame (ed.selected)); repaint(); }
     void paint (juce::Graphics& g) override
     {
-        g.setColour (theme::well); g.fillRoundedRectangle (getLocalBounds().toFloat(), 3);
+        theme::display (g, getLocalBounds().toFloat());
         if (s.amplitude.empty()) return;
         const float w = float (getWidth()) / float (count), h = float (getHeight()), mid = h / 2;
         g.setColour (theme::line);
@@ -135,13 +135,13 @@ struct TableEditor::Bars final : juce::Component, juce::SettableTooltipClient
         for (int i = 1; i <= count; ++i)
         {
             const float a = s.amplitude[size_t (i)], x = float (i - 1) * w, wide = std::max (0.7f, w - (w > 3 ? 1.0f : 0.0f));
-            g.setColour ((i % 8 == 1 ? theme::wave : theme::wave.withMultipliedBrightness (0.75f)).withMultipliedAlpha (! phase || a > 1e-3f ? 1.0f : 0.35f));
+            g.setColour ((i % 8 == 1 ? moduleColour (ed.osc) : moduleColour (ed.osc).withMultipliedBrightness (0.75f)).withMultipliedAlpha (! phase || a > 1e-3f ? 1.0f : 0.35f));
             if (phase && a < 1e-5f) continue;
             if (phase) { const float turn = s.phase[size_t (i)] / juce::MathConstants<float>::pi, v = (turn < -0.995f ? 1 : turn) /* half a turn either way is the same */ * (mid - 2); g.fillRect (x, v > 0 ? mid - v : mid, wide, std::max (1.0f, std::fabs (v))); }
             else { const float v = toY (a) * (h - 2); g.fillRect (x, h - v, wide, v); }
         }
         g.setColour (theme::dim); g.setFont (theme::value (10));
-        g.drawText (phase ? juce::String ("PHASE") : hover > 0 ? "H" + juce::String (hover) + "  " + (s.amplitude[size_t (hover)] > 1e-5f ? juce::String (juce::Decibels::gainToDecibels (s.amplitude[size_t (hover)]), 1) + " dB" : juce::String ("-")) : "1 - " + juce::String (count), getLocalBounds().reduced (5, 3), Justification::topRight);
+        g.drawText (phase ? juce::String ("Phase") : hover > 0 ? "H" + juce::String (hover) + "  " + (s.amplitude[size_t (hover)] > 1e-5f ? juce::String (juce::Decibels::gainToDecibels (s.amplitude[size_t (hover)]), 1) + " dB" : juce::String ("-")) : "1 - " + juce::String (count), getLocalBounds().reduced (5, 3), Justification::topRight);
     }
     void mouseMove (const juce::MouseEvent& e) override { hover = harmonicAt (e.position.x); repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hover = 0; repaint(); }
@@ -201,13 +201,13 @@ struct TableEditor::Strip final : juce::Component, juce::SettableTooltipClient
         {
             const juce::Rectangle<float> b (float (k * step), 0, step - 3, float (getHeight()));
             const bool in = k >= range.first && k <= range.last;
-            g.setColour (in ? theme::line : theme::well); g.fillRoundedRectangle (b, 3);
-            if (k == ed.selected) { g.setColour (theme::action); g.drawRoundedRectangle (b.reduced (0.5f), 3, 1.5f); }
+            g.setColour (in ? theme::line : theme::well); g.fillRoundedRectangle (b, theme::corner);
+            if (k == ed.selected) { g.setColour (moduleColour (ed.osc)); g.drawRoundedRectangle (b.reduced (0.75f), theme::corner, 1.5f); }
             const float* x = ed.drawer && k == ed.selected ? ed.work.data() : ed.shown->frame (k);
             juce::Path p;
             const float h = b.getHeight() - 14;
             for (int i = 0; i <= 44; ++i) { const juce::Point<float> q (b.getX() + 2 + float (i), 2 + h / 2 - juce::jlimit (-1.0f, 1.0f, x[std::min (N - 1, i * N / 44)]) * (h / 2 - 1)); i ? p.lineTo (q) : p.startNewSubPath (q); }
-            g.setColour (theme::wave.withAlpha (in ? 1.0f : 0.7f)); g.strokePath (p, juce::PathStrokeType (1));
+            g.setColour (moduleColour (ed.osc).withAlpha (in ? 1.0f : 0.7f)); g.strokePath (p, juce::PathStrokeType (1));
             g.setColour (in ? theme::text : theme::dim); g.setFont (theme::value (10));
             g.drawText (juce::String (k + 1), b.withTop (b.getBottom() - 13), Justification::centred);
         }
@@ -253,37 +253,36 @@ TableEditor::TableEditor (Ui& u, std::function<void()> c) : Live (u), close (std
     canvas = std::make_unique<Canvas> (*this); amplitudes = std::make_unique<Bars> (*this, false); phases = std::make_unique<Bars> (*this, true); strip = std::make_unique<Strip> (*this);
     for (juce::Component* x : { (juce::Component*) canvas.get(), (juce::Component*) amplitudes.get(), (juce::Component*) phases.get(), (juce::Component*) &stripView, (juce::Component*) &formula }) addAndMakeVisible (x);
     stripView.setTitle ("Row of images"); stripView.setViewedComponent (strip.get(), false); stripView.setScrollBarsShown (false, true);
-    static const char* const names[numTools] = { "FLAT", "RAMP UP", "RAMP DN", "FREE", "SINE", "HALF SINE", "CURVE UP", "CURVE DN", "NOISE", "SMOOTH", "JOIN" };
+    static const char* const names[numTools] = { "Flat", "Ramp up", "Ramp dn", "Free", "Sine", "Half sine", "Curve up", "Curve dn", "Noise", "Smooth", "Join" };
     static const char* const helps[numTools] = { "A level, cell by cell", "Rising ramps, one in each cell", "Falling ramps, one in each cell", "Draws what the mouse does. Shift: a straight line", "A sine in each cell", "Half a sine in each cell", "Rising curves", "Falling curves", "Noise, as loud as the mouse is far from the middle", "Rounds what is there", "Joins the two ends of what is dragged over" };
     for (int i = 0; i < numTools; ++i) addAndMakeVisible (tools.add (new Push (names[i], [this, i] { tool = Tool (i); for (int k = 0; k < tools.size(); ++k) { tools[k]->selected = k == i; tools[k]->repaint(); } }, helps[i])));
     tools[tool]->selected = true;
     const auto add = [this] (const char* n, std::function<void()> f, const char* h) { addAndMakeVisible (buttons.add (new Push (n, std::move (f), h))); };
-    add ("IMPORT", [this] { showImport(); }, "A sound, a picture or a wavetable. Files can also be dropped here");
-    add ("EXPORT", [this] { showExport(); }, "Saves the table as a WAV file other instruments can read");
-    add ("IMAGES", [this] { showImages(); }, "Insert, remove, copy, paste");
-    add ("PROCESS", [this] { showProcesses (false); }, "Changes the selected images");
-    add ("PROCESS ALL", [this] { showProcesses (true); }, "Changes every image");
-    add ("MORPH", [this] { showMorph(); }, "Fills the table with what lies between its images");
-    add ("SORT", [this] { showSort(); }, "Another order for the images");
-    add ("CAPTURE", [this]
+    add ("Import", [this] { showImport(); }, "A sound, a picture or a wavetable. Files can also be dropped here");
+    add ("Export", [this] { showExport(); }, "Saves the table as a WAV file other instruments can read");
+    add ("Images", [this] { showImages(); }, "Insert, remove, copy, paste");
+    add ("Process", [this] { showProcesses (false); }, "Changes the selected images");
+    add ("Process all", [this] { showProcesses (true); }, "Changes every image");
+    add ("Morph", [this] { showMorph(); }, "Fills the table with what lies between its images");
+    add ("Sort", [this] { showSort(); }, "Another order for the images");
+    add ("Capture", [this]
     {
         juce::PopupMenu m;
         m.addItem ("This oscillator, warps included", [this] { capture (false); });
         m.addItem ("The whole sound, effects included", [this] { capture (true); });
         ui.showMenu (m, *buttons[7]);
     }, "Turns the present sound into a wavetable");
-    add ("CLOSE", [this] { close(); }, "Back to the oscillators (Escape)");
-    buttons.getLast()->colour = theme::wave;
-    add ("FORMULAS", [this] { showFormulas(); }, "Examples, and the formulas you have kept");
-    add ("APPLY", [this] { applyFormula (formula.getText()); }, "Computes the image, or all of them when the formula speaks of y or z");
+    add ("Close", [this] { close(); }, "Back to the oscillators (Escape)");
+        add ("Formulas", [this] { showFormulas(); }, "Examples, and the formulas you have kept");
+    add ("Apply", [this] { applyFormula (formula.getText()); }, "Computes the image, or all of them when the formula speaks of y or z");
     const auto grid = [this] (bool across)
     {
         juce::PopupMenu m;
-        for (int n : { 1, 2, 4, 8, 16, 32, 64, 128 }) m.addItem (juce::String (n), true, n == (across ? gridX : gridY), [this, across, n] { (across ? gridX : gridY) = n; grids[across ? 0 : 1]->setButtonText ((across ? "GRID X " : "GRID Y ") + juce::String (n)); canvas->repaint(); });
+        for (int n : { 1, 2, 4, 8, 16, 32, 64, 128 }) m.addItem (juce::String (n), true, n == (across ? gridX : gridY), [this, across, n] { (across ? gridX : gridY) = n; grids[across ? 0 : 1]->setButtonText ((across ? "Grid X " : "Grid Y ") + juce::String (n)); canvas->repaint(); });
         ui.showMenu (m, *grids[across ? 0 : 1]);
     };
-    addAndMakeVisible (grids.add (new Push ("GRID X 16", [grid] { grid (true); }, "Cells from left to right. Some processes use their width")));
-    addAndMakeVisible (grids.add (new Push ("GRID Y 8", [grid] { grid (false); }, "Levels from bottom to top")));
+    addAndMakeVisible (grids.add (new Push ("Grid X 16", [grid] { grid (true); }, "Cells from left to right. Some processes use their width")));
+    addAndMakeVisible (grids.add (new Push ("Grid Y 8", [grid] { grid (false); }, "Levels from bottom to top")));
     formula.setTitle ("Formula");
     formula.setTextToShowWhenEmpty ("Formula, for example  sin(pi*x) * (1 - y)  -  or the size of an image to import, in samples or as a note", theme::dim);
     formula.setFont (theme::label (13)); formula.setInputRestrictions (Formula::longest);
@@ -735,10 +734,10 @@ void TableEditor::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds());
     g.setColour (theme::text); g.setFont (theme::label (14, true));
-    g.drawText ("WAVETABLE " + juce::String::charToString (juce::juce_wchar ('A' + osc)), 10, 6, 120, 24, Justification::centredLeft);
+    g.drawText ("Wavetable " + juce::String::charToString (juce::juce_wchar ('A' + osc)), 12, 7, 120, 24, Justification::centredLeft);
     g.setColour (theme::dim); g.setFont (theme::label (12));
     const auto r = chosen();
-    if (shown) g.drawText (name() + "   " + (r.first == r.last ? juce::String (r.first + 1) : juce::String (r.first + 1) + "-" + juce::String (r.last + 1)) + " / " + juce::String (shown->frames()), 126, 6, 220, 24, Justification::centredLeft);
+    if (shown) g.drawText (name() + "   " + (r.first == r.last ? juce::String (r.first + 1) : juce::String (r.first + 1) + "-" + juce::String (r.last + 1)) + " / " + juce::String (shown->frames()), 126, 7, 220, 24, Justification::centredLeft);
     g.setColour (said.isNotEmpty() ? theme::action : theme::dim); g.setFont (theme::label (11.5f));
     g.drawText (said, formula.getX() + 4, formula.getBottom() + 1, formula.getWidth(), 15, Justification::centredLeft);
 }

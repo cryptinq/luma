@@ -11,7 +11,7 @@ namespace luma
 class Content final : public juce::Component
 {
 public:
-    static constexpr int width = 1200, height = 760;
+    static constexpr int width = 1280, height = 840;
     explicit Content (Processor&);
     ~Content() override;
     void paint (juce::Graphics&) override;
@@ -32,6 +32,7 @@ private:
     std::unique_ptr<TakeHandle> take;
     void showTabs();
     int page = 0;
+    std::vector<juce::Rectangle<int>> capsules; // of the header
     juce::OwnedArray<Push> tabs;
     juce::OwnedArray<juce::Component> pages;
     std::unique_ptr<MacroPanel> macros;

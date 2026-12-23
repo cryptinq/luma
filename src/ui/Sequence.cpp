@@ -60,7 +60,7 @@ juce::Rectangle<int> StepEditor::area (int r) const
 static constexpr int noteRows = 9; // the chord, then its notes from the eighth to the first
 void StepEditor::paint (juce::Graphics& g)
 {
-    static const char* const names[] = { "NOTE", "OCTAVE", "VELOCITY", "LENGTH", "CHANCE", "SLIDE", "EXPRESS.", "TIE" };
+    static const char* const names[] = { "Note", "Octave", "Velocity", "Length", "Chance", "Slide", "Express.", "Tie" };
     const int n = size();
     const float w = float (getWidth() - stepLabels) / float (n);
     g.setFont (theme::label (10.5f));
@@ -75,7 +75,7 @@ void StepEditor::paint (juce::Graphics& g)
     const float h = notes.getHeight() / noteRows;
     for (int k = 0; k < noteRows; ++k)
     {
-        g.setColour (theme::dim); g.drawText (k == 0 ? juce::String ("CHORD") : juce::String (noteRows - k), 0, int (float (k) * h), stepLabels - 6, int (h), Justification::centredRight);
+        g.setColour (theme::dim); g.drawText (k == 0 ? juce::String ("Chord") : juce::String (noteRows - k), 0, int (float (k) * h), stepLabels - 6, int (h), Justification::centredRight);
         g.setColour (theme::line.withAlpha (0.6f)); g.fillRect (notes.getX(), float (k) * h, notes.getWidth(), 1.0f);
     }
     for (int i = 0; i < n; ++i)
@@ -194,18 +194,18 @@ void StepEditor::tick()
 // --- The arpeggiator ---------------------------------------------------------------------------------
 struct ArpPage::Settings final : juce::Component, Live
 {
-    Settings (Ui& u, int s) : Live (u), slot (s), shape (u, arp (s, ArpShape), "SHAPE", "the order of the notes"), division (u, arp (s, ArpDivision), "RATE"), rangeShape (u, arp (s, ArpRangeShape), "THE TURNS GO"),
-        restart (u, arp (s, ArpRestart), "RESTART", "Song: the steps are those of the song, whenever the keys are pressed"), every (u, arp (s, ArpEvery), "AND EVERY", "the turn begins again after this long"),
-        sync (u, arp (s, ArpSync), "BPM", "in time with the song"), triplet (u, arp (s, ArpTriplet), "TRIP"), dotted (u, arp (s, ArpDotted), "DOT"),
-        rate (u, arp (s, ArpRate), "RATE"), draw ("DRAW A PATTERN", [this] { ui.p.setParam (arp (slot, ArpShape), 1); }, "The steps below play instead of a ready-made shape"),
+    Settings (Ui& u, int s) : Live (u), slot (s), shape (u, arp (s, ArpShape), "Shape", "the order of the notes"), division (u, arp (s, ArpDivision), "Rate"), rangeShape (u, arp (s, ArpRangeShape), "The turns go"),
+        restart (u, arp (s, ArpRestart), "Restart", "Song: the steps are those of the song, whenever the keys are pressed"), every (u, arp (s, ArpEvery), "And every", "the turn begins again after this long"),
+        sync (u, arp (s, ArpSync), "BPM", "in time with the song"), triplet (u, arp (s, ArpTriplet), "Trip"), dotted (u, arp (s, ArpDotted), "Dot"),
+        rate (u, arp (s, ArpRate), "Rate"), draw ("Draw a pattern", [this] { ui.p.setParam (arp (slot, ArpShape), 1); }, "The steps below play instead of a ready-made shape"),
         less ("-", [this] { steps.resize (steps.size() - 1); }, "One step less"), more ("+", [this] { steps.resize (steps.size() + 1); }, "One step more"), twice ("x 2", [this] { steps.resize (steps.size() * 2); }, "Twice as many steps"), menu (u, module::Arp1 + s), steps (u, s)
     {
         for (juce::Component* c : { (juce::Component*) &shape, (juce::Component*) &division, (juce::Component*) &rangeShape, (juce::Component*) &restart, (juce::Component*) &every, (juce::Component*) &sync, (juce::Component*) &triplet, (juce::Component*) &dotted, (juce::Component*) &rate,
                                     (juce::Component*) &draw, (juce::Component*) &less, (juce::Component*) &more, (juce::Component*) &twice, (juce::Component*) &menu, (juce::Component*) &steps }) addAndMakeVisible (c);
         const auto add = [&] (int p, const char* c, const char* h) { addAndMakeVisible (knobs.add (new Floater (u, arp (s, p), c, h))); };
-        add (ArpGate, "GATE", "length of the notes, of a step"); add (ArpChance, "CHANCE", "that a note is played"); add (ArpOffset, "OFFSET", "how far in the turn it begins"); add (ArpRepeats, "REPEATS", "turns before it stops, 0: never");
-        add (ArpShift, "SHIFT", "each turn is moved by this much"); add (ArpRange, "RANGE", "how many turns before coming back");
-        add (ArpVelTime, "TIME", "the velocity goes to the target in this long, 0: it stays as played"); add (ArpVelTarget, "TARGET", "velocity reached in the end");
+        add (ArpGate, "Gate", "length of the notes, of a step"); add (ArpChance, "Chance", "that a note is played"); add (ArpOffset, "Offset", "how far in the turn it begins"); add (ArpRepeats, "Repeats", "turns before it stops, 0: never");
+        add (ArpShift, "Shift", "each turn is moved by this much"); add (ArpRange, "Range", "how many turns before coming back");
+        add (ArpVelTime, "Time", "the velocity goes to the target in this long, 0: it stays as played"); add (ArpVelTarget, "Target", "velocity reached in the end");
         tick();
     }
     void tick() override
@@ -217,34 +217,34 @@ struct ArpPage::Settings final : juce::Component, Live
     }
     void paint (juce::Graphics& g) override
     {
-        static const char* const titles[] = { "PATTERN", "PLAYING", "TRANSPOSITION", "RESTART", "VELOCITY" };
+        static const char* const titles[] = { "Pattern", "Playing", "Transposition", "Restart", "Velocity" };
         for (int i = 0; i < 5; ++i) drawPanel (g, boxes[i], titles[i]);
-        drawPanel (g, below, "STEPS");
+        drawPanel (g, below, "Steps");
         g.setColour (theme::text); g.setFont (theme::value (12));
-        g.drawText (juce::String (count), below.getX() + 86, below.getY() + 2, 28, 20, Justification::centred);
+        g.drawText (juce::String (count), below.getX() + 86, below.getY() + 6, 28, 20, Justification::centred);
     }
     void resized() override
     {
         auto r = getLocalBounds();
-        auto top = r.removeFromTop (106); r.removeFromTop (8);
-        const int widths[] = { 326, 244, 260, 156 };
-        for (int i = 0; i < 4; ++i) { boxes[i] = top.removeFromLeft (widths[i]); top.removeFromLeft (8); }
+        auto top = r.removeFromTop (122); r.removeFromTop (6);
+        const int widths[] = { 346, 272, 280, 170 };
+        for (int i = 0; i < 4; ++i) { boxes[i] = top.removeFromLeft (widths[i]); top.removeFromLeft (6); }
         boxes[4] = top; below = r;
-        menu.setBounds (boxes[0].getRight() - 26, boxes[0].getY() + 2, 22, 20);
-        auto a = boxes[0].withTrimmedTop (26).reduced (8, 4);
+        menu.setBounds (boxes[0].getRight() - 28, boxes[0].getY() + 4, 22, 20);
+        auto a = boxes[0].withTrimmedTop (28).reduced (10, 4);
         auto left = a.removeFromLeft (140); shape.setBounds (left.removeFromTop (36));
         auto right = a.withTrimmedLeft (8);
         auto line = right.removeFromTop (44); division.setBounds (line.withHeight (36)); rate.setBounds (line.withSizeKeepingCentre (60, 48).withX (line.getX()));
         for (auto* c : { &sync, &triplet, &dotted }) { c->setBounds (right.removeFromLeft (50).withHeight (22)); right.removeFromLeft (4); }
-        const auto row = [&] (juce::Rectangle<int> b, int first, int n, int w) { b = b.withTrimmedTop (24).reduced (4, 0); for (int i = 0; i < n; ++i) knobs[first + i]->setBounds (b.removeFromLeft (w)); return b; };
-        row (boxes[1], 0, 4, 59);
+        const auto row = [&] (juce::Rectangle<int> b, int first, int n, int w) { b = b.withTrimmedTop (28).withTrimmedBottom (8).reduced (8, 0); for (int i = 0; i < n; ++i) knobs[first + i]->setBounds (b.removeFromLeft (w)); return b; };
+        row (boxes[1], 0, 4, 64);
         rangeShape.setBounds (row (boxes[2], 4, 2, 62).reduced (4, 0).withHeight (36).translated (0, 8));
-        auto b = boxes[3].withTrimmedTop (24).reduced (8, 0); restart.setBounds (b.removeFromTop (36)); every.setBounds (b.removeFromTop (36).translated (0, 2));
+        auto b = boxes[3].withTrimmedTop (28).reduced (10, 4); restart.setBounds (b.removeFromTop (36)); every.setBounds (b.removeFromTop (36).translated (0, 3));
         row (boxes[4], 6, 2, 62);
-        auto head = below.withHeight (24).withTrimmedLeft (60).reduced (0, 2);
+        auto head = below.withTrimmedTop (4).withHeight (24).withTrimmedLeft (60).reduced (0, 2);
         less.setBounds (head.removeFromLeft (24)); head.removeFromLeft (32); more.setBounds (head.removeFromLeft (24)); head.removeFromLeft (6); twice.setBounds (head.removeFromLeft (40));
         head.removeFromLeft (20); draw.setBounds (head.removeFromLeft (150));
-        steps.setBounds (below.withTrimmedTop (28).reduced (8, 4));
+        steps.setBounds (below.withTrimmedTop (32).reduced (8, 4));
     }
     int slot, count = 0;
     juce::Rectangle<int> boxes[5], below;
@@ -257,15 +257,16 @@ struct ArpPage::Settings final : juce::Component, Live
     juce::OwnedArray<Floater> knobs;
 };
 
-ArpPage::ArpPage (Ui& u) : Live (u), on (u, ArpOn, "ON", "the keys held are played one after the other"), latch (u, ArpLatch, "LATCH", "goes on once the keys are released, until others are pressed"),
-    restarts (u, ArpLaunchRestart, "RESTARTS", "another slot begins its turn again"), octave (u, ArpOctave, "SLOTS PLAYED BY", "the twelve keys of this octave choose the slot"), launch (u, ArpLaunch, "CHANGES WAIT FOR", "a slot chosen while playing comes in on this grid"),
-    bank ("BANK", [this] { bankMenu (ui, false, bank); }, "Save, load or empty the twelve arpeggios")
+ArpPage::ArpPage (Ui& u) : Live (u), on (u, ArpOn, "On", "the keys held are played one after the other"), latch (u, ArpLatch, "Latch", "goes on once the keys are released, until others are pressed"),
+    restarts (u, ArpLaunchRestart, "Restarts", "another slot begins its turn again"), octave (u, ArpOctave, "Slots played by", "the twelve keys of this octave choose the slot"), launch (u, ArpLaunch, "Changes wait for", "a slot chosen while playing comes in on this grid"),
+    bank ("Bank", [this] { bankMenu (ui, false, bank); }, "Save, load or empty the twelve arpeggios")
 {
     for (int i = 0; i < numArps; ++i)
     {
         addAndMakeVisible (slots.add (new Push (juce::String (i + 1), [this, i] { ui.p.setParam (ArpSlot, float (i) / (numArps - 1)); }, "Arpeggio " + juce::String (i + 1))));
         slots.getLast()->colour = theme::wave;
     }
+    on.asPill();
     for (juce::Component* c : { (juce::Component*) &on, (juce::Component*) &latch, (juce::Component*) &restarts, (juce::Component*) &octave, (juce::Component*) &launch, (juce::Component*) &bank }) addAndMakeVisible (c);
     tick();
 }
@@ -282,13 +283,13 @@ void ArpPage::tick()
 void ArpPage::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds().withHeight (44));
-    if (juce::isPositiveAndBelow (playing, slots.size())) { g.setColour (theme::action); g.fillRect (slots[playing]->getBounds().withY (38).withHeight (3)); } // the one that is heard
+    if (juce::isPositiveAndBelow (playing, slots.size())) { g.setColour (theme::action); g.fillRect (slots[playing]->getBounds().withY (39).withHeight (2)); } // the one that is heard
 }
 void ArpPage::resized()
 {
     auto r = getLocalBounds();
     auto h = r.removeFromTop (44).reduced (8, 4); r.removeFromTop (8);
-    on.setBounds (h.removeFromLeft (44).withSizeKeepingCentre (44, 24)); h.removeFromLeft (6);
+    on.setBounds (h.removeFromLeft (52).withSizeKeepingCentre (52, 24)); h.removeFromLeft (6);
     latch.setBounds (h.removeFromLeft (58).withSizeKeepingCentre (58, 24)); h.removeFromLeft (14);
     for (auto* s : slots) { s->setBounds (h.removeFromLeft (38).withSizeKeepingCentre (36, 26)); h.removeFromLeft (2); }
     h.removeFromLeft (14);
@@ -386,7 +387,7 @@ void PianoRoll::paint (juce::Graphics& g)
             const float y = yOf (k);
             const bool in = scale == 0xFFF ? ! black[k % 12] : inScale (k, root, scale);
             if (in) { g.setColour (theme::panel.withAlpha (0.55f)); g.fillRect (float (a.getX()), y, float (a.getWidth()), rowHeight - 1); }
-            g.setColour (black[k % 12] ? theme::well : juce::Colour (0xffd9e2d0)); g.fillRect (0.0f, y, float (keysWidth - 3), rowHeight - 1);
+            g.setColour (black[k % 12] ? theme::well : juce::Colour (0xffd4d5dc)); g.fillRect (0.0f, y, float (keysWidth - 3), rowHeight - 1);
             if (k % 12 == 0) { g.setColour (theme::background); g.drawText (keyName (k), 2, int (y), keysWidth - 8, int (rowHeight), Justification::centredRight); }
         }
     }
@@ -423,7 +424,7 @@ void PianoRoll::paint (juce::Graphics& g)
             if (in) { g.setColour (theme::text); g.drawRoundedRectangle (b, 1.5f, 1.2f); }
         };
         for (size_t i = 0; i < c.notes.size(); ++i) draw (c.notes[i], chosen[i] != 0, chosen[i] ? theme::action : theme::wave);
-        for (auto& n : recorded) draw (n, false, juce::Colour (0xffff5a4d));
+        for (auto& n : recorded) draw (n, false, theme::hot);
         if (doing == Choosing) { g.setColour (theme::action.withAlpha (0.15f)); g.fillRect (box); g.setColour (theme::action); g.drawRect (box, 1); }
     }
     // The lane.
@@ -766,11 +767,11 @@ struct ClipPage::Midi final : juce::Button
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (theme::well); g.fillRoundedRectangle (r, 3);
-        g.setColour (hasKeyboardFocus (false) ? theme::action : over ? theme::text : theme::line); g.drawRoundedRectangle (r, 3, 1);
-        g.setColour (theme::text); g.setFont (theme::label (11.5f)); g.drawText ("MIDI", getLocalBounds().withTrimmedLeft (18), Justification::centredLeft);
-        g.setColour (theme::dim); for (int i = 0; i < 6; ++i) g.fillEllipse (7.0f + float (i % 2) * 4, 7.0f + float (i / 2) * 4, 2, 2); // a grip
+        const auto r = getLocalBounds().toFloat();
+        g.setColour (over ? theme::line : theme::control); g.fillRoundedRectangle (r, theme::corner);
+        if (hasKeyboardFocus (false)) theme::focus (g, r);
+        g.setColour (theme::text); g.setFont (theme::label (11.5f)); g.drawText ("MIDI", getLocalBounds().withTrimmedLeft (20), Justification::centredLeft);
+        g.setColour (theme::dim); theme::icon (g, theme::Icon::Grip, r.withWidth (22));
     }
     void mouseDown (const juce::MouseEvent& e) override { dragged = false; Button::mouseDown (e); }
     void mouseDrag (const juce::MouseEvent& e) override
@@ -808,9 +809,9 @@ struct ClipPage::Midi final : juce::Button
 
 struct ClipPage::Settings final : juce::Component, Live
 {
-    Settings (Ui& u, int s) : Live (u), slot (s), rate (u, clip (s, ClipRate), "SPEED"), mode (u, clip (s, ClipMode), "PLAYS"), slice (u, clip (s, ClipSlice), "SLICES OF"), launch (u, clip (s, ClipLaunch), "WAITS FOR", "a launch comes in on this grid"),
-        fresh (u, clip (s, ClipFromStart), "FROM ITS START", "off: where it would be had it always been playing"), follow (u, clip (s, ClipFollow), "BY NOTES", "the keys launch it, higher or lower than C3"), velocity (u, clip (s, ClipVelocity), "VELOCITY", "as loud as the key that launches it"),
-        gate (u, clip (s, ClipGate), "GATE", "stops when the key goes up"), shift (u, clip (s, ClipShift), "SHIFT"), grid ("1/16", [this] { gridMenu(); }, "Grid of the notes"), menu (u, module::Clip1 + s), roll (u, s)
+    Settings (Ui& u, int s) : Live (u), slot (s), rate (u, clip (s, ClipRate), "Speed"), mode (u, clip (s, ClipMode), "Plays"), slice (u, clip (s, ClipSlice), "Slices of"), launch (u, clip (s, ClipLaunch), "Waits for", "a launch comes in on this grid"),
+        fresh (u, clip (s, ClipFromStart), "From its start", "off: where it would be had it always been playing"), follow (u, clip (s, ClipFollow), "By notes", "the keys launch it, higher or lower than C3"), velocity (u, clip (s, ClipVelocity), "Velocity", "as loud as the key that launches it"),
+        gate (u, clip (s, ClipGate), "Gate", "stops when the key goes up"), shift (u, clip (s, ClipShift), "Shift"), grid ("1/16", [this] { gridMenu(); }, "Grid of the notes"), menu (u, module::Clip1 + s), roll (u, s)
     {
         for (juce::Component* c : { (juce::Component*) &rate, (juce::Component*) &mode, (juce::Component*) &slice, (juce::Component*) &launch, (juce::Component*) &fresh, (juce::Component*) &follow, (juce::Component*) &velocity, (juce::Component*) &gate, (juce::Component*) &shift,
                                     (juce::Component*) &grid, (juce::Component*) &menu, (juce::Component*) &roll }) addAndMakeVisible (c);
@@ -844,14 +845,14 @@ struct ClipPage::Settings final : juce::Component, Live
     PianoRoll roll;
 };
 
-ClipPage::ClipPage (Ui& u) : Live (u), octave (u, ClipOctave, "PLAYED BY", "the twelve keys of this octave launch the clips"), out (u, MidiOut, "MIDI OUTPUT", "what other instruments receive: the clips alone, or all the notes that are played here"),
-    bank ("BANK", [this] { bankMenu (ui, true, bank); }, "Save, load or empty the twelve clips"), rec ("REC", [this] { record (recording == 0); }, "Record what is played into the clip"),
-    how ("OVERDUB", [this] { extends = ! extends; how.setButtonText (extends ? "EXTEND" : "OVERDUB"); if (recording) { recording = extends ? Player::Extend : Player::Overdub; ui.p.engine.player().record (recording); } }, "Over the loop, again and again; or the clip gets longer as one plays"),
-    keepIt ("KEEP", [this] { keep(); }, "What was just played goes in the clip, and the recording goes on"), drop ("DROP", [this] { roll().recorded.clear(); roll().repaint(); }, "Forget what was just played")
+ClipPage::ClipPage (Ui& u) : Live (u), octave (u, ClipOctave, "Played by", "the twelve keys of this octave launch the clips"), out (u, MidiOut, "MIDI output", "what other instruments receive: the clips alone, or all the notes that are played here"),
+    bank ("Bank", [this] { bankMenu (ui, true, bank); }, "Save, load or empty the twelve clips"), rec ("Rec", [this] { record (recording == 0); }, "Record what is played into the clip"),
+    how ("Overdub", [this] { extends = ! extends; how.setButtonText (extends ? "Extend" : "Overdub"); if (recording) { recording = extends ? Player::Extend : Player::Overdub; ui.p.engine.player().record (recording); } }, "Over the loop, again and again; or the clip gets longer as one plays"),
+    keepIt ("Keep", [this] { keep(); }, "What was just played goes in the clip, and the recording goes on"), drop ("Drop", [this] { roll().recorded.clear(); roll().repaint(); }, "Forget what was just played")
 {
     for (int i = 0; i < numClips; ++i) addAndMakeVisible (slots.add (new Slot (u, i)));
     for (juce::Component* c : { (juce::Component*) &octave, (juce::Component*) &out, (juce::Component*) &bank, (juce::Component*) &rec, (juce::Component*) &how, (juce::Component*) &keepIt, (juce::Component*) &drop }) addAndMakeVisible (c);
-    rec.colour = juce::Colour (0xffff5a4d);
+    rec.colour = theme::hot;
     file = std::make_unique<Midi> (*this); addAndMakeVisible (*file);
     tick();
 }
@@ -876,7 +877,7 @@ void ClipPage::record (bool on)
     p.record (recording);
     if (on) { Player::Taken old[64]; while (p.take (old, 64) == 64) {} roll().recorded.clear(); p.launchClip (slot); }
     else if (! elsewhere && p.shownClip() == slot) p.launchClip (slot); // from its beginning, as a loop
-    rec.selected = on; rec.setButtonText (on ? "STOP" : "REC"); rec.repaint();
+    rec.selected = on; rec.setButtonText (on ? "Stop" : "Rec"); rec.repaint();
 }
 void ClipPage::keep()
 {
@@ -957,11 +958,11 @@ void ClipPage::laneMenu()
     });
     ui.showMenu (m, *lane);
 }
-void ClipPage::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds().withHeight (72)); }
+void ClipPage::paint (juce::Graphics& g) { drawPanel (g, getLocalBounds().withHeight (78)); }
 void ClipPage::resized()
 {
     auto r = getLocalBounds();
-    auto h = r.removeFromTop (72).reduced (8, 3); r.removeFromTop (6);
+    auto h = r.removeFromTop (78).reduced (8, 6); r.removeFromTop (6);
     auto one = h.removeFromTop (24);
     const int w = one.getWidth() / numClips;
     for (auto* s : slots) s->setBounds (one.removeFromLeft (w).withTrimmedRight (4));

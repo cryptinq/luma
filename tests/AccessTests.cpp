@@ -23,12 +23,18 @@ TEST_CASE ("text_contrast", "[quick]")
     using namespace theme;
     double least = 21;
     const auto look = [&] (juce::Colour text, juce::Colour ground) { least = std::min (least, contrast (text, ground)); };
-    for (auto ground : { background, panel, well })
+    for (auto ground : { background, panel, well, raised, control })
     {
-        for (auto c : { text, dim, wave, action }) look (c, ground);
-        look (dim.withMultipliedAlpha (faded), ground); look (text.withMultipliedAlpha (faded), ground);
+        for (auto c : { text, dim, accent, wave, action }) look (c, ground);
+        for (int m = 0; m < P::numStrips; ++m) look (moduleColour (m), ground);
+        look (text.withMultipliedAlpha (faded), ground);
+        if (ground != control) look (dim.withMultipliedAlpha (faded), ground); // what is off is not written on a button in this colour
         for (int s = 1; s < Source::Count; ++s) look (sourceColour (s), ground);
     }
+    // What is on is written in its colour, on a tint of it; what is under the mouse, on a lighter ground.
+    look (accent, tint (accent)); look (hot, tint (hot)); look (text, line); look (dim, line);
+    for (int m = 0; m < P::numStrips; ++m) look (moduleColour (m), tint (moduleColour (m)));
+    for (int s = 1; s < Source::Count; ++s) look (sourceColour (s), tint (sourceColour (s)));
     look (background, action); look (background, wave);
     for (int s = 1; s < Source::Count; ++s) look (background, sourceColour (s));
     // And as it is drawn, for what cannot be used at the moment.
@@ -55,7 +61,7 @@ TEST_CASE ("text_contrast", "[quick]")
                     CAPTURE (page, c.getTitle(), r.toString()); CHECK (best >= 4.5); least = std::min (least, best);
                 };
                 auto r = c.getLocalBounds();
-                if (dynamic_cast<Floater*> (&c)) { line (r.removeFromBottom (12)); if (c.getHeight() >= 54) line (r.removeFromBottom (12)); }
+                if (auto* f = dynamic_cast<Floater*> (&c)) { for (auto a : { f->captionArea(), f->valueArea() }) if (! a.isEmpty()) line (a.getIntersection (r)); }
                 else line (r.reduced (3));
             }
             for (auto* k : c.getChildren()) visit (*k);

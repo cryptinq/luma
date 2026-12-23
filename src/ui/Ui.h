@@ -113,6 +113,7 @@ private:
 void addPresets (Ui&, juce::PopupMenu&, const juce::File& folder, juce::Component& at, std::function<void (juce::File)> load, std::function<juce::Result (juce::File)> save);
 void tell (Ui&, const juce::String& message, juce::Component& at);
 void addLock (Ui&, juce::PopupMenu&, int lock); // locked: other presets leave it as it is
-juce::Colour sourceColour (int source);
+juce::Colour sourceColour (int source);   // of a modulator
+juce::Colour moduleColour (int strip);    // of an oscillator, the sub, the noise or a filter, in the order of the mixer
 void parameterMenu (Ui&, int param, juce::Component& at); // the right click, the same everywhere
 }

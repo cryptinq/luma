@@ -133,7 +133,7 @@ TEST_CASE ("Clip page: notes, lanes, marks, copies and recording, each step undo
     // The window is closed while the clip gets longer and longer: it loops again.
     p.setParam (P::clip (1, P::ClipShift), 0.5f); p.setParam (P::clip (1, P::ClipLaunch), 0);
     play (p, 1, { juce::MidiMessage::noteOff (1, 66) });
-    for (auto* c : page->getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "OVERDUB") { b->onClick(); break; }
+    for (auto* c : page->getChildren()) if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "Overdub") { b->onClick(); break; }
     page->record (true); play (p, 20);
     e.reset(); play (p, 2);
     float most = 0; for (int i = 0; i < 500; ++i) { play (p, 1); most = std::max (most, p.engine.player().shownPosition()); }
@@ -168,7 +168,7 @@ TEST_CASE ("Every LFO says whether it follows the swing", "[quick]")
     Processor p; std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e); editor.content.showPage ("osc"); editor.content.showModulator (Source::Lfo1); editor.frame();
     int found = 0;
-    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "SWING") ++found; for (auto* x : c.getChildren()) look (*x); };
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == "Swing") ++found; for (auto* x : c.getChildren()) look (*x); };
     look (*e); CHECK (found >= 1);
 }
 

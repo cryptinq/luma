@@ -173,7 +173,7 @@ TEST_CASE ("filter_tuning_units", "[quick]")
         for (float fc : { 100.0f, 440.0f, 2000.0f, 8000.0f })
             for (float var : { filterTypes()[size_t (t)].varDefault, 1.0f })
             {
-                if (! tuned (t) || (var == 1 && std::string (filterTypes()[size_t (t)].var) != "SAT")) continue;
+                if (! tuned (t) || (var == 1 && std::string (filterTypes()[size_t (t)].var) != "Sat")) continue;
                 Bench u (96000);
                 FilterSettings s; s.type = t; s.resonance = 1; s.var = var; s.cutoff = fc;
                 const auto y = u.run (96000, [] (int i) { return i < 4 ? 0.3f : 0.0f; }, [&] (int) { return s; });

@@ -336,7 +336,7 @@ TEST_CASE ("A drawn curve being edited closes with its effect", "[quick]")
     editor.frame();
     p.setParam (P::fx (0, P::FxFirst + int (FxP::DriveShape)), 1);
     editor.frame();
-    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "CURVE 2"; });
+    auto* b = findPart<Push> (editor.content, [] (Push& x) { return x.getButtonText() == "Curve 2"; });
     REQUIRE (b != nullptr);
     b->onClick(); editor.frame();
     const auto open = [&] { return findPart<juce::CallOutBox> (editor.content, [] (juce::CallOutBox&) { return true; }) != nullptr; };
@@ -425,10 +425,10 @@ TEST_CASE ("Mixer page: every control moves its own parameter, and racks open fr
     REQUIRE (module::addEffect (p, 1, FxKind::SplitLowHigh) == 0);
     REQUIRE (module::addEffect (p, { 1, 0, 1 }, FxKind::Reverb) == 1);
     editor.frame();
-    auto* bus = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle() == "BUS 1"; });
+    auto* bus = findPart<juce::Component> (*page, [] (juce::Component& c) { return c.getTitle() == "Bus 1"; });
     REQUIRE (bus != nullptr);
     for (int t : { int (FxKind::SplitLowHigh), int (FxKind::Reverb) }) CHECK (findPart<Switch> (*bus, [&] (Switch& x) { return x.getButtonText() == fxTypes()[size_t (t)].name; }) != nullptr);
-    findPart<Push> (*bus, [] (Push& b) { return b.getButtonText() == "EFFECTS"; })->onClick();
+    findPart<Push> (*bus, [] (Push& b) { return b.getButtonText() == "Effects"; })->onClick();
     editor.frame();
     auto* fx = findPart<FxPage> (editor.content, [] (FxPage&) { return true; });
     REQUIRE (fx != nullptr); CHECK (fx->isShowing() == e->isShowing()); CHECK (fx->isVisible());

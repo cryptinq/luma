@@ -23,40 +23,40 @@ const std::vector<Spec>& specs()
         std::vector<Spec> l;
         const auto add = [&] (const char* id, const char* name, const char* family, const char* var, float def, Kernel k, int a = 0, int b = 0, Mode m = Plain) { l.push_back ({ { id, name, family, var, def }, k, a, b, m }); };
         // a: slope in poles
-        add ("ladder_lp6", "Tide LP 6", "Ladder", "SAT", 0.25f, Ladder, 1); add ("ladder_lp12", "Tide LP 12", "Ladder", "SAT", 0.25f, Ladder, 2);
-        add ("ladder_lp18", "Tide LP 18", "Ladder", "SAT", 0.25f, Ladder, 3); add ("ladder_lp24", "Tide LP 24", "Ladder", "SAT", 0.25f, Ladder, 4);
+        add ("ladder_lp6", "Tide LP 6", "Ladder", "Sat", 0.25f, Ladder, 1); add ("ladder_lp12", "Tide LP 12", "Ladder", "Sat", 0.25f, Ladder, 2);
+        add ("ladder_lp18", "Tide LP 18", "Ladder", "Sat", 0.25f, Ladder, 3); add ("ladder_lp24", "Tide LP 24", "Ladder", "Sat", 0.25f, Ladder, 4);
         // a: answer, b: poles
-        add ("lp6", "Low 6", "Clean", "SAT", 0, Svf, Lp, 1); add ("lp12", "Low 12", "Clean", "SAT", 0, Svf, Lp, 2); add ("lp18", "Low 18", "Clean", "SAT", 0, Svf, Lp, 3); add ("lp24", "Low 24", "Clean", "SAT", 0, Svf, Lp, 4);
-        add ("hp6", "High 6", "Clean", "SAT", 0, Svf, Hp, 1); add ("hp12", "High 12", "Clean", "SAT", 0, Svf, Hp, 2); add ("hp18", "High 18", "Clean", "SAT", 0, Svf, Hp, 3); add ("hp24", "High 24", "Clean", "SAT", 0, Svf, Hp, 4);
-        add ("bp12", "Band 12", "Clean", "SAT", 0, Svf, Bp, 2); add ("bp24", "Band 24", "Clean", "SAT", 0, Svf, Bp, 4);
-        add ("peak12", "Peak 12", "Clean", "SAT", 0, Svf, Pk, 2); add ("peak24", "Peak 24", "Clean", "SAT", 0, Svf, Pk, 4);
-        add ("notch12", "Notch 12", "Clean", "SAT", 0, Svf, Nt, 2); add ("notch24", "Notch 24", "Clean", "SAT", 0, Svf, Nt, 4);
+        add ("lp6", "Low 6", "Clean", "Sat", 0, Svf, Lp, 1); add ("lp12", "Low 12", "Clean", "Sat", 0, Svf, Lp, 2); add ("lp18", "Low 18", "Clean", "Sat", 0, Svf, Lp, 3); add ("lp24", "Low 24", "Clean", "Sat", 0, Svf, Lp, 4);
+        add ("hp6", "High 6", "Clean", "Sat", 0, Svf, Hp, 1); add ("hp12", "High 12", "Clean", "Sat", 0, Svf, Hp, 2); add ("hp18", "High 18", "Clean", "Sat", 0, Svf, Hp, 3); add ("hp24", "High 24", "Clean", "Sat", 0, Svf, Hp, 4);
+        add ("bp12", "Band 12", "Clean", "Sat", 0, Svf, Bp, 2); add ("bp24", "Band 24", "Clean", "Sat", 0, Svf, Bp, 4);
+        add ("peak12", "Peak 12", "Clean", "Sat", 0, Svf, Pk, 2); add ("peak24", "Peak 24", "Clean", "Sat", 0, Svf, Pk, 4);
+        add ("notch12", "Notch 12", "Clean", "Sat", 0, Svf, Nt, 2); add ("notch24", "Notch 24", "Clean", "Sat", 0, Svf, Nt, 4);
         // a, b: the two sections. b + 16: the second one has its own frequency
         const auto two = [&] (const char* id, const char* name, int a, int b) { add (id, name, "Dual", "FREQ 2", 0.6f, Svf, a, b + 16); };
         two ("lp_hp", "Low + High", Lp, Hp); two ("lp_bp", "Low + Band", Lp, Bp); two ("lp_peak", "Low + Peak", Lp, Pk); two ("lp_notch", "Low + Notch", Lp, Nt);
         two ("hp_bp", "High + Band", Hp, Bp); two ("hp_peak", "High + Peak", Hp, Pk); two ("hp_notch", "High + Notch", Hp, Nt);
         two ("bp_peak", "Band + Peak", Bp, Pk); two ("bp_notch", "Band + Notch", Bp, Nt); two ("peak_peak", "Peak + Peak", Pk, Pk); two ("peak_notch", "Peak + Notch", Pk, Nt); two ("notch_notch", "Notch + Notch", Nt, Nt);
         // a: which three
-        add ("morph_lbh", "Low > Band > High", "Morph", "MORPH", 0, Svf, 0, 0, Morph); add ("morph_lph", "Low > Peak > High", "Morph", "MORPH", 0, Svf, 1, 0, Morph);
-        add ("morph_lnh", "Low > Notch > High", "Morph", "MORPH", 0, Svf, 2, 0, Morph); add ("morph_bpn", "Band > Peak > Notch", "Morph", "MORPH", 0, Svf, 3, 0, Morph);
+        add ("morph_lbh", "Low > Band > High", "Morph", "Morph", 0, Svf, 0, 0, Morph); add ("morph_lph", "Low > Peak > High", "Morph", "Morph", 0, Svf, 1, 0, Morph);
+        add ("morph_lnh", "Low > Notch > High", "Morph", "Morph", 0, Svf, 2, 0, Morph); add ("morph_bpn", "Band > Peak > Notch", "Morph", "Morph", 0, Svf, 3, 0, Morph);
         // a: what filters the feedback. 1 low-pass, 2 high-pass, 3 both
-        add ("comb_l", "Comb L", "Comb", "DAMP", 0.8f, Comb, 1); add ("comb_h", "Comb H", "Comb", "CUT", 0.1f, Comb, 2); add ("comb_hl", "Comb HL", "Comb", "WIDTH", 0.8f, Comb, 3);
-        add ("flange_l", "Flange L", "Flanger", "DAMP", 0.8f, Flange, 1); add ("flange_h", "Flange H", "Flanger", "CUT", 0.1f, Flange, 2); add ("flange_hl", "Flange HL", "Flanger", "WIDTH", 0.8f, Flange, 3);
-        add ("phase_l", "Phase L", "Phaser", "DAMP", 0.8f, Phase, 1); add ("phase_h", "Phase H", "Phaser", "CUT", 0.1f, Phase, 2); add ("phase_hl", "Phase HL", "Phaser", "WIDTH", 0.8f, Phase, 3);
-        add ("low_shelf", "Low Shelf", "EQ", "GAIN", 0.75f, Svf, 0, 0, LowShelf); add ("bell", "Bell", "EQ", "GAIN", 0.75f, Svf, 0, 0, Bell); add ("high_shelf", "High Shelf", "EQ", "GAIN", 0.75f, Svf, 0, 0, HighShelf);
-        add ("ring", "Ring", "Special", "DRY", 0, Ring); add ("ring2", "Ring Pair", "Special", "DRY", 0, Ring2);
-        add ("hold", "Hold", "Special", "DRY", 0, Hold); add ("hold2", "Hold Soft", "Special", "DRY", 0, Hold2);
-        add ("combs", "Comb Cluster", "Special", "DAMP", 0.6f, Cluster); add ("allpasses", "Smear", "Special", "DRY", 0, Smear); add ("room", "Room", "Special", "DAMP", 0.5f, Room);
-        add ("low_sat", "Velvet Low", "Special", "SAT", 0.6f, Svf, 0, 0, French); add ("low_bite", "Blade Low", "Special", "SAT", 0.4f, Svf, 0, 0, German); add ("add_bass", "Swell Bass", "Special", "BASS", 0.5f, Svf, 0, 0, Bass);
-        add ("vowel1", "Vowel Low", "Special", "SHIFT", 0.5f, Formant, 0); add ("vowel2", "Vowel High", "Special", "SHIFT", 0.5f, Formant, 1); add ("vowel3", "Vowel Odd", "Special", "SHIFT", 0.5f, Formant, 2);
-        add ("reject", "Band Reject", "Special", "WIDTH", 0.5f, Svf, 0, 0, Reject);
-        add ("comb_sat_l", "Rust Comb L", "Special", "DAMP", 0.7f, DistComb, 1); add ("comb_sat_b", "Rust Comb B", "Special", "WIDTH", 0.6f, DistComb, 3);
-        add ("scream", "Howl Low", "Special", "HOWL", 0.4f, Scream, 0); add ("scream_bp", "Howl Band", "Special", "HOWL", 0.4f, Scream, 1);
-        add ("hornet_lp", "Hornet Low", "Circuit", "BITE", 0.4f, Wasp, Lp); add ("hornet_bp", "Hornet Band", "Circuit", "BITE", 0.4f, Wasp, Bp); add ("hornet_hp", "Hornet High", "Circuit", "BITE", 0.4f, Wasp, Hp); add ("hornet_notch", "Hornet Notch", "Circuit", "BITE", 0.4f, Wasp, Nt);
-        add ("dj", "Two-Way", "Circuit", "", 0.5f, Svf, 0, 0, Dj); add ("diffuse", "Diffuse", "Circuit", "STAGES", 1, Smear, 1);
-        add ("transistor", "Transistor 24", "Circuit", "SAT", 0.4f, Transistor, 4); add ("transistor12", "Transistor 12", "Circuit", "SAT", 0.4f, Transistor, 2);
-        add ("acid", "Acid", "Circuit", "SAT", 0.4f, Acid, 4); add ("diode", "Diode", "Circuit", "SAT", 0.4f, Diode, 4); add ("dirty", "Mud", "Circuit", "DIRT", 0.5f, Dirty, 4);
-        add ("comb_dual", "Twin Comb", "Circuit", "RATIO", 0.6f, DualComb); add ("poles_mix", "Pole Mix", "Circuit", "MODE", 0, Ladder, 4, 0, Mix); add ("poles_band", "Pole Band", "Circuit", "MODE", 0, Ladder, 4, 0, MixBp);
+        add ("comb_l", "Comb L", "Comb", "Damp", 0.8f, Comb, 1); add ("comb_h", "Comb H", "Comb", "Cut", 0.1f, Comb, 2); add ("comb_hl", "Comb HL", "Comb", "Width", 0.8f, Comb, 3);
+        add ("flange_l", "Flange L", "Flanger", "Damp", 0.8f, Flange, 1); add ("flange_h", "Flange H", "Flanger", "Cut", 0.1f, Flange, 2); add ("flange_hl", "Flange HL", "Flanger", "Width", 0.8f, Flange, 3);
+        add ("phase_l", "Phase L", "Phaser", "Damp", 0.8f, Phase, 1); add ("phase_h", "Phase H", "Phaser", "Cut", 0.1f, Phase, 2); add ("phase_hl", "Phase HL", "Phaser", "Width", 0.8f, Phase, 3);
+        add ("low_shelf", "Low Shelf", "EQ", "Gain", 0.75f, Svf, 0, 0, LowShelf); add ("bell", "Bell", "EQ", "Gain", 0.75f, Svf, 0, 0, Bell); add ("high_shelf", "High Shelf", "EQ", "Gain", 0.75f, Svf, 0, 0, HighShelf);
+        add ("ring", "Ring", "Special", "Dry", 0, Ring); add ("ring2", "Ring Pair", "Special", "Dry", 0, Ring2);
+        add ("hold", "Hold", "Special", "Dry", 0, Hold); add ("hold2", "Hold Soft", "Special", "Dry", 0, Hold2);
+        add ("combs", "Comb Cluster", "Special", "Damp", 0.6f, Cluster); add ("allpasses", "Smear", "Special", "Dry", 0, Smear); add ("room", "Room", "Special", "Damp", 0.5f, Room);
+        add ("low_sat", "Velvet Low", "Special", "Sat", 0.6f, Svf, 0, 0, French); add ("low_bite", "Blade Low", "Special", "Sat", 0.4f, Svf, 0, 0, German); add ("add_bass", "Swell Bass", "Special", "Bass", 0.5f, Svf, 0, 0, Bass);
+        add ("vowel1", "Vowel Low", "Special", "Shift", 0.5f, Formant, 0); add ("vowel2", "Vowel High", "Special", "Shift", 0.5f, Formant, 1); add ("vowel3", "Vowel Odd", "Special", "Shift", 0.5f, Formant, 2);
+        add ("reject", "Band Reject", "Special", "Width", 0.5f, Svf, 0, 0, Reject);
+        add ("comb_sat_l", "Rust Comb L", "Special", "Damp", 0.7f, DistComb, 1); add ("comb_sat_b", "Rust Comb B", "Special", "Width", 0.6f, DistComb, 3);
+        add ("scream", "Howl Low", "Special", "Howl", 0.4f, Scream, 0); add ("scream_bp", "Howl Band", "Special", "Howl", 0.4f, Scream, 1);
+        add ("hornet_lp", "Hornet Low", "Circuit", "Bite", 0.4f, Wasp, Lp); add ("hornet_bp", "Hornet Band", "Circuit", "Bite", 0.4f, Wasp, Bp); add ("hornet_hp", "Hornet High", "Circuit", "Bite", 0.4f, Wasp, Hp); add ("hornet_notch", "Hornet Notch", "Circuit", "Bite", 0.4f, Wasp, Nt);
+        add ("dj", "Two-Way", "Circuit", "", 0.5f, Svf, 0, 0, Dj); add ("diffuse", "Diffuse", "Circuit", "Stages", 1, Smear, 1);
+        add ("transistor", "Transistor 24", "Circuit", "Sat", 0.4f, Transistor, 4); add ("transistor12", "Transistor 12", "Circuit", "Sat", 0.4f, Transistor, 2);
+        add ("acid", "Acid", "Circuit", "Sat", 0.4f, Acid, 4); add ("diode", "Diode", "Circuit", "Sat", 0.4f, Diode, 4); add ("dirty", "Mud", "Circuit", "Dirt", 0.5f, Dirty, 4);
+        add ("comb_dual", "Twin Comb", "Circuit", "Ratio", 0.6f, DualComb); add ("poles_mix", "Pole Mix", "Circuit", "Mode", 0, Ladder, 4, 0, Mix); add ("poles_band", "Pole Band", "Circuit", "Mode", 0, Ladder, 4, 0, MixBp);
         add ("drawn", "Drawn", "Drawn", "X", 0.5f, Drawn);
         return l;
     }();
