@@ -653,14 +653,15 @@ void TableEditor::import (const juce::Array<juce::File>& files, table::Import ho
         auto r = files.size() > 1 ? state::importCycles (files) : how == table::Import::Count ? state::loadTable (files[0]) : state::importTable (files[0], how, size);
         return [r, o, id, self]
         {
-            if (self == nullptr || id != self->loading) return;
+            if (self == nullptr) return;
             if (! r.table) { self->say (r.error); return; }
-            self->stop();
+            // The oscillator it was asked for, even when another is shown now.
+            if (o == self->osc) self->stop();
             const Gesture one (self->ui, {});
             self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = r.table; });
             self->tick();
             if (o == self->osc) self->choose (0);
-            self->say (r.period > 0 && r.period != N ? "Cut every " + juce::String (r.period, 1) + " samples, " + juce::String (r.table->frames()) + " images" : juce::String());
+            if (id == self->loading) self->say (r.period > 0 && r.period != N ? "Cut every " + juce::String (r.period, 1) + " samples, " + juce::String (r.table->frames()) + " images" : juce::String());
         };
     }, failed(), [mine = loading, self = juce::Component::SafePointer<TableEditor> (this)] { if (self && mine == self->loading) self->say ({}); });
 }
@@ -700,14 +701,14 @@ void TableEditor::capture (bool whole)
         auto t = state::capture (sound, whole ? -1 : o);
         return [t, o, whole, id, self]
         {
-            if (self == nullptr || id != self->loading) return;
-            self->stop();
+            if (self == nullptr) return;
+            if (o == self->osc) self->stop();
             const Gesture one (self->ui, {});
             self->ui.p.edit ([&] (Patch& p) { p.tables[size_t (o)] = t; });
             if (! whole) for (int w = 0; w < 2; ++w) self->ui.p.setParam (P::osc (o, P::warp (w, P::WarpKind)), 0); // they are in the table now
             self->tick();
             if (o == self->osc) self->choose (0);
-            self->say ({});
+            if (id == self->loading) self->say ({});
         };
     }, failed(), [mine = loading, self = juce::Component::SafePointer<TableEditor> (this)] { if (self && mine == self->loading) self->say ({}); });
 }

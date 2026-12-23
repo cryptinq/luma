@@ -244,7 +244,7 @@ void Browser::make (std::function<Sound (juce::String&)> work, const juce::Strin
             self->restartPreview();
             self->say (word.isNotEmpty() ? word : after);
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } },
+    }, [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (self) { --self->working; if (mine == self->asked) self->say ("There is not enough memory for this"); } },
     // Another sound came by another way: INIT, undo, the project. It stays.
     [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (! self) return; --self->working; if (mine == self->asked) { self->current = {}; self->version = -1; self->say ({}); } }); // tick() finds which it is
 }
@@ -284,7 +284,7 @@ void Browser::load (const juce::String& id)
             self->restartPreview();
             self->say (without (e.name, missing));
         };
-    }, [self = juce::Component::SafePointer<Browser> (this)] { if (self) { --self->working; self->say ("There is not enough memory for this"); } },
+    }, [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (self) { --self->working; if (mine == self->asked) self->say ("There is not enough memory for this"); } },
     // Another sound came by another way: INIT, undo, the project. It stays.
     [self = juce::Component::SafePointer<Browser> (this), mine = asked] { if (! self) return; --self->working; if (mine == self->asked) { self->current = {}; self->version = -1; self->say ({}); } }); // tick() finds which it is
     const juce::ScopedValueSetter<bool> q (quiet, true);

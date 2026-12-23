@@ -573,6 +573,32 @@ TEST_CASE ("Loading does not stay written when what was there is chosen again", 
     fx->useRoom (2); end(); CHECK (written() == 0); CHECK (o.p.patch().fx.slots[0].impulse == Sample::room (2));
 }
 
+TEST_CASE ("What loads arrives where it was asked for, even out of sight", "[quick]")
+{
+    const Folder folder;
+    floatWav (folder["long.wav"], tone (55, 44100, 44100 * 5), 44100); floatWav (folder["short.wav"], tone (100, 48000, 4800), 48000);
+    Open o; auto& ui = o.editor.content.ui;
+    const auto end = [&] { REQUIRE (wait (o, [&] { return ! ui.working(); })); o.editor.frame(); };
+    const auto name = [&] (size_t osc) { return o.p.patch().tables[osc]->name(); };
+    for (bool listens : { false, true })
+    {
+        CAPTURE (listens); o.p.initialise(); o.editor.content.editTable (0); o.editor.frame();
+        const auto before = o.now();
+        if (listens) { o.p.setParam (P::osc (0, P::warp (0, P::WarpKind)), 0.1f); o.t.capture (true); } else o.t.import ({ folder["long.wav"] }, table::Import::Estimate);
+        CHECK (ui.working());
+        o.editor.content.editTable (1); o.t.import ({ folder["short.wav"] }, table::Import::Count); end();
+        CHECK (name (1) == "short"); CHECK (o.now() != before); if (! listens) CHECK (name (0) == "long");
+    }
+    // The response of an effect, while another rack is shown.
+    o.editor.content.editTable (-1);
+    o.p.edit ([] (Patch& q) { q.fx.slots[0].type = FxKind::Convolution; q.fx.racks[0] = { 0 }; q.fx.slots[0].impulse = Sample::room (2); });
+    o.editor.content.showPage ("fx"); o.editor.frame();
+    juce::Component::SafePointer<EffectPanel> fx; const std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* x = dynamic_cast<EffectPanel*> (&c)) fx = x; for (auto* k : c.getChildren()) look (*k); };
+    look (o.editor.content); REQUIRE (fx != nullptr); REQUIRE (ui.showRack);
+    fx->loadImpulse (folder["long.wav"]); ui.showRack (1); o.editor.frame(); CHECK (fx == nullptr);
+    end(); CHECK (o.p.patch().fx.slots[0].impulse->name() == "long");
+}
+
 TEST_CASE ("What was still loading when a preset came does not change it", "[quick]")
 {
     const Folder folder;

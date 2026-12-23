@@ -426,16 +426,16 @@ void EffectPanel::loadImpulse (const juce::File& f)
     juce::Component::SafePointer<EffectPanel> self (this);
     ui.p.replaced (module()); ++loading;
     const std::function<void()> over = [mine = loading, self] { if (self && mine == self->loading) self->response = nullptr; };
-    ui.forThisSound (module(), [f, id = loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
+    ui.forThisSound (module(), [f, to = slot, &all = ui, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
         const auto ready = s && rate > 0 ? Impulse::of (s, rate) : nullptr; // so that the sound does not wait for it
-        return [s, ready, error, id, self]
+        return [s, ready, error, to, &all, self]
         {
-            if (self == nullptr || id != self->loading) return;
-            self->response = nullptr;            // shows the name again, whatever happened
-            if (s) self->setImpulse (s); else tell (self->ui, error, *self->curves[0]);
+            // The effect may be out of sight by now: its response is for it all the same.
+            if (self) self->response = nullptr;            // shows the name again, whatever happened
+            if (s) all.p.edit ([&] (Patch& p) { p.fx.slots[size_t (to)].impulse = s; }); else tell (all, error, self ? *self->curves[0] : all.root);
         };
     }, over, over);
 }

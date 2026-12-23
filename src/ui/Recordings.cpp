@@ -778,7 +778,7 @@ void RecordingPart::load (const juce::File& f)
             if (! r->set.missing.isEmpty()) { self->failed = f; self->ui.p.setParam (P::osc (o, OscType), self->ui.p.parameter (P::osc (o, OscType)).info().toNorm (TypeMultisample)); self->arrange(); }
             tell (self->ui, r->error + (self->failed == f ? " Choose the folder they are in with LOOK IN A FOLDER" : ""), *self);
         };
-    }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } },
+    }, [mine = request, self = juce::Component::SafePointer<RecordingPart> (this)] { if (self && mine == self->request) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } },
     [mine = request, self = juce::Component::SafePointer<RecordingPart> (this)] { if (self && mine == self->request) self->loading = {}; });
 }
 }
