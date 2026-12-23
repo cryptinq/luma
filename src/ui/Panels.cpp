@@ -254,7 +254,7 @@ void OscPanel::showTables()
 void OscPanel::useBasicShapes()
 {
     ++loading;
-    fetching = false; tableName = {};
+    ui.p.replaced (osc); fetching = false; tableName = {};
     asked = juce::File(); askedOurs = -1; askedIn = Wavetable::basicShapes();
     ui.p.edit ([&] (Patch& p) { p.tables[size_t (osc)] = askedIn; });
 }
@@ -283,9 +283,10 @@ void OscPanel::loadTable (const juce::Array<juce::File>& files, table::Import ho
 }
 void OscPanel::fetch (std::function<state::LoadedTable()> work)
 {
-    table.setButtonText ("Loading..."); fetching = true; fetchingFor = ui.p.soundNumber (osc); // until then the name stays away
+    table.setButtonText ("Loading..."); fetching = true; // until then the name stays away
     askedIn = ui.p.patch().tables[size_t (osc)];
     const int asking = ++loading;
+    ui.p.replaced (osc); fetchingFor = ui.p.soundNumber (osc); // the last thing asked for wins
     const std::function<void()> over = [asking, self = juce::Component::SafePointer<OscPanel> (this)] { if (self && self->loading == asking) { self->fetching = false; self->tableName = {}; } };
     ui.forThisSound (osc, [work = std::move (work), id = asking, self = juce::Component::SafePointer<OscPanel> (this)]() -> std::function<void()>
     {

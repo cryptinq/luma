@@ -5,6 +5,7 @@
 #include "state/Factory.h"
 #include "state/Library.h"
 #include "state/ModuleFile.h"
+#include "state/SampleFile.h"
 #include "state/State.h"
 #include "state/TableFile.h"
 #include "ui/Editor.h"
@@ -663,6 +664,15 @@ TEST_CASE ("The last thing asked for wins, whatever takes longer to load", "[qui
     b.random(); p.setSound (other); end(); CHECK (p.patch() == other.patch);
     b.load (b.entry (3).id); end(); CHECK (p.patch().name == b.entry (3).name.toStdString()); // and otherwise it comes
     const auto third = p.sound(); b.load (b.entry (4).id); end(); b.load (b.entry (5).id); REQUIRE (p.undo()); end(); CHECK (p.sound().values == third.values);
+    CHECK (b.currentRow() == 3); // and the browser knows where it is
+    b.load (b.entry (6).id); REQUIRE (p.redo()); e.frame(); end(); CHECK (b.currentRow() == 4);
+    // Two at once, the first one slower: the arrows go on from the second.
+    Sound heavy = plain ("Heavy"); Random h; h.seed (5); std::vector<float> x (48000 * 60); for (auto& v : x) v = 0.5f * h.uni();
+    heavy.patch.recordings[0].sample = Sample::create ("Heavy", 48000, x, x);
+    REQUIRE (state::savePreset (state::presetFolder().getChildFile ("Heavy.houle"), heavy, true).wasOk());
+    b.rescan(); REQUIRE (wait (e, [&] { return ! b.busy(); }));
+    b.load ("Heavy.houle"); b.load (b.entry (6).id); end(); CHECK (b.currentRow() == 6); CHECK (p.patch().name == b.entry (6).name.toStdString());
+    b.step (1); end(); CHECK (b.currentRow() == 7);
 
     // Presets of a module: the large one first, then a small one.
     std::vector<float> noise (48000 * 60); Random r; r.seed (3); for (auto& x : noise) x = 0.5f * r.uni();
@@ -675,6 +685,24 @@ TEST_CASE ("The last thing asked for wins, whatever takes longer to load", "[qui
     loadModulePreset (ui, module::OscA, g, e); loadModulePreset (ui, module::OscA, f, e); end(); CHECK (name() == "Large");
     loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscA); end(); CHECK (name() == "none");
     loadModulePreset (ui, module::OscA, g, e); module::initialise (p, module::OscB); end(); CHECK (name() == "Small"); // another module: it comes
+
+    // A file or a table chosen after it, on the same module; and the other way round.
+    const auto tone = home.at.getChildFile ("Tone.wav"); REQUIRE (state::writeWav (tone, std::vector<float> (4800, 0.1f), std::vector<float> (4800, 0.1f), 48000).wasOk());
+    RecordingPart* part = nullptr; NoisePanel* noisy = nullptr; OscPanel* first = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+    {
+        if (auto* x = dynamic_cast<RecordingPart*> (&c); x && ! part) part = x;
+        if (auto* x = dynamic_cast<NoisePanel*> (&c)) noisy = x;
+        if (auto* x = dynamic_cast<OscPanel*> (&c); x && ! first) first = x;
+        for (auto* k : c.getChildren()) look (*k);
+    };
+    e.content.browse (false); e.content.showPage ("osc"); e.frame(); look (e.content); REQUIRE (part); REQUIRE (noisy); REQUIRE (first);
+    loadModulePreset (ui, module::OscA, f, e); part->load (tone); end(); CHECK (name() == "Tone");
+    part->load (tone); loadModulePreset (ui, module::OscA, g, e); end(); CHECK (name() == "Small");
+    loadModulePreset (ui, module::OscA, f, e); first->loadTable ({ tone }); end(); CHECK (name() == "Small"); CHECK (p.patch().tables[0]->name() == "Tone");
+    large.patch.noise = large.patch.recordings[0].sample; const auto n = state::moduleFolder (module::Noise).getChildFile ("Long.houle"); REQUIRE (state::saveModule (n, large, module::Noise).wasOk());
+    loadModulePreset (ui, module::Noise, n, e); noisy->useNoise (4); end(); CHECK (p.patch().noise == Sample::noise (4));
+    loadModulePreset (ui, module::Noise, n, e); end(); CHECK (p.patch().noise->name() == "Large");
 }
 
 TEST_CASE ("The browser", "[quick]")

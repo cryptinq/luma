@@ -246,13 +246,15 @@ void NoisePanel::showNoises()
 }
 void NoisePanel::useNoise (int i)
 {
-    ++loading; shown = nullptr; // also when it was there already: the name is written again
+    ui.p.replaced (module::Noise); ++loading; shown = nullptr; // also when it was there already: the name is written again
     ui.p.edit ([&] (Patch& p) { p.noise = Sample::noise (i); });
 }
 void NoisePanel::load (const juce::File& f)
 {
     name.setButtonText ("Loading...");
-    ui.forThisSound (module::Noise, [f, id = ++loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
+    ui.p.replaced (module::Noise); ++loading;
+    const std::function<void()> over = [mine = loading, self = juce::Component::SafePointer<NoisePanel> (this)] { if (self && mine == self->loading) self->shown = nullptr; };
+    ui.forThisSound (module::Noise, [f, id = loading, self = juce::Component::SafePointer<NoisePanel> (this)]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
@@ -265,7 +267,7 @@ void NoisePanel::load (const juce::File& f)
             m.addSectionHeader (error);
             self->ui.showMenu (m, self->name);
         };
-    }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; }, [self = juce::Component::SafePointer<NoisePanel> (this)] { if (self) self->shown = nullptr; });
+    }, over, over);
 }
 bool NoisePanel::isInterestedInFileDrag (const juce::StringArray& f) { return f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void NoisePanel::filesDropped (const juce::StringArray& f, int, int) { load (juce::File (f[0])); }

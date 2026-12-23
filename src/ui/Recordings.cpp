@@ -735,7 +735,8 @@ void RecordingPart::load (const juce::File& f)
     const bool many = f.hasFileExtension ("sfz");
     loading = "Loading " + f.getFileNameWithoutExtension() + "...";
     struct Read { std::shared_ptr<const Sample> sample; state::LoadedInstrument set; juce::String error; sfz::Loop said; std::shared_ptr<const Spectrum> ready; };
-    ui.forThisSound (osc, [f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = ++request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
+    ui.p.replaced (osc); ++request; // the last thing asked for wins
+    ui.forThisSound (osc, [f, many, spectral = type == TypeSpectral, also = std::exchange (also, {}), id = request, self = juce::Component::SafePointer<RecordingPart> (this)]() -> std::function<void()>
     {
         auto r = std::make_shared<Read>();
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }
@@ -778,6 +779,6 @@ void RecordingPart::load (const juce::File& f)
             tell (self->ui, r->error + (self->failed == f ? " Choose the folder they are in with LOOK IN A FOLDER" : ""), *self);
         };
     }, [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) { self->loading = {}; tell (self->ui, "There is not enough memory for this file", *self); } },
-    [self = juce::Component::SafePointer<RecordingPart> (this)] { if (self) self->loading = {}; });
+    [mine = request, self = juce::Component::SafePointer<RecordingPart> (this)] { if (self && mine == self->request) self->loading = {}; });
 }
 }

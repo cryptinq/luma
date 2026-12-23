@@ -80,7 +80,7 @@ public:
     void setLock (int which, bool on) { locks[size_t (which)] = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); } // the project has changed
     module::Locks locked() const { module::Locks l; for (size_t i = 0; i < l.size(); ++i) l[i] = locks[i].load(); return l; }
     // Moves when another whole sound comes: preset, project, undo of one. That of a module moves too when the module is
-    // replaced: initialised, pasted, swapped, removed. What is loading for the old one then has no place any more.
+    // replaced (initialised, pasted, swapped, removed) or when something else is asked for it. What is loading for the old one then has no place any more.
     int soundNumber (int module = -1) const { const auto it = replacedModules.find (module); return sounds.load() + (it == replacedModules.end() ? 0 : it->second); }
     void replaced (int module) { ++replacedModules[module]; } // message thread
     int version() const noexcept { return changes.load(); } // moves whenever the patch does

@@ -419,12 +419,14 @@ void EffectPanel::impulseMenu()
     ui.showMenu (m, *curves[0]);
 }
 void EffectPanel::setImpulse (std::shared_ptr<const Sample> s) { ui.p.edit ([&] (Patch& p) { p.fx.slots[size_t (slot)].impulse = s; }); }
-void EffectPanel::useRoom (int i) { ++loading; response = nullptr; setImpulse (Sample::room (i)); } // also when it was there already: the name is written again
+void EffectPanel::useRoom (int i) { ui.p.replaced (module()); ++loading; response = nullptr; setImpulse (Sample::room (i)); } // also when it was there already: the name is written again
 void EffectPanel::loadImpulse (const juce::File& f)
 {
     curves[0]->setButtonText ("Loading...");
     juce::Component::SafePointer<EffectPanel> self (this);
-    ui.forThisSound (module::Fx1 + slot, [f, id = ++loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
+    ui.p.replaced (module()); ++loading;
+    const std::function<void()> over = [mine = loading, self] { if (self && mine == self->loading) self->response = nullptr; };
+    ui.forThisSound (module(), [f, id = loading, self, rate = ui.p.getSampleRate()]() -> std::function<void()>
     {
         juce::String error;
         auto s = state::loadSample (f, error);
@@ -435,7 +437,7 @@ void EffectPanel::loadImpulse (const juce::File& f)
             self->response = nullptr;            // shows the name again, whatever happened
             if (s) self->setImpulse (s); else tell (self->ui, error, *self->curves[0]);
         };
-    }, [self] { if (self) self->response = nullptr; }, [self] { if (self) self->response = nullptr; });
+    }, over, over);
 }
 bool EffectPanel::isInterestedInFileDrag (const juce::StringArray& f) { return type == FxKind::Convolution && f.size() == 1 && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 void EffectPanel::filesDropped (const juce::StringArray& f, int, int) { loadImpulse (juce::File (f[0])); }
