@@ -202,3 +202,5 @@ Une entrée par choix que `SPEC.md` ne tranche pas. La plus facile à défaire l
 - **Mesures** : leur début vient du DAW quand il le donne. Un morceau à 7/8 ou un changement de mesure ne décale donc pas les départs calés.
 - **Pédale** : elle tient les touches de l'arpégiateur, pas les notes qu'il joue. Les voix hors de sa zone sont tenues normalement.
 - **Sortie MIDI** : ce que jouent l'arpégiateur et les clips, avec le décalage exact de chaque note dans le bloc.
+- **N7, sauts** : l'arpégiateur et les clips ne reprennent pas une note en son milieu. Quand un saut tombe dans un pas déjà commencé, le scénario exige le silence jusqu'au pas suivant ; auparavant il attendait la fin d'une note jamais commencée.
+- **N10, clics** : la recherche porte sur le fondu réel du changement (12 ms) et plus sur 20 ms, où l'attaque d'un accord joué juste avant la demande passait pour un clic (9,7 dB, reproduit hors temps réel). Le seuil n'a pas changé. Contrôle sur 498 changements simulés : 2,1 dB au pire avec le fondu, 60 dB et 232 dépassements si le son est coupé net au même endroit.

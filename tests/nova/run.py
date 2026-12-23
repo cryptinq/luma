@@ -168,6 +168,14 @@ class Nova:
             half = np.median(top[top > .01]) / 2
             on = top > half
             flips = np.flatnonzero(on[1:] != on[:-1]) + 1
+            for j in c["jumps"] if not c["name"].startswith("gate") else ():
+                # Notes, unlike the gate, are not taken up in their middle: one the song lands in stays silent, up to the next.
+                first = next((e for e in c["edges"] if e[0] > j), None)
+                if first and not first[1]:
+                    begins = next(at for at, opens in c["edges"] if at > j and opens)
+                    if on[j + 1500:begins - 96].any():
+                        raise RuntimeError(f"{c['name']}: a note is heard from its middle after a jump")
+                    c["edges"].remove(first)
             for at, opens in c["edges"]:
                 if at < 2000 or at > len(x) - 2000 or any(-200 < at - j < 1500 for j in c["jumps"]):
                     continue
@@ -200,7 +208,9 @@ class Nova:
         (self.work / "n10.f32").unlink()
         # The old sound fades out, then nothing is heard until the next note of the song: the change is where the
         # silence begins. A click stands out in the fourth difference, against the old sound before its fade.
-        # Without a silence (a note fell right there), 0.3 s are searched, except the attacks of the notes, on the beats.
+        # Without a silence (a note fell right there), 0.3 s are searched. Attacks of the notes, on the beats, are not
+        # clicks: a chord struck just before the change belongs to the old sound, so the search is the fade itself (12 ms).
+        fade = 580
         d = np.abs(np.diff(x, 4, axis=0)).max(1)
         loud = np.abs(x).max(1) > 0
         since = np.arange(len(loud)) - np.maximum.accumulate(np.where(loud, np.arange(len(loud)), 0))
@@ -212,7 +222,7 @@ class Nova:
             silence = np.flatnonzero(since[at:at + 24000] == 48)
             if len(silence):
                 end = at + silence[0] - 48
-                here, before = d[end - 960:end + 4].max(), d[end - 86400:end - 960].max()
+                here, before = (d[end - fade:end + 4] * off_beat[end - fade:end + 4]).max(), d[end - 86400:end - fade].max()
                 direct += 1
             else:
                 here, before = (d[at:at + 14400] * off_beat[at:at + 14400]).max(), max(d[at - 86400:at].max(), d[at + 14400:at + 96000].max())
