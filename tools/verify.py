@@ -107,6 +107,10 @@ SCENARIOS = {  # number: (phase from which it is required, title)
 }
 
 PLUGINVAL = ("v1.0.4", {"Linux": "c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352", "Darwin": "3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f", "Windows": "c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab"})
+# On Linux, the same version is built from source with one fix that JUCE has made since: without it,
+# pluginval itself crashes on closing a plugin (docs/DECISIONS.md). Its tests are not touched.
+PLUGINVAL_COMMIT, PLUGINVAL_JUCE = "ed19c2c16b57a6d94db391bea3ef4a80b769d5bf", "5179f4e720d8406ebd1b5401c86aea8da6cc83c9"
+PLUGINVAL_PATCH = ROOT / "tools/pluginval-juce.patch"
 VST3SDK = ("v3.8.0_build_66", "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0")
 
 rows = []
@@ -145,11 +149,34 @@ def tail(text, n=25):
 # --- External tools -------------------------------------------------------------------------------
 def pluginval_path():
     d = CACHE / "pluginval"
-    return {"Linux": d / "pluginval", "Darwin": d / "pluginval.app/Contents/MacOS/pluginval", "Windows": d / "pluginval.exe"}[SYSTEM]
+    return {"Linux": d / ("pluginval-" + hashlib.sha256(PLUGINVAL_PATCH.read_bytes()).hexdigest()[:12]), "Darwin": d / "pluginval.app/Contents/MacOS/pluginval", "Windows": d / "pluginval.exe"}[SYSTEM]
 
 
 def validator_path():
     return next(iter((CACHE / "validator").glob(f"validator{EXE}")), CACHE / "validator" / f"validator{EXE}")
+
+
+def build_pluginval():
+    src, out = CACHE / "pluginval-src", CACHE / "pluginval-build"
+    juce = src / "modules/juce"
+    shutil.rmtree(src, ignore_errors=True)
+    subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", PLUGINVAL[0], "https://github.com/Tracktion/pluginval.git", str(src)], check=True)
+    subprocess.run(["git", "-C", str(src), "submodule", "-q", "update", "--init", "--depth", "1"], check=True)
+    for d, wanted in ((src, PLUGINVAL_COMMIT), (juce, PLUGINVAL_JUCE)):
+        head = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        if head != wanted:
+            sys.exit(f"{d.name}: unexpected commit {head}")
+    subprocess.run(["git", "-C", str(juce), "apply", str(PLUGINVAL_PATCH)], check=True)
+    lists = src / "CMakeLists.txt"  # LADSPA, another format of plugins, needs a header that few systems have
+    lists.write_text(lists.read_text("utf-8").replace("JUCE_PLUGINHOST_LADSPA=1", "JUCE_PLUGINHOST_LADSPA=0"), "utf-8")
+    for cmd in (["cmake", "-S", src, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["cmake", "--build", out, "--target", "pluginval"]):
+        code, text = run(heavy(cmd))
+        if code:
+            tail(text, 40)
+            sys.exit("pluginval does not build")
+    found = [p for p in out.rglob("pluginval") if p.is_file() and os.access(p, os.X_OK)]
+    pluginval_path().parent.mkdir(exist_ok=True)
+    shutil.copy2(found[0], pluginval_path())
 
 
 def setup():
@@ -160,6 +187,8 @@ def setup():
         run(["apt-get", "download", "xvfb"], cwd=d)
         for deb in d.glob("xvfb*.deb"):
             run(["dpkg-deb", "-x", deb, d])
+    if SYSTEM == "Linux" and not pluginval_path().exists():
+        build_pluginval()
     if not pluginval_path().exists():
         tag, sums = PLUGINVAL
         name = {"Linux": "Linux", "Darwin": "macOS", "Windows": "Windows"}[SYSTEM]
