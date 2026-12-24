@@ -242,7 +242,7 @@ TEST_CASE ("The shifter that feeds itself never grows, and dies out", "[quick]")
                 {
                     float l[kTick], r[kTick];
                     for (int i = 0; i < kTick; ++i) l[i] = r[i] = k < 480 ? any (dice) : 0;
-                    fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (l, r, kTick);
+                    { const AudioThreadScope watch; fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (l, r, kTick); }
                     for (int i = 0; i < kTick; ++i) { const float x = std::max (std::fabs (l[i]), std::fabs (r[i])); top = std::max (top, x); if (k > 48000 * 29 / kTick) end = std::max (end, x); if (! std::isfinite (x)) top = 1e9f; }
                 }
                 CHECK (top < 20); CHECK (end < 1e-3f);
@@ -264,7 +264,7 @@ TEST_CASE ("The first note through a convolution keeps its attack", "[quick]")
         std::vector<float> l (480), r (480), was;
         for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.5f * std::sin (float (i) * 0.13f + 1);
         was = l;
-        for (size_t i = 0; i < l.size(); i += kTick) { fx->step (v.data(), 1, kTick, {}, &c); fx->process (l.data() + i, r.data() + i, kTick); }
+        for (size_t i = 0; i < l.size(); i += kTick) { const AudioThreadScope watch; fx->step (v.data(), 1, kTick, {}, &c); fx->process (l.data() + i, r.data() + i, kTick); }
         CHECK (analysis::level (l.data(), 48).peak > 0.9 * analysis::level (was.data(), 48).peak);
     }
 }

@@ -36,10 +36,10 @@ private:
             for (size_t i = 0; i < n; i += len)
                 for (size_t k = 0; k < half; ++k)
                 {
-                    const C w = inv ? std::conj (twiddle[k * step]) : twiddle[k * step], b = x[i + k + half];
+                    const C w = inv ? std::conj (twiddle[k * step]) : twiddle[k * step], a = x[i + k], b = x[i + k + half];
                     const C t (b.real() * w.real() - b.imag() * w.imag(), b.real() * w.imag() + b.imag() * w.real());
-                    x[i + k + half] = x[i + k] - t;
-                    x[i + k] += t;
+                    x[i + k + half] = a - t;
+                    x[i + k] = a + t;
                 }
         }
     }

@@ -192,7 +192,7 @@ TEST_CASE ("Effects: every setting is heard", "[quick]")
                     std::array<float, kFxParams> a {}; for (size_t i = 0; i < list.size(); ++i) a[i] = list[i].def;
                     for (auto& [i, x] : w) a[size_t (i)] = x;
                     Rendered y { l, r };
-                    for (int i = 0; i < 48000; i += 16) { FxClock now; now.notes = i > 20000; fx->step (a.data(), mix, 16, now, nullptr); fx->process (y.l.data() + i, y.r.data() + i, 16); }
+                    for (int i = 0; i < 48000; i += 16) { const AudioThreadScope watch; FxClock now; now.notes = i > 20000; fx->step (a.data(), mix, 16, now, nullptr); fx->process (y.l.data() + i, y.r.data() + i, 16); }
                     return y;
                 }
                 FxClock clock; if (t == FxKind::Delay || t == FxKind::Shifter) clock.bpm = 400;
@@ -244,7 +244,7 @@ TEST_CASE ("Effects: stable with any setting, at any rate, and silent in the end
                         if (s == 0 || (moves && s % 40 == 0)) for (size_t i = 0; i < list.size(); ++i) v[i] = list[i].toReal (list[i].snap (dice() % 4 == 0 ? float (dice() % 2) : uni()));
                         for (int i = 0; i < kTick; ++i, ++at) { x[0][i] = sound ? float (std::sin (double (at) * 0.03)) : 0; x[1][i] = sound ? (at / 50 % 2 ? 0.7f : -0.7f) : 0; }
                         fx->step (v.data(), uni(), kTick, {}, nullptr);
-                        fx->process (x[0], x[1], kTick);
+                        { const AudioThreadScope watch; fx->process (x[0], x[1], kTick); }
                         for (auto& c : x) for (float y : c) { finite &= std::isfinite (y); top = std::max (top, std::fabs (y)); }
                     }
                 };
@@ -258,7 +258,7 @@ TEST_CASE ("Effects: stable with any setting, at any rate, and silent in the end
                 for (int s = 0; s < int (rate * 40) / kTick && ! quiet; ++s)
                 {
                     for (auto& c : x) for (float& y : c) y = 0;
-                    fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (x[0], x[1], kTick);
+                    { const AudioThreadScope watch; fx->step (v.data(), 1, kTick, {}, nullptr); fx->process (x[0], x[1], kTick); }
                     quiet = fx->silent();
                 }
                 CHECK (quiet);
@@ -305,7 +305,7 @@ TEST_CASE ("Effects fall silent whatever their settings, without being cut short
         const auto go = [&] (int64_t at, bool sound)
         {
             for (int i = 0; i < kTick; ++i) x[0][i] = x[1][i] = sound ? 0.5f * float (std::sin (2 * kPi * hz * double (at + i) / 48000)) : 0;
-            fx->step (v.data(), mix, kTick, {}, nullptr); fx->process (x[0], x[1], kTick);
+            { const AudioThreadScope watch; fx->step (v.data(), mix, kTick, {}, nullptr); fx->process (x[0], x[1], kTick); }
             last = 0; for (int i = 0; i < kTick; ++i) last = std::max (last, std::fabs (x[0][i]));
             top = std::max (top, last);
         };

@@ -2,6 +2,7 @@
 #include "core/Stop.h"
 #include "core/Fft.h"
 #include "core/Math.h"
+#include <optional>
 #include <cstring>
 #include <cstdlib>
 
@@ -35,20 +36,26 @@ void cycle (const std::vector<float>& x, double start, double period, float* out
 double refine (double a, double b, double c) { const double d = a - 2 * b + c; return std::fabs (d) < 1e-12 ? 0 : clamp (0.5 * (a - c) / d, -0.5, 0.5); }
 
 // The least difference between the sound and itself a little later (cumulative mean normalised difference).
-double period (const std::vector<float>& x, int from, int length, double rate)
+double period (const std::vector<float>& x, int from, int length, double rate, std::optional<Fft>& plan) // plan: kept from one look to the next
 {
     const int n = int (x.size()), longest = std::min (int (rate / 25), length / 2), shortest = std::max (2, int (rate / 4000));
     if (longest <= shortest + 2 || from < 0 || from + length > n) return 0;
     const int window = length - longest;
     size_t size = 1; while (size < size_t (length + window)) size *= 2;
-    const Fft fft (size);
-    std::vector<Fft::C> a (size, 0), b (size, 0);
+    if (! plan || plan->size() != size) plan.emplace (size);
+    const Fft& fft = *plan;
+    std::vector<Fft::C> both (size, 0), a (size);
     double energy = 0;
-    for (int i = 0; i < length; ++i) a[size_t (i)] = x[size_t (from + i)];
-    for (int i = 0; i < window; ++i) { b[size_t (i)] = x[size_t (from + i)]; energy += double (x[size_t (from + i)]) * x[size_t (from + i)]; }
+    for (int i = 0; i < length; ++i) both[size_t (i)] = x[size_t (from + i)];
+    for (int i = 0; i < window; ++i) { both[size_t (i)].imag (x[size_t (from + i)]); energy += double (x[size_t (from + i)]) * x[size_t (from + i)]; }
     if (energy < 1e-7 * window) return 0;
-    fft.forward (a.data()); fft.forward (b.data());
-    for (size_t i = 0; i < size; ++i) a[i] *= std::conj (b[i]);
+    // Two real sounds in one transform, the second as the imaginary part: told apart by their symmetry.
+    fft.forward (both.data());
+    for (size_t i = 0; i < size; ++i)
+    {
+        const Fft::C p = both[i], q = std::conj (both[(size - i) & (size - 1)]), all = p + q, start = p - q; // twice the first, 2i times the second
+        a[i] = Fft::C (all.real() * start.imag() - all.imag() * start.real(), all.real() * start.real() + all.imag() * start.imag()) * 0.25;
+    }
     fft.inverse (a.data());
     std::vector<double> d (size_t (longest) + 1, 1.0);
     double moving = energy, sum = 0;
@@ -71,6 +78,11 @@ double period (const std::vector<float>& x, int from, int length, double rate)
     return best + refine (d[size_t (best - 1)], d[size_t (best)], d[size_t (std::min (longest, best + 1))]);
 }
 int windowFor (double rate, size_t n) { return std::min (int (rate * 0.12), int (n)); }
+double periodAt (const std::vector<float>& x, int at, double rate, std::optional<Fft>& plan)
+{
+    const int w = windowFor (rate, x.size());
+    return period (x, clamp (at - w / 2, 0, int (x.size()) - w), w, rate, plan);
+}
 
 double nearestRise (const std::vector<float>& x, double at, double reach)
 {
@@ -99,14 +111,15 @@ const char* name (Import i)
 
 double periodAt (const std::vector<float>& x, int at, double rate)
 {
-    const int w = windowFor (rate, x.size());
-    return period (x, clamp (at - w / 2, 0, int (x.size()) - w), w, rate);
+    std::optional<Fft> plan;
+    return periodAt (x, at, rate, plan);
 }
 double averagePeriod (const std::vector<float>& x, double rate)
 {
+    std::optional<Fft> plan;
     std::vector<double> all;
     const int n = int (x.size()), w = windowFor (rate, x.size());
-    for (int i = 0; i < 48 && ! stopAsked(); ++i) if (const double p = period (x, int (std::int64_t (n - w) * i / 47), w, rate); p > 0) all.push_back (p);
+    for (int i = 0; i < 48 && ! stopAsked(); ++i) if (const double p = period (x, int (std::int64_t (n - w) * i / 47), w, rate, plan); p > 0) all.push_back (p);
     if (all.empty()) return 0;
     std::sort (all.begin(), all.end());
     const double middle = all[all.size() / 2];
@@ -118,6 +131,7 @@ double averagePeriod (const std::vector<float>& x, double rate)
 Imported fromAudio (const std::vector<float>& given, double rate, Import how, double size)
 {
     Imported r;
+    std::optional<Fft> plan;
     std::vector<float> x = given;
     for (auto& v : x) if (! std::isfinite (v)) v = 0;
     if (x.size() < 16) { r.error = "This file is too short"; return r; }
@@ -168,23 +182,35 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
         for (int k = 0; k < count && ! stopAsked(); ++k)
         {
             const double centre = count > 1 ? n * k / (count - 1) : n / 2;
-            if (const double p = periodAt (x, int (centre), rate); p > 0 && std::fabs (p / r.period - 1) < 0.4) local = p;
+            if (const double p = periodAt (x, int (centre), rate, plan); p > 0 && std::fabs (p / r.period - 1) < 0.4) local = p;
             const int w = std::min (int (local * 4), int (n)), from = clamp (int (centre) - w / 2, 0, int (n) - w);
             Spectrum s { std::vector<float> (N / 2 + 1, 0.0f), std::vector<float> (N / 2 + 1, 0.0f) };
             double base = 0, weight = 0;
             seen.resize (size_t (w)); // through a window, the same for every harmonic
             for (int i = 0; i < w; ++i) { const double g = 0.5 - 0.5 * std::cos (2 * kPi * (i + 0.5) / w); seen[size_t (i)] = g * x[size_t (from + i)]; weight += g; }
-            for (int h = 1; h < std::min (N / 2, int (local / 2)); ++h)
+            constexpr int kAtOnce = 8; // harmonics measured in one pass over the sound: the same sums, several times faster
+            for (int first = 1, end = std::min (N / 2, int (local / 2)); first < end; first += kAtOnce)
             {
-                const double turn = 2 * kPi * h / local;
-                const double c = std::cos (-turn), d = std::sin (-turn);
-                double er = 1, ei = 0, re = 0, im = 0; // written out: the product of std::complex looks for infinities each time
-                for (const double v : seen) { re += er * v; im += ei * v; const double t = er * c - ei * d; ei = er * d + ei * c; er = t; }
-                const Fft::C sum (re, im);
-                const double phase = std::arg (sum) + kPi / 2;
-                if (h == 1) base = phase;
-                s.amplitude[size_t (h)] = float (2 * std::abs (sum) / weight);
-                s.phase[size_t (h)] = float (std::remainder (phase - h * base, 2 * kPi));
+                double c[kAtOnce], d[kAtOnce], er[kAtOnce], ei[kAtOnce], re[kAtOnce], im[kAtOnce];
+                for (int j = 0; j < kAtOnce; ++j)
+                {
+                    const double turn = 2 * kPi * (first + j) / local;
+                    c[j] = std::cos (-turn); d[j] = std::sin (-turn); er[j] = 1; ei[j] = re[j] = im[j] = 0;
+                }
+                for (const double v : seen) // written out: the product of std::complex looks for infinities each time
+                    for (int j = 0; j < kAtOnce; ++j)
+                    {
+                        re[j] += er[j] * v; im[j] += ei[j] * v;
+                        const double t = er[j] * c[j] - ei[j] * d[j]; ei[j] = er[j] * d[j] + ei[j] * c[j]; er[j] = t;
+                    }
+                for (int h = first; h < std::min (end, first + kAtOnce); ++h)
+                {
+                    const Fft::C sum (re[h - first], im[h - first]);
+                    const double phase = std::arg (sum) + kPi / 2;
+                    if (h == 1) base = phase;
+                    s.amplitude[size_t (h)] = float (2 * std::abs (sum) / weight);
+                    s.phase[size_t (h)] = float (std::remainder (phase - h * base, 2 * kPi));
+                }
             }
             synthesise (s, frame (r.frames, k));
         }
@@ -194,7 +220,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     // Turn after turn, each as long as the pitch says there.
     const int hop = std::max ({ 64, int (rate * 0.01), int (n / 500) }), looks = int (n) / hop + 2;
     std::vector<double> map (size_t (looks), 0.0);
-    for (int i = 0; i < looks && ! stopAsked(); ++i) map[size_t (i)] = periodAt (x, std::min (int (n) - 1, i * hop), rate);
+    for (int i = 0; i < looks && ! stopAsked(); ++i) map[size_t (i)] = periodAt (x, std::min (int (n) - 1, i * hop), rate, plan);
     double last = r.period;
     for (auto& p : map) { if (p <= 0 || p > r.period * 3 || p < r.period / 3) p = last; last = p; }
     std::vector<std::pair<double, double>> cuts;
