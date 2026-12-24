@@ -51,11 +51,13 @@ TEST_CASE ("fuzz")
         p.prepareToPlay (rate, most);
         if (round % 3) p.setSound (factory::preset (size_t (pick (int (factory::presets().size())))));
         juce::AudioBuffer<float> x (2, most);
-        const auto block = [&] (juce::MidiBuffer& m, int n)
+        juce::MidiBuffer kept; kept.ensureSize (2048); // the same one at each block, as the VST3 wrapper and the standalone do
+        const auto block = [&] (const juce::MidiBuffer& m, int n)
         {
             juce::AudioBuffer<float> part (x.getArrayOfWritePointers(), 2, n);
             if (pick (4) == 0) p.engine.collect(); // what the background made arrives during the notes
-            p.processBlock (part, m);
+            kept.clear(); kept.addEvents (m, 0, n, 0);
+            { const AudioThreadScope watch; p.processBlock (part, kept); }
             double top = 0;
             for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) { const float v = part.getSample (c, i); if (! std::isfinite (v)) { if (wrong++ == 0) WARN ("not a number, sample " << i << " of " << n << ", after " << played << " s in all, rate " << rate << ", seed " << seed); } else top = std::max (top, double (std::fabs (v))); }
             played += n / rate;

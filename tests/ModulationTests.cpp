@@ -16,8 +16,8 @@ static void hold (Engine& e, int blocks = 40)
 {
     std::vector<float> l (128), r (128);
     MidiEvent on { 0, 0x90, 60, 127 };
-    e.process (l.data(), r.data(), 128, &on, 1, {});
-    for (int i = 0; i < blocks; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &on, 1, {}); }
+    for (int i = 0; i < blocks; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); }
 }
 
 TEST_CASE ("modulation_depth", "[quick]")
@@ -108,7 +108,7 @@ TEST_CASE ("A value given before the first block is not reached by a glide", "[q
     e.setParam (P::osc (0, P::OscLevel), 0); // a host starting in the middle of an automation
     std::vector<float> l (512), r (512);
     MidiEvent on { 0, 0x90, 60, 127 };
-    e.process (l.data(), r.data(), 512, &on, 1, {});
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 512, &on, 1, {}); }
     CHECK (analysis::level (l.data(), 512).peak == 0);
 }
 
@@ -137,8 +137,8 @@ TEST_CASE ("MIDI sources reach the matrix", "[quick]")
         e.prepare (48000); // no smoothing from the default values
         e.setParam (P::env (0, P::EnvRelease), 1); // still sounding when the value is read
         std::vector<float> l (128), r (128);
-        for (auto& m : c.events) e.process (l.data(), r.data(), 128, &m, 1, {});
-        for (int i = 0; i < 16; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); // controllers are smoothed
+        for (auto& m : c.events) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &m, 1, {}); }
+        for (int i = 0; i < 16; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } // controllers are smoothed
         CHECK (e.shownValue (d) == Catch::Approx (c.expected).margin (1e-3));
     }
 }
@@ -167,7 +167,7 @@ TEST_CASE ("Every source that is offered moves something", "[quick]")
         for (int i = 0; i < 200; ++i)
         {
             const bool now = i % 10 == 0 && size_t (i / 10) < events.size();
-            e.process (l.data(), r.data(), 512, now ? &events[size_t (i / 10)] : nullptr, now, {});
+            { const AudioThreadScope watch; e.process (l.data(), r.data(), 512, now ? &events[size_t (i / 10)] : nullptr, now, {}); }
             low = std::min (low, e.shownValue (d)); high = std::max (high, e.shownValue (d));
         }
         CHECK (std::max (high - 0.5f, 0.5f - low) > 0.01f);
@@ -220,7 +220,7 @@ static std::vector<float> listen (Processor& p)
         juce::MidiBuffer m;
         if (i % 60 == 0) m.addEvent (juce::MidiMessage::noteOn (1, 40 + i / 10, uint8_t (90)), i % 7);
         if (i % 60 == 40) m.addEvent (juce::MidiMessage::noteOff (1, 40 + i / 60 * 6, uint8_t (30)), 11);
-        p.processBlock (b, m);
+        { const AudioThreadScope watch; p.processBlock (b, m); }
         out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 256);
         out.insert (out.end(), b.getReadPointer (1), b.getReadPointer (1) + 256);
     }
@@ -476,7 +476,7 @@ TEST_CASE ("A MIDI controller moves the parameter it is assigned to, and is save
     juce::AudioBuffer<float> b (2, 64);
     juce::MidiBuffer midi;
     midi.addEvent (juce::MidiMessage::controllerEvent (3, 22, 127), 5);
-    q.processBlock (b, midi);
+    { const AudioThreadScope watch; q.processBlock (b, midi); }
     CHECK (q.parameter (P::macro (4)).getValue() == 1);
 }
 
@@ -620,7 +620,7 @@ TEST_CASE ("What a voice does not compute again changes nothing", "[quick]")
             {
                 for (int b = 0; b < blocks; ++b)
                 {
-                    e.process (l.data(), r.data(), 300, ev.data(), b ? 0 : int (ev.size()), {});
+                    { const AudioThreadScope watch; e.process (l.data(), r.data(), 300, ev.data(), b ? 0 : int (ev.size()), {}); }
                     sound[all].insert (sound[all].end(), l.begin(), l.end()); sound[all].insert (sound[all].end(), r.begin(), r.end());
                 }
             };

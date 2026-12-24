@@ -76,7 +76,7 @@ TEST_CASE ("click_effects: added, moved, removed and switched while playing", "[
         std::vector<float> l (96000), r (96000);
         e.prepare (48000);
         const MidiEvent on { 0, 0x90, 45, 100 };
-        for (int b = 0; b < 750; ++b) { at (e, p, b); e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0, {}); }
+        for (int b = 0; b < 750; ++b) { at (e, p, b); { const AudioThreadScope watch; e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0, {}); } }
         double m = 0;
         for (size_t i = 4804; i < l.size(); ++i) m = std::max (m, std::fabs (double (l[i]) - 4.0 * l[i - 1] + 6.0 * l[i - 2] - 4.0 * l[i - 3] + l[i - 4]));
         return analysis::db (m);
@@ -341,7 +341,7 @@ TEST_CASE ("A new effect starts on its own settings", "[quick]")
     e.prepare (48000);
     std::vector<float> l (512), r (512);
     const MidiEvent on { 0, 0x90, 45, 100 };
-    const auto play = [&] (int blocks, const MidiEvent* ev = nullptr) { float top = 0; for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, i == 0 ? ev : nullptr, i == 0 && ev, {}); for (int k = 0; k < 128; ++k) top = std::max (top, std::fabs (l[size_t (k)])); } return top; };
+    const auto play = [&] (int blocks, const MidiEvent* ev = nullptr) { float top = 0; for (int i = 0; i < blocks; ++i) { { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, i == 0 ? ev : nullptr, i == 0 && ev, {}); } for (int k = 0; k < 128; ++k) top = std::max (top, std::fabs (l[size_t (k)])); } return top; };
     const float usual = (play (100, &on), play (100));
     load (e, p, { FxKind::Eq }); for (int k = 0; k < kFxParams; ++k) e.setParam (P::fx (0, P::FxFirst + k), 1);
     put (e, 0, EqLowGain, 0); play (200);
@@ -362,8 +362,8 @@ TEST_CASE ("Drawn curves replaced while another shape is heard", "[quick]")
     p.fx.slots[0].curves[0].points = { { 0, 0.2f, 0 }, { 1, 1, 0 } }; e.setPatch (p);
     e.prepare (48000);
     std::vector<float> l (128), r (128); const MidiEvent on { 0, 0x90, 45, 100 };
-    const auto play = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, nullptr, 0, {}); e.collect(); CHECK (std::isfinite (l[5])); } };
-    e.process (l.data(), r.data(), 128, &on, 1, {});
+    const auto play = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } e.collect(); CHECK (std::isfinite (l[5])); } };
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &on, 1, {}); }
     for (int i = 0; i < 6; ++i)
     {
         play (50); p.fx.slots[0].curves[0].points[0].y = 0.05f * float (i); e.setPatch (p); put (e, 0, DriveShape, 0);
@@ -528,12 +528,12 @@ TEST_CASE ("cpu_idle, effects loaded", "[quick]")
     e.prepare (48000);
     std::vector<float> l (128), r (128);
     const MidiEvent on { 0, 0x90, 60, 100 }, off { 0, 0x80, 60, 0 };
-    e.process (l.data(), r.data(), 128, &on, 1, {}); for (int i = 0; i < 100; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
-    e.process (l.data(), r.data(), 128, &off, 1, {});
-    for (int i = 0; i < 375 * 20; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &on, 1, {}); } for (int i = 0; i < 100; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); }
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &off, 1, {}); }
+    for (int i = 0; i < 375 * 20; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); }
     double peak = 0;
     const double t0 = threadSeconds();
-    for (int i = 0; i < 20000; ++i) { e.process (l.data(), r.data(), 128, nullptr, 0, {}); for (float x : l) peak = std::max (peak, double (std::fabs (x))); }
+    for (int i = 0; i < 20000; ++i) { { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } for (float x : l) peak = std::max (peak, double (std::fabs (x))); }
     measure ("cpu_idle", coreShare (threadSeconds() - t0, 20000 * 128 / 48000.0), "<=", 0.3, "% of a core");
     CHECK (peak == 0);
 }
@@ -562,7 +562,7 @@ TEST_CASE ("Effects on the audio thread", "[quick]")
         if (b % 50 == 30) { p.fx.slots[size_t (b / 50)].type = int (dice() % FxKind::Count); e.setPatch (p); e.collect(); }
         const AudioThreadScope watched;
         for (int i = 0; i < 4; ++i) e.setParam (P::fx (int (dice() % FxKind::Count), int (dice() % P::FxSlotParams)), float (dice() % 101) / 100);
-        e.process (l.data(), r.data(), 300, &on, b % 20 == 0, {});
+        { const AudioThreadScope watch; e.process (l.data(), r.data(), 300, &on, b % 20 == 0, {}); }
         for (float x : l) if (! std::isfinite (x)) FAIL ("not finite");
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");

@@ -109,7 +109,7 @@ TEST_CASE ("A recording: pitch, root, tape stop, exit of the loop", "[quick]")
     e.prepare (48000);
     std::vector<float> l (48000), r (48000);
     std::vector<MidiEvent> ev { { 0, 0x90, 60, 100 }, { 12000, 0xB0, 1, 127 } };
-    for (int pos = 0; pos < 48000; pos += 480) { std::vector<MidiEvent> now; for (auto m : ev) if (m.offset >= pos && m.offset < pos + 480) { m.offset -= pos; now.push_back (m); } e.process (l.data() + pos, r.data() + pos, 480, now.data(), int (now.size()), {}); }
+    for (int pos = 0; pos < 48000; pos += 480) { std::vector<MidiEvent> now; for (auto m : ev) if (m.offset >= pos && m.offset < pos + 480) { m.offset -= pos; now.push_back (m); } { const AudioThreadScope watch; e.process (l.data() + pos, r.data() + pos, 480, now.data(), int (now.size()), {}); } }
     double move = 0; for (size_t i = 24000; i + 1 < 48000; ++i) move = std::max (move, std::fabs (double (l[i + 1] - l[i])));
     CHECK (move < 1e-4);
     // Out of the loop once the key is up: the end of the recording is heard.
@@ -333,7 +333,7 @@ TEST_CASE ("sample_change", "[quick]")
             if (changes && pos == 72000) put (e, P::osc (0, P::OscType), P::TypeSample);
             e.collect();
             const AudioThreadScope watched;
-            e.process (l.data() + pos, r.data() + pos, 480, &on, pos == 0 ? 1 : 0, {});
+            { const AudioThreadScope watch; e.process (l.data() + pos, r.data() + pos, 480, &on, pos == 0 ? 1 : 0, {}); }
         }
         return l;
     };
@@ -514,7 +514,7 @@ TEST_CASE ("From a wavetable to recordings while a key is held", "[quick]")
         for (int b = 0; b < 100; ++b)
         {
             if (b == 50) put (e, P::osc (0, P::OscType), float (type));
-            e.process (l.data() + b * 480, r.data() + b * 480, 480, b == 10 ? &off : &on, b == 0 || b == 10 || b == 20 ? 1 : 0, {}); // the same voice, a second time
+            { const AudioThreadScope watch; e.process (l.data() + b * 480, r.data() + b * 480, 480, b == 10 ? &off : &on, b == 0 || b == 10 || b == 20 ? 1 : 0, {}); } // the same voice, a second time
         }
         CAPTURE (type);
         CHECK (std::fabs (analysis::pitch (l.data() + 30000, 8192, 48000, 700) - 700) < 1);

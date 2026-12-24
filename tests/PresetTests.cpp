@@ -141,7 +141,7 @@ TEST_CASE ("The wavetables that come with Luma", "[quick]")
     {
         const Home home; Processor p; p.prepareToPlay (48000, 512);
         for (size_t i = 0; i < 9; ++i) { auto s = plain ("S"); s.patch.tables[0] = factory::table (all[i].name); gone[i] = s.patch.tables[0]; p.load (s); }
-        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) { const AudioThreadScope watch; p.processBlock (b, m); }
         p.engine.collect(); CHECK (gone[1].expired()); // only its name is kept (the last four steps are whole)
         for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
         CHECK (p.patch().tables[0]->playable()); CHECK (p.patch().tables[0]->source() == seen[0]);
@@ -160,7 +160,7 @@ TEST_CASE ("The wavetables that come with Luma", "[quick]")
             for (auto& x : { s.patch.noise, s.patch.recordings[1].sample, s.patch.fx.slots[0].impulse }) { seen.push_back (x); sums.push_back (sum (*x)); }
             p.load (s);
         }
-        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 40; ++k) { const AudioThreadScope watch; p.processBlock (b, m); }
         p.engine.collect(); CHECK (seen[0].expired()); CHECK (seen[1].expired()); CHECK (seen[2].expired());
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 8; ++i) REQUIRE (p.undo());
@@ -412,7 +412,7 @@ TEST_CASE ("preset_change", "[quick]")
                     if (way == 2) { p.loadPreset (a); p.loadPreset (odd ? b : a); }
                 }
                 x.clear();
-                p.processBlock (x, m);
+                { const AudioThreadScope watch; p.processBlock (x, m); }
                 out.insert (out.end(), x.getReadPointer (0), x.getReadPointer (0) + block);
             }
             double top = 0;
@@ -552,8 +552,7 @@ TEST_CASE ("The phrases of the preview", "[quick]")
             std::array<MidiEvent, 256> e;
             for (int at = 0; at < 48000 * 9; at += block)
             {
-                const AudioThreadScope watched;
-                const int n = v.add (e.data(), 0, int (e.size()), block, 48000, 120);
+                const int n = [&] { const AudioThreadScope watched; return v.add (e.data(), 0, int (e.size()), block, 48000, 120); }();
                 for (int i = 0; i < n; ++i)
                 {
                     if (i) CHECK (e[size_t (i)].offset >= e[size_t (i - 1)].offset);
@@ -822,7 +821,7 @@ TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "
     for (size_t i = 0; i < 2; ++i) { s[i].patch.fx.slots[0].type = i ? FxKind::Reverb : FxKind::Delay; s[i].patch.fx.racks[0] = { 0 }; }
     for (bool started : { false, true }) // never started, then stopped
     {
-        if (started) for (int k = 0; k < 40; ++k) p.processBlock (b, m);
+        if (started) for (int k = 0; k < 40; ++k) { const AudioThreadScope watch; p.processBlock (b, m); }
         for (int k = 0; k < 4; ++k) p.load (s[size_t (k % 2)]);
         const auto before = pagesHeld.load();
        #ifdef LUMA_PAGES
@@ -831,7 +830,7 @@ TEST_CASE ("Effects that come and go while the audio is stopped are not kept", "
         for (int k = 0; k < 200; ++k) p.load (s[size_t (k % 2)]);
         for (int k = 0; k < 200; ++k) p.undo();
         CHECK (pagesHeld.load() <= before);
-        for (int k = 0; k < 40; ++k) { p.processBlock (b, m); } // what remained is still good
+        for (int k = 0; k < 40; ++k) { { const AudioThreadScope watch; p.processBlock (b, m); } } // what remained is still good
     }
 }
 
@@ -851,7 +850,7 @@ TEST_CASE ("Going through the presets again and again keeps nothing", "[memory]"
         {
             b.step (1);
             REQUIRE (wait (e, [&] { return ! b.busy(); }));
-            for (int k = 0; k < 40; ++k) { juce::MidiBuffer m; if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0); if (k == 20) m.addEvent (juce::MidiMessage::noteOff (1, 48), 0); p.processBlock (audio, m); }
+            for (int k = 0; k < 40; ++k) { juce::MidiBuffer m; if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0); if (k == 20) m.addEvent (juce::MidiMessage::noteOff (1, 48), 0); { const AudioThreadScope watch; p.processBlock (audio, m); } }
             for (int k = 0; k < 4; ++k) e.frame();
         }
         const auto m = mallinfo2();

@@ -13,7 +13,7 @@ struct Hands
     {
         for (int i = 0; i < blocks; ++i)
         {
-            e.process (l.data(), r.data(), 256, ev.data(), int (ev.size()), t);
+            { const AudioThreadScope watch; e.process (l.data(), r.data(), 256, ev.data(), int (ev.size()), t); }
             all.insert (all.end(), l.begin(), l.end());
             ev.clear();
         }

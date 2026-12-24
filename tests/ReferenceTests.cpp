@@ -32,7 +32,7 @@ std::vector<float> play (Processor& p, const std::vector<int>& keys)
         const int n = std::min (block, total - at); song.sample = at;
         juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); view.clear(); juce::MidiBuffer m;
         for (int k : keys) { if (at == 0) m.addEvent (juce::MidiMessage::noteOn (1, k, uint8_t (100)), 0); if (at <= 48000 && 48000 < at + n) m.addEvent (juce::MidiMessage::noteOff (1, k), 48000 - at); }
-        p.processBlock (view, m);
+        { const AudioThreadScope watch; p.processBlock (view, m); }
         for (int i = 0; i < n; ++i) out.push_back (0.25f * view.getSample (0, i) + 0.175f * view.getSample (1, i));
     }
     p.setPlayHead (nullptr);

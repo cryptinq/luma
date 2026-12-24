@@ -116,10 +116,10 @@ TEST_CASE ("cpu_grains")
     e.setPatch (p); e.prepare (48000);
     std::vector<float> l (128), r (128);
     const MidiEvent on { 0, 0x90, 60, 100 };
-    e.process (l.data(), r.data(), 128, &on, 1, {});
-    for (int i = 0; i < 400; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &on, 1, {}); }
+    for (int i = 0; i < 400; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); }
     float at[GrainPool::most]; CHECK (e.shownGrains (0, at, GrainPool::most) >= 230); // those that end and begin come and go
-    measure ("cpu_grains", coreCost (1, [&] { for (int i = 0; i < 375; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
+    measure ("cpu_grains", coreCost (1, [&] { for (int i = 0; i < 375; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } }), "<=", 25, "% of a core");
 }
 
 TEST_CASE ("cpu_spectral")
@@ -139,11 +139,11 @@ TEST_CASE ("cpu_spectral")
         for (int t = 0; t < 5; ++t)
         {
             e.prepare (48000);
-            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); block[b] = std::min (block[b], threadSeconds() - t0); }
+            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); } block[b] = std::min (block[b], threadSeconds() - t0); }
         }
         worst = std::max (worst, *std::max_element (block, block + 8));
     }
-    put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); e.process (l.data(), r.data(), 128, on.data(), 8, {});
+    put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), 8, {}); }
     // With one oscillator after the other, all three together, and with steps of a single sample.
     for (int way = 0; way < 2; ++way)
     {
@@ -154,14 +154,14 @@ TEST_CASE ("cpu_spectral")
         for (int t = 0; t < 5; ++t)
         {
             e.prepare (48000);
-            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); block[b] = std::min (block[b], threadSeconds() - t0); }
+            for (int b = 0; b < 8; ++b) { const double t0 = threadSeconds(); { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), b == 0 ? 8 : 0, {}); } block[b] = std::min (block[b], threadSeconds() - t0); }
         }
         const double most = *std::max_element (block, block + 8);
         WARN ((way ? "one sample at a time: " : "three oscillators: ") << coreShare (most, 128.0 / 48000)); worst = std::max (worst, most);
     }
-    p.routes[0] = {}; e.setPatch (p); put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); e.process (l.data(), r.data(), 128, on.data(), 8, {});
+    p.routes[0] = {}; e.setPatch (p); put (e, P::osc (0, P::OscUnison), 1); e.prepare (48000); { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), 8, {}); }
     measure ("cpu_spectral_start", coreShare (worst, 128.0 / 48000), "<=", 100, "% of the time of a block");
-    measure ("cpu_spectral", coreCost (1, [&] { for (int i = 0; i < 375; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
+    measure ("cpu_spectral", coreCost (1, [&] { for (int i = 0; i < 375; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } }), "<=", 25, "% of a core");
 }
 
 TEST_CASE ("Grains and spectra: speed and pitch are apart", "[quick]")
@@ -216,7 +216,7 @@ TEST_CASE ("Without key tracking, the pitch wheel acts when it is asked to", "[q
             e.setPatch (p); e.complete(); e.prepare (48000);
             std::vector<float> l (96000), r (96000);
             const MidiEvent on[] = { { 0, 0x90, 72, 100 }, { 0, 0xE0, 127, 127 } };
-            for (int pos = 0; pos < 96000; pos += 480) e.process (l.data() + pos, r.data() + pos, 480, on, pos == 0 ? 2 : 0, {});
+            for (int pos = 0; pos < 96000; pos += 480) { const AudioThreadScope watch; e.process (l.data() + pos, r.data() + pos, 480, on, pos == 0 ? 2 : 0, {}); }
             const double hz = follows ? 500 * std::exp2 (2.0 / 12) : 500;
             CHECK (std::fabs (analysis::cents (analysis::pitch (l.data() + 24000, 32768, 48000, hz), hz)) < 12);
         }
@@ -326,7 +326,7 @@ TEST_CASE ("Grains and spectra: whatever the block, never an allocation, never a
         e.setPatch (p); e.prepare (48000);
         std::vector<float> l (96000), r (96000);
         const MidiEvent on { 0, 0x90, 60, 100 };
-        for (int pos = 0; pos < 96000; pos += 480) { if (pos == 24000) put (e, P::osc (0, P::OscType), float (type)); if (pos == 72000) put (e, P::osc (0, P::OscType), P::TypeSample); e.collect(); e.process (l.data() + pos, r.data() + pos, 480, &on, pos == 0 ? 1 : 0, {}); }
+        for (int pos = 0; pos < 96000; pos += 480) { if (pos == 24000) put (e, P::osc (0, P::OscType), float (type)); if (pos == 72000) put (e, P::osc (0, P::OscType), P::TypeSample); e.collect(); { const AudioThreadScope watch; e.process (l.data() + pos, r.data() + pos, 480, &on, pos == 0 ? 1 : 0, {}); } }
         const double c = 2 * std::cos (2 * kPi * 500 / 48000); double jump = 0;
         for (size_t i = 4800; i + 1 < l.size(); ++i) jump = std::max (jump, std::fabs (double (l[i + 1]) - c * double (l[i]) + double (l[i - 1])));
         measure (type == P::TypeGranular ? "click_granular" : "click_spectral", analysis::db (jump / 0.5), "<=", -60, "dB");
@@ -360,10 +360,10 @@ TEST_CASE ("Grains and spectra: another quality during notes loses nothing", "[q
         put (e, P::osc (0, P::OscType), float (type)); put (e, P::osc (0, P::RecMode), ReadMode::Forward); put (e, P::osc (0, P::OscUnison), 4); put (e, P::osc (0, P::OscDetune), 0); put (e, P::osc (0, P::GrnDensity), 30); put (e, P::env (0, P::EnvRelease), 0.005f);
         e.setPatch (p); e.complete(); e.prepare (48000);
         std::vector<float> l (480), r (480);
-        const auto chord = [&] (int status) { MidiEvent on[3]; for (int k = 0; k < 3; ++k) on[k] = { 0, uint8_t (status), uint8_t (55 + 5 * k), 100 }; e.process (l.data(), r.data(), 480, on, 3, {}); };
-        const auto level = [&] { double s = 0; for (int i = 0; i < 100; ++i) { e.process (l.data(), r.data(), 480, nullptr, 0, {}); if (i >= 50) for (float x : l) s += double (x) * double (x); } return std::sqrt (s / 24000); };
+        const auto chord = [&] (int status) { MidiEvent on[3]; for (int k = 0; k < 3; ++k) on[k] = { 0, uint8_t (status), uint8_t (55 + 5 * k), 100 }; { const AudioThreadScope watch; e.process (l.data(), r.data(), 480, on, 3, {}); } };
+        const auto level = [&] { double s = 0; for (int i = 0; i < 100; ++i) { { const AudioThreadScope watch; e.process (l.data(), r.data(), 480, nullptr, 0, {}); } if (i >= 50) for (float x : l) s += double (x) * double (x); } return std::sqrt (s / 24000); };
         chord (0x90); const double first = level();
-        for (int k = 0; k < 20; ++k) { put (e, P::Quality, float (k % 3)); e.process (l.data(), r.data(), 480, nullptr, 0, {}); }
+        for (int k = 0; k < 20; ++k) { put (e, P::Quality, float (k % 3)); { const AudioThreadScope watch; e.process (l.data(), r.data(), 480, nullptr, 0, {}); } }
         CHECK (std::fabs (analysis::db (level() / first)) < 2); // those that are held go on
         chord (0x80); level(); put (e, P::Quality, 1); level();
         chord (0x90); CHECK (std::fabs (analysis::db (level() / first)) < 2);
@@ -509,7 +509,7 @@ TEST_CASE ("Spectra: a state that is restored is complete at once, an edit does 
     {
         p.setPlayConfigDetails (0, 2, 48000, 512); p.prepareToPlay (48000, 512);
         std::vector<float> all; juce::AudioBuffer<float> x (2, 512);
-        for (int i = 0; i < 60; ++i) { juce::MidiBuffer n; if (i == 0) n.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0); p.processBlock (x, n); all.insert (all.end(), x.getReadPointer (0), x.getReadPointer (0) + 512); }
+        for (int i = 0; i < 60; ++i) { juce::MidiBuffer n; if (i == 0) n.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0); { const AudioThreadScope watch; p.processBlock (x, n); } all.insert (all.end(), x.getReadPointer (0), x.getReadPointer (0) + 512); }
         return all;
     };
     Processor b, c;

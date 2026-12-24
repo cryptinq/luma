@@ -86,13 +86,13 @@ TEST_CASE ("cpu_idle", "[quick]")
     const uint8_t key = 60;
     MidiEvent on { 0, 0x90, key, 100 }, off { 0, 0x80, key, 0 };
     e.prepare (48000);
-    e.process (l.data(), r.data(), 128, &on, 1, {});
-    e.process (l.data(), r.data(), 128, &off, 1, {});
-    for (int i = 0; i < 1000; ++i) e.process (l.data(), r.data(), 128, nullptr, 0, {});
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &on, 1, {}); }
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, &off, 1, {}); }
+    for (int i = 0; i < 1000; ++i) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); }
     double peak = 0;
     const int blocks = 40000;
     const double t0 = threadSeconds();
-    for (int i = 0; i < blocks; ++i) { e.process (l.data(), r.data(), 128, nullptr, 0, {}); for (float x : l) peak = std::max (peak, double (std::fabs (x))); }
+    for (int i = 0; i < blocks; ++i) { { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } for (float x : l) peak = std::max (peak, double (std::fabs (x))); }
     measure ("cpu_idle", coreShare (threadSeconds() - t0, blocks * 128 / 48000.0), "<=", 0.3, "% of a core");
     CHECK (peak == 0);
 }
@@ -103,11 +103,13 @@ TEST_CASE ("The audio thread neither allocates, frees nor locks", "[quick]")
         const int before = AudioThreadScope::violations();
         { const AudioThreadScope s; char* volatile p = new char[64]; delete[] p; }
         REQUIRE (AudioThreadScope::violations() > before);
+        AudioThreadScope::onPurpose (AudioThreadScope::violations() - before);
        #if defined(__linux__) && ! defined(__SANITIZE_ADDRESS__) && ! defined(__SANITIZE_THREAD__)
         // and what is made on first use, where another thread may have to be waited for
         const int then = AudioThreadScope::violations();
         { const AudioThreadScope s; static const int once = std::rand(); volatile int x = once; (void) x; }
         REQUIRE (AudioThreadScope::violations() > then);
+        AudioThreadScope::onPurpose (AudioThreadScope::violations() - then);
         REQUIRE (AudioThreadScope::madeLate()-- > 0); // this one was on purpose
        #endif
     }
@@ -164,7 +166,7 @@ TEST_CASE ("Notes start and stop on their sample", "[quick]")
         e.prepare (48000);
         std::vector<float> l (2048), r (2048);
         MidiEvent on { at, 0x90, 69, 127 };
-        e.process (l.data(), r.data(), 2048, &on, 1, {});
+        { const AudioThreadScope watch; e.process (l.data(), r.data(), 2048, &on, 1, {}); }
         int first = 0;
         while (first < 2048 && l[size_t (first)] == 0) ++first;
         CHECK (first == at);
@@ -183,10 +185,10 @@ TEST_CASE ("The quality changes in the middle of a step: nothing glides past its
         std::vector<float> l (64), r (64);
         const MidiEvent on { 0, 0x90, 93, 127 };
         float top = 0;
-        e.process (l.data(), r.data(), 64, nullptr, 0, {});
+        { const AudioThreadScope watch; e.process (l.data(), r.data(), 64, nullptr, 0, {}); }
         for (int k = 0; k < 40; ++k)
         {
-            e.process (l.data(), r.data(), k == 0 ? 2 : 15, &on, k == 0 ? 1 : 0, {});
+            { const AudioThreadScope watch; e.process (l.data(), r.data(), k == 0 ? 2 : 15, &on, k == 0 ? 1 : 0, {}); }
             if (k == 0 && change) set (e, "quality", 2);
             for (int i = 0; i < 15; ++i) top = std::max (top, std::fabs (l[size_t (i)]));
             std::fill (l.begin(), l.end(), 0.0f);
@@ -244,7 +246,7 @@ TEST_CASE ("A stolen voice, a new table and moving knobs do not click")
             std::vector<MidiEvent> ev;
             if (b == 0) ev.push_back ({ 0, 0x90, 55, 100 });
             change (e, b, ev);
-            e.process (x.data(), r.data(), 64, ev.data(), int (ev.size()), {});
+            { const AudioThreadScope watch; e.process (x.data(), r.data(), 64, ev.data(), int (ev.size()), {}); }
             l.insert (l.end(), x.begin(), x.end());
         }
         // Fourth difference: about 96 dB of slope, enough to leave only the clicks.

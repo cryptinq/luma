@@ -449,7 +449,7 @@ TEST_CASE ("Filters on the audio thread, and what 32 voices cost")
         for (int b = 0; b < 40; ++b)
         {
             if (b == 20) { set (e, "filter1_type", float ((t + 7) % int (filterTypes().size()))); set (e, "filter2_on", 0); }
-            e.process (l.data(), r.data(), 333, &on, b == 0, {});
+            { const AudioThreadScope watch; e.process (l.data(), r.data(), 333, &on, b == 0, {}); }
         }
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");
@@ -477,8 +477,8 @@ TEST_CASE ("cpu_filters", "[quick]")
                 std::vector<float> l (128), r (128);
                 std::vector<MidiEvent> on;
                 for (int k = 0; k < 32; ++k) on.push_back ({ 0, 0x90, uint8_t (36 + k), 100 });
-                e.process (l.data(), r.data(), 128, on.data(), 32, {});
-                cost[filters] = coreCost (100 * 128 / 48000.0, [&] { for (int b = 0; b < 100; ++b) e.process (l.data(), r.data(), 128, nullptr, 0, {}); });
+                { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), 32, {}); }
+                cost[filters] = coreCost (100 * 128 / 48000.0, [&] { for (int b = 0; b < 100; ++b) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } });
             }
             CAPTURE (id, cost[0], cost[1]);
             worst[fast] = std::max (worst[fast], cost[1]);

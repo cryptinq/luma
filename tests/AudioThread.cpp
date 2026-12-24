@@ -17,6 +17,7 @@ AudioThreadScope::AudioThreadScope() { ++depth; }
 AudioThreadScope::~AudioThreadScope() { --depth; }
 static const bool watched = [] { luma::pagesWatch = note; return true; }(); // what goes straight to the system
 int AudioThreadScope::violations() { return count.load(); }
+void AudioThreadScope::onPurpose (int n) { count.fetch_sub (n); }
 static std::atomic<int> late { 0 }; // of every thread that plays
 std::atomic<int>& AudioThreadScope::madeLate() { return late; }
 

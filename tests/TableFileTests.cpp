@@ -348,7 +348,7 @@ TEST_CASE ("A table of absurd numbers is played without a NaN, and leaves nothin
     Processor p;
     p.setRateAndBufferSizeDetails (48000, 512); p.prepareToPlay (48000, 512);
     juce::AudioBuffer<float> b (2, 512);
-    const auto play = [&] { float peak = 0; for (int i = 0; i < 100; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, 1.0f), 0); p.processBlock (b, m); for (int c = 0; c < 2; ++c) for (int k = 0; k < 512; ++k) { const float v = b.getSample (c, k); if (! std::isfinite (v)) return std::numeric_limits<float>::infinity(); peak = std::max (peak, std::fabs (v)); } } return peak; };
+    const auto play = [&] { float peak = 0; for (int i = 0; i < 100; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, 1.0f), 0); { const AudioThreadScope watch; p.processBlock (b, m); } for (int c = 0; c < 2; ++c) for (int k = 0; k < 512; ++k) { const float v = b.getSample (c, k); if (! std::isfinite (v)) return std::numeric_limits<float>::infinity(); peak = std::max (peak, std::fabs (v)); } } return peak; };
     std::vector<float> wild (size_t (N) * 4), loud = wild;
     for (size_t i = 0; i < wild.size(); ++i) { wild[i] = i % 3 ? 3e38f : -3e38f; loud[i] = 32768 * std::sin (6.2831853f * float (i % N) / N); }
     // Whatever way it comes in: from a saved project, or from a file.

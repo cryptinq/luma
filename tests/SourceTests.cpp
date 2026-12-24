@@ -37,7 +37,7 @@ static std::vector<float> sound (Processor& p)
     {
         juce::MidiBuffer m;
         if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, juce::uint8 (100)), 0);
-        p.processBlock (b, m);
+        { const AudioThreadScope watch; p.processBlock (b, m); }
         for (int c = 0; c < 2; ++c) y.insert (y.end(), b.getReadPointer (c), b.getReadPointer (c) + 512);
     }
     return y;

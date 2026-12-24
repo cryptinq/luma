@@ -176,7 +176,7 @@ TEST_CASE ("click_warps: modes and amounts changed while playing", "[quick]")
         std::vector<float> l (96000), r (96000);
         e.prepare (48000);
         const MidiEvent on { 0, 0x90, 45, 100 };
-        for (int b = 0; b < 750; ++b) { at (e, b); e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0 || (again && b % 40 == 20), {}); }
+        for (int b = 0; b < 750; ++b) { at (e, b); { const AudioThreadScope watch; e.process (l.data() + b * 128, r.data() + b * 128, 128, &on, b == 0 || (again && b % 40 == 20), {}); } }
         double m = 0;
         for (size_t i = 4804; i < l.size(); ++i) m = std::max (m, std::fabs (double (l[i]) - 4.0 * l[i - 1] + 6.0 * l[i - 2] - 4.0 * l[i - 3] + l[i - 4]));
         return analysis::db (m);
@@ -317,8 +317,8 @@ TEST_CASE ("cpu_heavy")
     std::vector<float> l (128), r (128);
     std::vector<MidiEvent> on;
     for (int k = 0; k < 8; ++k) on.push_back ({ 0, 0x90, uint8_t (40 + 4 * k), 100 });
-    e.process (l.data(), r.data(), 128, on.data(), 8, {});
-    measure ("cpu_heavy", coreCost (500 * 128 / 48000.0, [&] { for (int b = 0; b < 500; ++b) e.process (l.data(), r.data(), 128, nullptr, 0, {}); }), "<=", 25, "% of a core");
+    { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, on.data(), 8, {}); }
+    measure ("cpu_heavy", coreCost (500 * 128 / 48000.0, [&] { for (int b = 0; b < 500; ++b) { const AudioThreadScope watch; e.process (l.data(), r.data(), 128, nullptr, 0, {}); } }), "<=", 25, "% of a core");
 }
 
 TEST_CASE ("Warps, loops and noise on the audio thread")
@@ -339,7 +339,7 @@ TEST_CASE ("Warps, loops and noise on the audio thread")
         {
             if (b == 25) e.setPatch (other); // the noise and the curves are replaced while they are heard
             const AudioThreadScope watched;
-            if (b == 15) set (e, "osc_a_warp2_mode", float (m)); e.process (l.data(), r.data(), 300, &on, b % 10 == 0, {});
+            if (b == 15) set (e, "osc_a_warp2_mode", float (m)); { const AudioThreadScope watch; e.process (l.data(), r.data(), 300, &on, b % 10 == 0, {}); }
         }
     }
     measure ("audio_thread_violations", AudioThreadScope::violations() - before, "<=", 0, "");

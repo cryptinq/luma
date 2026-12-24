@@ -31,7 +31,7 @@ struct Playing
         const int before = AudioThreadScope::violations();
         {
         const AudioThreadScope watched;
-        for (int i = 0; i < samples; i += 256) e.process (l.data() + at + i, r.data() + at + i, std::min (256, samples - i), i == 0 ? m.data() : nullptr, i == 0 ? int (m.size()) : 0, {});
+        for (int i = 0; i < samples; i += 256) { const AudioThreadScope watch; e.process (l.data() + at + i, r.data() + at + i, std::min (256, samples - i), i == 0 ? m.data() : nullptr, i == 0 ? int (m.size()) : 0, {}); }
         }
         CHECK (AudioThreadScope::violations() == before);
     }

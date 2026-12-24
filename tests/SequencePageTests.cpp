@@ -21,7 +21,7 @@ static void drag (juce::Component& c, juce::Point<float> from, juce::Point<float
 static void play (Processor& p, int blocks, std::initializer_list<juce::MidiMessage> first = {})
 {
     juce::AudioBuffer<float> b (2, 480);
-    for (int i = 0; i < blocks; ++i) { juce::MidiBuffer m; if (i == 0) for (auto& x : first) m.addEvent (x, 0); p.processBlock (b, m); }
+    for (int i = 0; i < blocks; ++i) { juce::MidiBuffer m; if (i == 0) for (auto& x : first) m.addEvent (x, 0); { const AudioThreadScope watch; p.processBlock (b, m); } }
 }
 
 TEST_CASE ("Clips to MIDI files and back, and what is not one", "[quick]")
