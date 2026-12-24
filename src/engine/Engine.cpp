@@ -1,4 +1,5 @@
 #include "engine/Engine.h"
+#include "core/Stop.h"
 #include "params/Registry.h"
 #include <chrono>
 #include <cstring>
@@ -208,7 +209,7 @@ void Engine::hold (bool on) noexcept
 {
     if (! on) { swapsAsked.fetch_add (1); swapsHeld.fetch_sub (1); return; }
     swapsHeld.fetch_add (1);
-    // A few microseconds at most. A host that has frozen its audio thread right there must not freeze this one.
+    // As long as the beginning of a step, at most. A host that has frozen its audio thread right there must not freeze this one.
     if (! taking.load()) return;
     for (const auto start = std::chrono::steady_clock::now(); taking.load() && std::chrono::steady_clock::now() - start < std::chrono::milliseconds (200);) std::this_thread::yield();
 }
@@ -219,6 +220,7 @@ void Engine::complete()
     {
         collect();
         if (! analysis) return;
+        while (stopFlag && ! analysis->done) { if (stopAsked()) analysis->stop = true; std::this_thread::sleep_for (std::chrono::milliseconds (1)); }
         analysis->thread.join(); analysis->thread = std::thread ([] {});
     }
     collect();
@@ -246,7 +248,7 @@ void Engine::collect()
         {
             analysis = std::make_unique<Analysis>();
             analysis->from = now->sample;
-            try { analysis->thread = std::thread ([a = analysis.get()] { try { a->made = Spectrum::of (a->from, &a->stop); } catch (...) {} a->done = true; }); }
+            try { analysis->thread = std::thread ([a = analysis.get()] { stopFlag = &a->stop; try { a->made = Spectrum::of (a->from, &a->stop); } catch (...) {} a->done = true; }); }
             catch (...) { analysis.reset(); break; }
         }
     planSlot.collect(); noiseSlot.collect(); drawnSlot.collect(); racks.collect(); tuningSlot.collect();
@@ -414,8 +416,8 @@ void Engine::drive() noexcept
         isDriven[p] = true; driven[size_t (numDriven++)] = int (p); drivenShown[p].store (true, std::memory_order_relaxed);
         if (const float x = f.snap (now[size_t (i)].value); x != goal[p]) { goal[p] = x; aim (p, still); }
     }
-    for (int i = 0; i < numOld; ++i) // let go: back to what the user had set
-        if (const auto p = size_t (old[size_t (i)]); ! isDriven[p]) { drivenShown[p].store (false, std::memory_order_relaxed); goal[p] = target[p].load (std::memory_order_relaxed); aim (p, still); }
+    for (int i = 0; i < numOld; ++i) // let go: back to what the user had set. On the way out that is already the next sound's: it stays where it is
+        if (const auto p = size_t (old[size_t (i)]); ! isDriven[p]) { drivenShown[p].store (false, std::memory_order_relaxed); if (swapping) continue; goal[p] = target[p].load (std::memory_order_relaxed); aim (p, still); }
 }
 
 void Engine::setBase (size_t i, float value) noexcept

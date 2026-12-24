@@ -164,6 +164,7 @@ std::shared_ptr<const Instrument> decodeInstrument (const void* data, size_t siz
     std::vector<std::shared_ptr<const Sample>> all;
     for (int i = 0; i < count; ++i)
     {
+        if (stopAsked()) return {};
         const auto name = r.readString();
         const int n = r.readInt();
         if (n <= 0 || n > r.getNumBytesRemaining()) return {};

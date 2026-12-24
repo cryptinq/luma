@@ -53,6 +53,7 @@ static std::shared_ptr<const Spectrum> make (const std::shared_ptr<const Sample>
     std::vector<float> tone[2] { hits[0], hits[1] };
     for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) tone[c][size_t (i)] = s->channel (c)[i] - hits[c][size_t (i)];
     for (float at : recording::slices (*s, 0.15f)) r->onsets.push_back (at * float (n));
+    if (stop && *stop) return {}; // the attacks may have been left half-way
     float top[2] {};
     for (int i = 0; i < std::min (n, int (s->rate() * 0.005)); ++i) for (int c = 0; c < 2; ++c) { top[0] = std::max (top[0], std::fabs (hits[c][size_t (i)])); top[1] = std::max (top[1], std::fabs (tone[c][size_t (i)])); }
     r->struck = top[0] > top[1];

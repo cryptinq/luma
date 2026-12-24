@@ -360,6 +360,33 @@ TEST_CASE ("Clips: what they moved comes back", "[quick]")
     }
 }
 
+// The clip holds the level at 0, and lets go while its sound fades out for another one, which has no volume.
+// The level that comes back must not be that of the next sound: nothing at all is heard.
+TEST_CASE ("Clips: what they let go while another sound comes takes nothing from it", "[quick]")
+{
+    Clip c; c.length = c.loopEnd = 4; c.lanes.push_back ({ P::osc (0, P::OscLevel), { { 0, 0.0f, true } } }); c.tidy();
+    for (bool written : { false, true }) // the other sound is still being written; it is there
+    {
+        CAPTURE (written);
+        Stage s; s.put (P::ArpOn, 0); s.p.score.clips[0] = std::make_shared<const Clip> (c); s.put (P::clip (0, P::ClipLaunch), 0); s.key (0, 2.9, 60);
+        bool during = false;
+        s.before = [&] (int64_t at)
+        {
+            if (at == 24064) s.e.player().launchClip (0);
+            if (at == 71936)
+            {
+                during = s.e.shownDriven (P::osc (0, P::OscLevel));
+                s.e.hold (true); s.e.setParam (P::osc (0, P::OscLevel), 1); s.e.setParam (P::MasterVolume, 0); if (written) s.e.hold (false);
+                s.t.playing = false; s.e.player().launchClip (-1);
+            }
+            if (at == 96000 && ! written) s.e.hold (false);
+        };
+        s.play (2.8, 0);
+        const auto top = [&] (size_t from, size_t to) { float t = 0; for (size_t i = from; i < to; ++i) t = std::max (t, std::fabs (s.l[i])); return t; };
+        CHECK (during); CHECK (top (0, 24000) > 0.01f); CHECK (top (60000, 71936) < 1e-5f); CHECK (top (71936, s.l.size()) < 1e-5f);
+    }
+}
+
 TEST_CASE ("Clips: recording", "[quick]")
 {
     for (bool withSong : { false, true })

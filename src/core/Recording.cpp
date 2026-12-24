@@ -1,5 +1,6 @@
 #include "core/Recording.h"
 #include "core/Fft.h"
+#include "core/Stop.h"
 #include <cctype>
 
 namespace luma
@@ -339,7 +340,7 @@ Attacks attacks (const Sample& s)
     const Fft f { size_t (size) };
     std::vector<Fft::C> w (static_cast<size_t> (size));
     std::vector<double> last (size / 2, 0.0);
-    for (int at = -size / 2; at < n; at += hop)
+    for (int at = -size / 2; at < n && ! stopAsked(); at += hop)
     {
         for (int i = 0; i < size; ++i) { const int k = at + i; w[size_t (i)] = k >= 0 && k < n ? double (x[size_t (k)]) * (0.5 - 0.5 * std::cos (2 * kPi * i / size)) : 0.0; }
         f.forward (w.data());

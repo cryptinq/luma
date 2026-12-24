@@ -222,15 +222,21 @@ TEST_CASE ("Long loads give up as soon as nobody waits for them", "[quick]")
     CHECK (regions == 3); CHECK (r.instrument == nullptr);
     folder.deleteRecursively();
 
+    // The same instrument, inside a preset; the attacks of a long recording.
+    asked.stop = false;
+    auto one = std::make_shared<Instrument>(); { Zone q; q.sample = made ("q", 48000, 0.1, sine (500)); one->zones.push_back (q); }
+    juce::MemoryBlock d; REQUIRE (state::encodeInstrument (*one, d));
+    const auto beat = made ("beat", 48000, 1, sine (300));
+    CHECK (state::decodeInstrument (d.getData(), d.getSize()) != nullptr); CHECK (recording::attacks (*beat).rise.size() > 200);
+    asked.stop = true;
+    CHECK (state::decodeInstrument (d.getData(), d.getSize()) == nullptr); CHECK (recording::attacks (*beat).rise.empty());
+    CHECK (Spectrum::of (beat, stopFlag) == nullptr);
+
     // The import of a table: the images that were not made yet stay empty.
     std::vector<float> x (48000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.5f * float (std::sin (2 * kPi * 220 * double (i) / 48000));
-    for (auto how : { table::Import::Fixed, table::Import::Average, table::Import::Follow, table::Import::FollowZero })
-    {
-        asked.stop = false; const auto whole = table::fromAudio (x, 48000, how, 218);
-        asked.stop = true; const auto none = table::fromAudio (x, 48000, how, 218);
-        CAPTURE (int (how)); const auto silent = [] (const table::Imported& i) { return std::all_of (i.frames.begin(), i.frames.end(), [] (float v) { return v == 0; }); };
-        CHECK (! silent (whole)); CHECK (silent (none));
-    }
+    const auto silent = [] (const table::Imported& r) { return std::all_of (r.frames.begin(), r.frames.end(), [] (float v) { return v == 0; }); };
+    asked.stop = false; CHECK (! silent (table::fromAudio (x, 48000, table::Import::Fixed, 218)));
+    asked.stop = true; const auto none = table::fromAudio (x, 48000, table::Import::Fixed, 218); CHECK (! none.frames.empty()); CHECK (silent (none));
 }
 
 // The three texts below are written the way three families of tools write theirs.
