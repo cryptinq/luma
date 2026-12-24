@@ -390,7 +390,7 @@ double pitchOf (const Sample& s)
     for (auto& c : w) c = std::norm (c);
     f.inverse (w.data());
     const auto r = [&] (size_t k) { return w[k].real() / std::max (1e-12, w[0].real()); };
-    const size_t shortest = size_t (s.rate() / 2000), longest = std::min (used / 2, size_t (s.rate() / 25));
+    const size_t shortest = std::max (size_t (1), size_t (s.rate() / 2000)), longest = std::min (used / 2, size_t (s.rate() / 25));
     double top = 0;
     for (size_t k = shortest; k < longest; ++k) if (r (k) > r (k - 1) && r (k) >= r (k + 1)) top = std::max (top, r (k));
     if (top < 0.35) return 0;

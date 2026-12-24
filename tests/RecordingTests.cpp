@@ -3,6 +3,8 @@
 #include "UserFolder.h"
 #include "core/Number.h"
 #include "core/Recording.h"
+#include "core/Stop.h"
+#include "core/TableImport.h"
 #include "state/InstrumentFile.h"
 #include "state/SampleFile.h"
 #include "state/State.h"
@@ -166,6 +168,7 @@ TEST_CASE ("Tools of the recordings", "[quick]")
     const auto s = made ("note", 44100, 2, [] (double t) { return 0.4 * std::exp (-t) * (std::sin (2 * kPi * 220 * t) + 0.5 * std::sin (2 * kPi * 440 * t)); });
     CHECK (std::fabs (analysis::cents (recording::pitchOf (*s), 220)) < 3);
     CHECK (recording::pitchOf (*made ("nothing", 48000, 1, [] (double) { return 0.0; })) == 0);
+    CHECK (std::fabs (analysis::cents (recording::pitchOf (*made ("low rate", 1000, 8, sine (60))), 60)) < 10); // nothing is read before the first lag
     const auto l = recording::findLoop (*s, 0, 1);
     const double turns = double (l.end - l.start) * 2 * 220;
     CHECK (l.end - l.start > 0.15f); CHECK (std::fabs (turns - std::round (turns)) < 0.03);
@@ -204,6 +207,30 @@ TEST_CASE ("Numbers do not depend on the language of the host", "[quick]")
             CHECK (std::fabs (sfz::zone (z.regions[0], nullptr, {}).gain - std::pow (10.0f, -6.5f / 20)) < 1e-4f);
         }
     std::setlocale (LC_NUMERIC, before.c_str());
+}
+
+// Closing the window waits for the thread that loads: it has to give up soon after being told.
+TEST_CASE ("Long loads give up as soon as nobody waits for them", "[quick]")
+{
+    struct Asked { std::atomic<bool> stop { false }; Asked() { stopFlag = &stop; } ~Asked() { stopFlag = nullptr; } } asked;
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("luma-stop", ""); REQUIRE (folder.createDirectory().wasOk());
+    const auto sfz = folder.getChildFile ("many.sfz");
+    juce::String text; for (int i = 0; i < 100; ++i) text << "<region> sample=" << i << ".wav key=" << i << "\n";
+    REQUIRE (sfz.replaceWithText (text));
+    int regions = 0;
+    const auto r = state::loadInstrument (sfz, {}, [&] (float) { if (++regions == 3) asked.stop = true; });
+    CHECK (regions == 3); CHECK (r.instrument == nullptr);
+    folder.deleteRecursively();
+
+    // The import of a table: the images that were not made yet stay empty.
+    std::vector<float> x (48000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.5f * float (std::sin (2 * kPi * 220 * double (i) / 48000));
+    for (auto how : { table::Import::Fixed, table::Import::Average, table::Import::Follow, table::Import::FollowZero })
+    {
+        asked.stop = false; const auto whole = table::fromAudio (x, 48000, how, 218);
+        asked.stop = true; const auto none = table::fromAudio (x, 48000, how, 218);
+        CAPTURE (int (how)); const auto silent = [] (const table::Imported& i) { return std::all_of (i.frames.begin(), i.frames.end(), [] (float v) { return v == 0; }); };
+        CHECK (! silent (whole)); CHECK (silent (none));
+    }
 }
 
 // The three texts below are written the way three families of tools write theirs.

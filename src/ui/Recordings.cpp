@@ -1,5 +1,6 @@
 #include "ui/Recordings.h"
 #include "state/ClipFile.h"
+#include "core/Stop.h"
 #include "core/Recording.h"
 #include "state/SampleFile.h"
 #include "state/TableFile.h"
@@ -741,7 +742,7 @@ void RecordingPart::load (const juce::File& f)
         if (many) { r->set = state::loadInstrument (f, also); r->error = r->set.error; }
         else if (f.hasFileExtension ("png")) r->sample = soundOfPicture (f, r->error);
         else r->sample = state::loadSample (f, r->error, state::longestSample, &r->said);
-        if (spectral) r->ready = Spectrum::of (r->sample); // so that nothing waits for it later
+        if (spectral) r->ready = Spectrum::of (r->sample, stopFlag); // so that nothing waits for it later
         return [=]
         {
             if (self == nullptr || id != self->request) return;

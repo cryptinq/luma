@@ -111,6 +111,7 @@ PLUGINVAL = ("v1.0.4", {"Linux": "c01c49d8063965c4c2dea8324468336768f5c9139e0b1c
 # pluginval itself crashes on closing a plugin (docs/DECISIONS.md). Its tests are not touched.
 PLUGINVAL_COMMIT, PLUGINVAL_JUCE = "ed19c2c16b57a6d94db391bea3ef4a80b769d5bf", "5179f4e720d8406ebd1b5401c86aea8da6cc83c9"
 PLUGINVAL_PATCH = ROOT / "tools/pluginval-juce.patch"
+PLUGINVAL_RECIPE = [PLUGINVAL[0], PLUGINVAL_COMMIT, PLUGINVAL_JUCE, "Release", "JUCE_PLUGINHOST_LADSPA=0"]  # in the name of what is built: another recipe, another build
 VST3SDK = ("v3.8.0_build_66", "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0")
 
 rows = []
@@ -149,7 +150,7 @@ def tail(text, n=25):
 # --- External tools -------------------------------------------------------------------------------
 def pluginval_path():
     d = CACHE / "pluginval"
-    return {"Linux": d / ("pluginval-" + hashlib.sha256(PLUGINVAL_PATCH.read_bytes()).hexdigest()[:12]), "Darwin": d / "pluginval.app/Contents/MacOS/pluginval", "Windows": d / "pluginval.exe"}[SYSTEM]
+    return {"Linux": d / ("pluginval-" + hashlib.sha256("".join([*PLUGINVAL_RECIPE, PLUGINVAL_PATCH.read_text("utf-8")]).encode()).hexdigest()[:12]), "Darwin": d / "pluginval.app/Contents/MacOS/pluginval", "Windows": d / "pluginval.exe"}[SYSTEM]
 
 
 def validator_path():
@@ -168,8 +169,8 @@ def build_pluginval():
             sys.exit(f"{d.name}: unexpected commit {head}")
     subprocess.run(["git", "-C", str(juce), "apply", str(PLUGINVAL_PATCH)], check=True)
     lists = src / "CMakeLists.txt"  # LADSPA, another format of plugins, needs a header that few systems have
-    lists.write_text(lists.read_text("utf-8").replace("JUCE_PLUGINHOST_LADSPA=1", "JUCE_PLUGINHOST_LADSPA=0"), "utf-8")
-    for cmd in (["cmake", "-S", src, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["cmake", "--build", out, "--target", "pluginval"]):
+    lists.write_text(lists.read_text("utf-8").replace("JUCE_PLUGINHOST_LADSPA=1", PLUGINVAL_RECIPE[4]), "utf-8")
+    for cmd in (["cmake", "-S", src, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=" + PLUGINVAL_RECIPE[3]], ["cmake", "--build", out, "--target", "pluginval"]):
         code, text = run(heavy(cmd))
         if code:
             tail(text, 40)

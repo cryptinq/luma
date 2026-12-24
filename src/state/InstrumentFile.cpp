@@ -1,5 +1,6 @@
 #include "state/InstrumentFile.h"
 #include "state/SampleFile.h"
+#include "core/Stop.h"
 #include <map>
 #include <set>
 
@@ -7,7 +8,6 @@ namespace luma::state
 {
 static juce::String utf8 (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 static juce::String placeOf (const juce::File&);
-static bool stopped() { return juce::Thread::currentThreadShouldExit(); }
 
 // A path written on another system: case may differ, and separators do.
 static juce::File follow (const juce::File& from, const juce::String& path)
@@ -48,9 +48,9 @@ LoadedInstrument loadInstrument (const juce::File& file, const juce::File& also,
         for (const auto& e : juce::RangedDirectoryIterator (also, true, "*", juce::File::findFiles))
         {
             elsewhere.emplace (e.getFile().getFileName().toLowerCase(), e.getFile());
-            if (stopped() || elsewhere.size() >= 200000) break; // a whole disk: enough
+            if (stopAsked() || elsewhere.size() >= 200000) break; // a whole disk: enough
         }
-    if (stopped()) return out;
+    if (stopAsked()) return out;
     // Several may have the same name: the one whose folders are named alike, from the last one up.
     bool used = false;
     const auto lookFor = [&] (const juce::String& path) -> juce::File
@@ -76,7 +76,7 @@ LoadedInstrument loadInstrument (const juce::File& file, const juce::File& also,
     size_t done = 0;
     for (auto& r : text.regions)
     {
-        if (stopped()) return {};
+        if (stopAsked()) return {};
         const auto path = sfz::samplePath (r);
         auto it = known.find (path);
         if (it == known.end())

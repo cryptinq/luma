@@ -169,7 +169,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     {
         const int cycles = std::max (1, int ((n + (how == Import::Fixed ? r.period - 1 : 1e-6 * n)) / r.period)), count = std::min (cycles, kMaxFrames);
         r.frames.assign (size_t (count) * N, 0.0f);
-        for (int k = 0; k < count; ++k) cycle (x, r.period * double (count > 1 && cycles > count ? std::int64_t (k) * (cycles - 1) / (count - 1) : k), r.period, frame (r.frames, k));
+        for (int k = 0; k < count && ! stopAsked(); ++k) cycle (x, r.period * double (count > 1 && cycles > count ? std::int64_t (k) * (cycles - 1) / (count - 1) : k), r.period, frame (r.frames, k));
         return r;
     }
     if (how == Import::Estimate)
@@ -239,7 +239,7 @@ Imported fromAudio (const std::vector<float>& given, double rate, Import how, do
     if (cuts.empty()) cuts.emplace_back (0, std::min (n, r.period));
     const int count = std::min (int (cuts.size()), kMaxFrames);
     r.frames.assign (size_t (count) * N, 0.0f);
-    for (int k = 0; k < count; ++k)
+    for (int k = 0; k < count && ! stopAsked(); ++k)
     {
         const auto& c = cuts[count > 1 ? size_t (std::int64_t (k) * std::int64_t (cuts.size() - 1) / (count - 1)) : 0];
         cycle (x, c.first, c.second, frame (r.frames, k));

@@ -243,8 +243,8 @@ TEST_CASE ("Effects: stable with any setting, at any rate, and silent in the end
                     {
                         if (s == 0 || (moves && s % 40 == 0)) for (size_t i = 0; i < list.size(); ++i) v[i] = list[i].toReal (list[i].snap (dice() % 4 == 0 ? float (dice() % 2) : uni()));
                         for (int i = 0; i < kTick; ++i, ++at) { x[0][i] = sound ? float (std::sin (double (at) * 0.03)) : 0; x[1][i] = sound ? (at / 50 % 2 ? 0.7f : -0.7f) : 0; }
-                        fx->step (v.data(), uni(), kTick, {}, nullptr);
-                        { const AudioThreadScope watch; fx->process (x[0], x[1], kTick); }
+                        const float mix = uni();
+                        { const AudioThreadScope watch; fx->step (v.data(), mix, kTick, {}, nullptr); fx->process (x[0], x[1], kTick); }
                         for (auto& c : x) for (float y : c) { finite &= std::isfinite (y); top = std::max (top, std::fabs (y)); }
                     }
                 };
