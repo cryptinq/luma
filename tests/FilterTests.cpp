@@ -1,3 +1,4 @@
+#include "AudioThread.h"
 #include "Helpers.h"
 #include <functional>
 #include <map>
@@ -403,7 +404,7 @@ TEST_CASE ("filter_sweeps: fast sweeps stay stable, switches do not click")
         e.prepare (48000);
         std::vector<float> l (256), r (256), x;
         MidiEvent on { 0, 0x90, 55, 100 };
-        for (int b = 0; b < 400; ++b) { change (e, b); e.process (l.data(), r.data(), 256, &on, b == 0, {}); x.insert (x.end(), l.begin(), l.end()); }
+        for (int b = 0; b < 400; ++b) { change (e, b); const int before = AudioThreadScope::violations(); { const AudioThreadScope scope; e.process (l.data(), r.data(), 256, &on, b == 0, {}); } CHECK (AudioThreadScope::violations() == before); x.insert (x.end(), l.begin(), l.end()); }
         double m = 0;
         for (size_t i = 4; i < x.size(); ++i) m = std::max (m, std::fabs (double (x[i]) - 4.0 * x[i - 1] + 6.0 * x[i - 2] - 4.0 * x[i - 3] + x[i - 4]));
         return analysis::db (m);

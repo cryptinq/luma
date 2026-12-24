@@ -325,7 +325,7 @@ def git(*a):
 def closing():
     sha = git("rev-parse", "HEAD").strip()
     row("working tree", "clean" if not git("status", "--porcelain").strip() else "modified", "clean", not git("status", "--porcelain").strip())
-    code, out = run(["gh", "run", "list", "--workflow", "ci.yml", "--commit", sha, "--limit", "1", "--json", "databaseId,conclusion"])
+    code, out = run(["gh", "run", "list", "--workflow", "ci.yml", "--branch", "main", "--commit", sha, "--limit", "1", "--json", "databaseId,conclusion"])
     runs = json.loads(out) if code == 0 and out.strip().startswith("[") else []
     jobs = []
     if runs:

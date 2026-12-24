@@ -50,7 +50,7 @@ Une ligne par exigence de la section 7 (et des sections 8 et 9). La preuve est l
 | 7.16 Zones | fait | `tests/SequenceTests.cpp`, `tests/SequencePageTests.cpp`, captures |
 | 7.16 Clavier affiché | fait | captures |
 | 7.16 Transposition, gamme, swing | fait | `tests/SequenceTests.cpp`, `param_has_effect` |
-| 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 (perdu par Nova, passe dans `luma-host`) |
+| 7.17 Arpégiateur | fait | `arp_timing`, `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, N11 |
 | 7.18 Clips | fait | `sequence_jumps`, `sequence_blocks`, `sequence_fuzz`, `tests/SequencePageTests.cpp`, captures |
 | 7.19 Éditeur de wavetables | fait | `tests/TableTests.cpp`, `tests/TableFileTests.cpp`, « Wavetable editor: drawn, chosen… », « Capture… », « Undo has no end… » |
 | 7.20 MPE | fait | `mpe`, `param_has_effect`, N12 |

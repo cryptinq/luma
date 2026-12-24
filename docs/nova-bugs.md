@@ -1,25 +1,22 @@
 # Défauts trouvés dans Nova
 
-Nova n'a pas été modifié. Chaque défaut est décrit pour être corrigé de son côté.
+Aucun défaut connu ne bloque Luma aujourd'hui.
 
-## N11 : la sortie MIDI d'un instrument est perdue
+## N11 : la sortie MIDI d'un instrument était perdue (corrigé)
+
+Corrigé dans Nova le 24 décembre 2026, commit `4097400`, avec l'accord de l'utilisateur.
 
 **Étapes.**
 1. Piste 1 : Luma, arpégiateur en marche avec sa sortie MIDI, un accord tenu.
-2. Piste 2 : Luma, son court, entrée MIDI = piste 1, écoute de l'entrée activée.
+2. Piste 2 : Luma, son court, entrée MIDI = « piste 1 · Luma », écoute de l'entrée activée.
 3. Lecture.
 
 `python tools/verify.py --nova` joue ce scénario (`tests/nova/run.py`, N11).
 
 **Attendu.** La piste 2 joue l'arpège, une note par croche, à moins de 2 ms de la grille.
 
-**Obtenu.** La piste 2 reçoit l'accord du clip de la piste 1, tel qu'il est écrit. L'arpège n'arrive jamais.
+**Obtenu avant la correction.** La piste 2 recevait l'accord du clip de la piste 1, tel qu'il est écrit. L'arpège n'arrivait jamais, alors que le même scénario passait dans `luma-host` (hôte JUCE de ce dépôt).
 
-**Le même scénario dans un autre hôte.** `luma-host --to` (hôte JUCE de ce dépôt) relie la sortie MIDI du premier plugin à l'entrée du second, avec le même fichier VST3 et les mêmes sons. Les notes y tombent sur la grille ; la mesure est affichée sur la ligne N11 de `verify.py`.
+**Cause.** `vst3-host` recueillait les événements de sortie du plugin, mais rien ne les lisait dans `crates/`.
 
-**Cause probable** (lecture du code, sans y toucher).
-- `vst3-host` recueille bien les événements de sortie (`take_output_events`), mais rien ne les lit dans `crates/`.
-- `chain.rs:646-650` et `graph.rs:1165-1170, 1254-1262` transmettent à la piste suivante les notes **avant** l'instrument.
-- `crates/nova-core/src/mixer.rs:308` retire en plus la sortie MIDI d'une piste qui porte un instrument.
-
-**Correction proposée.** Après `process`, vider les événements de sortie du plugin dans le bloc de la piste, avec leur décalage en échantillons. Les ajouter à ce que reçoivent les pistes dont l'entrée est cette piste. Garder la sortie MIDI des pistes d'instrument.
+**Correction.** Nova lit ces notes après chaque bloc et les donne aux pistes qui écoutent le plugin. Le menu d'entrée MIDI propose deux choix : « piste » (les notes après ses effets MIDI, comme avant) et « piste · plugin » (ce que le plugin joue lui-même). Le choix et ses limites sont dans `docs/decisions/0038-notes-d-un-plugin.md` de Nova, le test est `the_notes_an_instrument_makes_reach_the_track_that_listens_to_it`.

@@ -1,3 +1,4 @@
+#include "AudioThread.h"
 #include "Helpers.h"
 #include <catch2/catch_approx.hpp>
 #include "engine/Patch.h"
@@ -559,7 +560,7 @@ TEST_CASE ("Editing while the audio runs on its own thread", "[quick]")
     // Mostly there for the thread sanitizer.
     Processor p;
     p.prepareToPlay (48000, 128);
-    std::atomic<bool> stop { false }, finite { true };
+    std::atomic<bool> stop { false }, finite { true }, calm { true };
     std::thread audio ([&]
     {
         juce::AudioBuffer<float> b (2, 128);
@@ -567,7 +568,9 @@ TEST_CASE ("Editing while the audio runs on its own thread", "[quick]")
         {
             juce::MidiBuffer m;
             if (i % 20 == 0) m.addEvent (juce::MidiMessage::noteOn (1, 40 + i / 20 % 30, uint8_t (90)), 3);
-            p.processBlock (b, m);
+            const int before = AudioThreadScope::violations();
+            { const AudioThreadScope scope; p.processBlock (b, m); }
+            if (AudioThreadScope::violations() != before) calm = false;
             if (! std::isfinite (b.getSample (0, 127))) finite = false;
         }
     });
@@ -589,6 +592,7 @@ TEST_CASE ("Editing while the audio runs on its own thread", "[quick]")
     }
     stop = true;
     audio.join();
+    CHECK (calm);
     CHECK (finite);
 }
 

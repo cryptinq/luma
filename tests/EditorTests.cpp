@@ -1,3 +1,4 @@
+#include "AudioThread.h"
 #include "Helpers.h"
 #include <catch2/catch_approx.hpp>
 #include "plugin/Processor.h"
@@ -25,7 +26,9 @@ static void sound (Processor& p)
 {
     p.prepareToPlay (48000, 512);
     juce::AudioBuffer<float> b (2, 512);
-    for (int i = 0; i < 20; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, juce::uint8 (100)), 0); p.processBlock (b, m); CHECK (std::isfinite (b.getMagnitude (0, 512))); }
+    const int before = AudioThreadScope::violations();
+    for (int i = 0; i < 20; ++i) { juce::MidiBuffer m; if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, juce::uint8 (100)), 0); { const AudioThreadScope scope; p.processBlock (b, m); } CHECK (std::isfinite (b.getMagnitude (0, 512))); }
+    CHECK (AudioThreadScope::violations() == before);
 }
 static juce::Component* findControl (juce::Component& c, int param)
 {
@@ -365,7 +368,9 @@ TEST_CASE ("The displays of the effects follow the sound", "[quick]")
             {
                 juce::MidiBuffer m;
                 if (note && i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, juce::uint8 (120)), 0);
-                p.processBlock (b, m);
+                const int before = AudioThreadScope::violations();
+                { const AudioThreadScope scope; p.processBlock (b, m); }
+                CHECK (AudioThreadScope::violations() == before);
                 editor.frame();
             }
         };

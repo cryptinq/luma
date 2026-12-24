@@ -147,7 +147,7 @@ Autres prises utiles :
 | N8 | crate externe : `AudioEngine` cadencé contre `render_with` | oui |
 | N9 | crate externe | oui |
 | N10 | crate externe ; via l'éditeur pour le vrai cas | oui, avec coupure si l'hôte restaure un état |
-| N11 | crate externe | **non : blocage probable** |
+| N11 | crate externe | oui, depuis le commit `4097400` de Nova |
 | N12 | crate externe, notes « live » | **partiel : par canaux, jamais par note, ni depuis un clip** |
 
 **N1.** Attendre `instrument`, `Synth`, `rack.trouble(d) == None`. `--smoke` échoue si l'instrument reste muet ou si un des paramètres diffère de plus de 1e-3 après restauration (`nova-cli/src/plugins.rs:285, 310-321`).
@@ -184,7 +184,7 @@ Le plugin continue de tourner transport arrêté, `kPlaying` à 0 (`render.rs:57
 
 **N10.** Trois chemins à tester à part : (a) preset choisi dans l'éditeur de Luma, sans arrêt de l'hôte, seul cas où l'on peut exiger zéro clic ; (b) paramètre de programme (`Param::program`) ; (c) état ou `.vstpreset` restauré par l'hôte : le composant est désactivé et quelques blocs sont muets, **par conception** (`instance.rs:51-52`, `plugin_impl.rs:4606-4628`).
 
-**N11.** Les événements de sortie sont bien recueillis par `vst3-host` (`plugin_impl.rs:2684-2689`, lecture par `Plugin::take_output_events`, `VH/plugin.rs:2865`), mais rien dans `crates/` ne les lit. La piste suivante reçoit `played`, c'est-à-dire les notes **avant** l'instrument (`chain.rs:646-650`, `graph.rs:1165-1170, 1254-1262`). De plus, une piste qui a un instrument perd son routage de sortie MIDI (`crates/nova-core/src/mixer.rs:308`). La seule liaison possible est côté réception : `midi.input = MidiSource::Track(a)` et `routing.monitor = Monitor::In` ; elle transmet le clip d'origine, pas l'arpège. Écrire quand même le test : il passera le jour où Nova le saura.
+**N11** (avant le commit `4097400`, qui corrige ce point)**.** Les événements de sortie sont bien recueillis par `vst3-host` (`plugin_impl.rs:2684-2689`, lecture par `Plugin::take_output_events`, `VH/plugin.rs:2865`), mais rien dans `crates/` ne les lit. La piste suivante reçoit `played`, c'est-à-dire les notes **avant** l'instrument (`chain.rs:646-650`, `graph.rs:1165-1170, 1254-1262`). De plus, une piste qui a un instrument perd son routage de sortie MIDI (`crates/nova-core/src/mixer.rs:308`). La seule liaison possible est côté réception : `midi.input = MidiSource::Track(a)` et `routing.monitor = Monitor::In` ; elle transmet le clip d'origine, pas l'arpège. Écrire quand même le test : il passera le jour où Nova le saura.
 
 **N12.** Voir la traduction ci-dessous. Mettre `Plugin::mpe = true` (`plugin.rs:96-98` ; sinon tout va au canal 0, `chain.rs:718`), puis `Renderer::play_live(frame, LiveEvent { from: Source::Computer, at: None, channel, message })` avec `Monitor::In` sur la piste. Les notes de clip sont toujours sur le canal 0 et `Note` n'a ni canal ni expression (`notes.rs:16-41`, `crates/nova-engine/src/notes.rs:330`) ; Nova l'assume : « L'expression MPE n'est pas écrite dans les clips » (`docs/decisions/0014`).
 
@@ -204,7 +204,7 @@ Luma doit donc exposer `IMidiMapping` pour les 16 canaux : pitch bend, pression 
 
 Aucun n'autorise encore « bloqué par Nova » : il faut l'échec dans Nova et la réussite ailleurs.
 
-1. **Sortie MIDI des plugins jetée** (N11) : voir plus haut. Correction possible : vider `output_event_handle` dans `Handle::process` vers une sortie de `Block`, puis alimenter `played` après l'instrument, avec le décalage. `OutputEvent` : vérifier qu'il garde `sampleOffset`.
+1. **Sortie MIDI des plugins jetée** (N11, corrigé depuis) : voir plus haut. Correction possible : vider `output_event_handle` dans `Handle::process` vers une sortie de `Block`, puis alimenter `played` après l'instrument, avec le décalage. `OutputEvent` : vérifier qu'il garde `sampleOffset`.
 2. **Un seul `ProcessContext` pour un bloc qui contient un saut** (N7) : le graphe reçoit tout le bloc avec jusqu'à 16 segments (`render.rs:521-591`), et le transport est celui du premier (`plan.rs:565`). Après une fin de boucle au milieu du bloc, les notes tombent au bon échantillon, mais le LFO synchronisé ne l'apprend qu'au bloc suivant : jusqu'à 511 échantillons. Une boucle plus courte que le bloc serait pire. Même effet pour un changement de tempo ou de signature. La spécification décrit le contexte au début du bloc ; l'usage est de couper le bloc au saut.
 3. **Position fausse avec latence juste après un saut** : `transport` calcule `chunk.song - late` (`plan.rs:565`) au lieu de `Chunk::behind`, qui tient compte des sauts (`graph.rs:894-915`). Ne concerne Luma que derrière un device à latence.
 4. **`kIsLive` sur toutes les notes**, celles des clips comprises (`plugin_impl.rs:3347`) : ce drapeau désigne le jeu en direct.

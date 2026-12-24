@@ -1,3 +1,4 @@
+#include "AudioThread.h"
 #include "Helpers.h"
 #include "ui/Ui.h"
 #include "ui/Browser.h"
@@ -513,7 +514,9 @@ TEST_CASE ("What is asked in the middle of a block waits for the present sound t
     {
         std::vector<float> a (8192), b (8192);
         const MidiEvent on { 0, 0x90, 60, 100 };
-        while (! stop) { e.process (a.data(), b.data(), 8192, &on, 1, {}); for (float x : a) if (! (std::fabs (x) < 1e-4f)) ++faults; }
+        const int before = AudioThreadScope::violations();
+        while (! stop) { { const AudioThreadScope scope; e.process (a.data(), b.data(), 8192, &on, 1, {}); } for (float x : a) if (! (std::fabs (x) < 1e-4f)) ++faults; }
+        if (AudioThreadScope::violations() != before) ++faults;
     });
     for (int k = 0; k < 300; ++k)
     {

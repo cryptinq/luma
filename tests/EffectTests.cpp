@@ -1,3 +1,4 @@
+#include "AudioThread.h"
 #include "Helpers.h"
 #include "core/Recording.h"
 #include <catch2/catch_approx.hpp>
@@ -188,7 +189,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         const MidiEvent ev[] = { { 0, uint8_t (ofMpe ? 0x91 : 0x90), 48, 100 }, { 4800, uint8_t (ofMpe ? 0xE1 : 0xE0), 0, uint8_t (d == P::BendDown ? 0 : 127) } };
         e.complete();
         e.prepare (48000);
-        for (int i = 0; i < 38400; i += 256) { MidiEvent now[2]; int n = 0; for (auto x : ev) if (x.offset >= i && x.offset < i + 256) { x.offset -= i; now[n++] = x; } e.process (l.data() + i, r.data() + i, 256, now, n, {}); }
+        for (int i = 0; i < 38400; i += 256) { MidiEvent now[2]; int n = 0; for (auto x : ev) if (x.offset >= i && x.offset < i + 256) { x.offset -= i; now[n++] = x; } const int before = AudioThreadScope::violations(); { const AudioThreadScope scope; e.process (l.data() + i, r.data() + i, 256, now, n, {}); } CHECK (AudioThreadScope::violations() == before); }
         return l;
     }
     if (d == P::OfflineQuality) e.setOffline (true);
@@ -207,7 +208,7 @@ static std::vector<float> playAround (int d, int variant, const std::function<vo
         std::vector<float> out (38400), l (256), r (256);
         const MidiEvent on[] = { { 0, 0x90, 36, 100 }, { 0, 0x90, 48, 100 } };
         e.prepare (48000);
-        for (int i = 0; i + 256 <= 38400; i += 256) { e.process (l.data(), r.data(), 256, on, i == 0 ? 2 : 0, t); t.ppq += 256 / 24000.0; for (int k = 0; k < e.numMidiOut(); ++k) out[size_t (i + e.midiOut()[k].offset)] += float (e.midiOut()[k].d1) / 127; }
+        for (int i = 0; i + 256 <= 38400; i += 256) { const int before = AudioThreadScope::violations(); { const AudioThreadScope scope; e.process (l.data(), r.data(), 256, on, i == 0 ? 2 : 0, t); } CHECK (AudioThreadScope::violations() == before); t.ppq += 256 / 24000.0; for (int k = 0; k < e.numMidiOut(); ++k) out[size_t (i + e.midiOut()[k].offset)] += float (e.midiOut()[k].d1) / 127; }
         return out;
     }
     if (P::isLfo (d)) { t.playing = true; t.ppq = 3.3; t.seconds = 1.65; }

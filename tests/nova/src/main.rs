@@ -348,7 +348,7 @@ fn n11(folder: &Path, work: &Path) -> Res<String> {
     let bytes = std::fs::read(work.join("short.luma")).map_err(|e| e.to_string())?;
     edit::device_mut(&mut s.project, device).unwrap().plugin_mut().unwrap().now.state = Some(Blob(bytes.into()));
     let t = std::sync::Arc::make_mut(s.project.tracks.iter_mut().find(|t| t.id == other).ok_or("no second track")?);
-    t.midi.input = MidiSource::Track(s.track);
+    t.midi.input = MidiSource::Plugin(s.track); // what the plug-in plays, not what its clip holds
     t.routing.monitor = Monitor::In;
     let r = load(&s, &cat, 48_000, true)?;
     write(work.join("n11.f32"), &render(&s, &r, 48_000, 512, 6.0))?;

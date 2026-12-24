@@ -17,8 +17,8 @@ AudioThreadScope::AudioThreadScope() { ++depth; }
 AudioThreadScope::~AudioThreadScope() { --depth; }
 static const bool watched = [] { luma::pagesWatch = note; return true; }(); // what goes straight to the system
 int AudioThreadScope::violations() { return count.load(); }
-static thread_local int late = 0; // each thread has its own: the tests play from the main one
-int& AudioThreadScope::madeLate() { return late; }
+static std::atomic<int> late { 0 }; // of every thread that plays
+std::atomic<int>& AudioThreadScope::madeLate() { return late; }
 
 #if LUMA_HOOK_LIBC
 // glibc: every allocation goes through these, C++ or not.
