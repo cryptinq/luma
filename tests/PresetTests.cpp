@@ -532,6 +532,36 @@ TEST_CASE ("What is asked in the middle of a block waits for the present sound t
     CHECK (faults == 0);
 }
 
+// The same, as often as possible: a sound begins to be written while the audio thread is taking the one before.
+// One has no level, the other no volume. A pause between the two writes: anything heard is a mixture.
+TEST_CASE ("A sound that begins to be written while another is taken is not mixed with it", "[quick]")
+{
+    const auto s = plain();
+    Engine e; e.prepare (48000);
+    const int level = P::osc (0, P::OscLevel);
+    const auto spin = [] (int us) { const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds (us); while (std::chrono::steady_clock::now() < until) {} };
+    std::vector<float> l (8192), r (8192);
+    e.hold (true); e.setPatch (s.patch); for (int i = 0; i < P::Count; ++i) e.setParam (i, s.values[size_t (i)]); e.setParam (level, 0); e.hold (false);
+    e.process (l.data(), r.data(), 8192, nullptr, 0, {});
+    std::atomic<bool> stop { false };
+    int faults = 0;
+    std::thread audio ([&]
+    {
+        std::vector<float> a (64), b (64);
+        const MidiEvent on { 0, 0x90, 60, 100 };
+        while (! stop) { { const AudioThreadScope scope; e.process (a.data(), b.data(), 64, &on, 1, {}); } for (float x : a) faults += ! (std::fabs (x) < 1e-4f); }
+    });
+    std::minstd_rand dice (1);
+    for (int k = 0; k < 4000; ++k)
+    {
+        const int first = k & 1 ? P::MasterVolume : level, second = k & 1 ? level : P::MasterVolume;
+        e.hold (true); e.setParam (first, s.values[size_t (first)]); spin (5); e.setParam (second, 0); e.hold (false);
+        spin (int (dice() % 400));
+    }
+    stop = true; audio.join();
+    CHECK (faults == 0);
+}
+
 TEST_CASE ("The phrases of the preview", "[quick]")
 {
     for (double bpm : { 1e12, 1e-12, 0.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() }) // a host may say anything

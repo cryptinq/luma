@@ -38,7 +38,7 @@ public:
     void holdEffects (bool on) noexcept { racks.hold (on); } // see EffectsHeld
     // A whole other sound: what is published between the two waits, the present sound goes out in a few
     // milliseconds, then everything is taken at once. Notes played meanwhile start after it. Nested.
-    void hold (bool on) noexcept { if (on) swapsHeld.fetch_add (1); else { swapsAsked.fetch_add (1); swapsHeld.fetch_sub (1); } }
+    void hold (bool on) noexcept;
     // Before the first block; null: none. It must outlive the engine.
     void setRetuner (Retuner* r) noexcept { retuner = r; }
     void collect();                        // releases what the audio thread no longer uses
@@ -199,6 +199,18 @@ private:
 
     std::atomic<int> swapsHeld { 0 };
     std::atomic<uint32_t> swapsAsked { 0 };
+    // The audio thread says that it takes what was written, then looks whether somebody writes; who writes says so,
+    // then waits until nothing is being taken. One of the two always sees the other, and the audio thread never waits.
+    std::atomic<bool> taking { false };
+    struct Taking
+    {
+        explicit Taking (Engine& x) noexcept : e (x) { e.taking.store (true); alone = e.swapsHeld.load() <= 0; if (! alone) e.taking.store (false); }
+        ~Taking() { if (alone) e.taking.store (false); }
+        Taking (const Taking&) = delete;
+        Taking& operator= (const Taking&) = delete;
+        Engine& e;
+        bool alone;                                // false: a sound is being written, nothing may be taken
+    };
     uint32_t swapsDone = 0;
     bool swapping = false;
     float swapGain = 1;                            // of what is heard, on its way out

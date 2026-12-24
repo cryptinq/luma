@@ -1,5 +1,6 @@
 #include "engine/Engine.h"
 #include "params/Registry.h"
+#include <chrono>
 #include <cstring>
 
 namespace luma
@@ -202,6 +203,14 @@ void Engine::setPatch (const Patch& p)
             recordingSlots[i].publish (std::move (h));
         }
     }
+}
+void Engine::hold (bool on) noexcept
+{
+    if (! on) { swapsAsked.fetch_add (1); swapsHeld.fetch_sub (1); return; }
+    swapsHeld.fetch_add (1);
+    // A few microseconds at most. A host that has frozen its audio thread right there must not freeze this one.
+    if (! taking.load()) return;
+    for (const auto start = std::chrono::steady_clock::now(); taking.load() && std::chrono::steady_clock::now() - start < std::chrono::milliseconds (200);) std::this_thread::yield();
 }
 Engine::~Engine() { if (analysis) { analysis->stop = true; analysis->thread.join(); } }
 void Engine::complete()
@@ -1630,14 +1639,16 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
     transport = t;
     if (! (transport.bpm > 1 && transport.bpm < 10000)) transport.bpm = 120;
     shownBpm.store (float (transport.bpm), std::memory_order_relaxed);
-    swapping = swapsHeld.load() > 0 || // this one first: once it is zero, the request is there to be seen
-                swapsAsked.load() != swapsDone;
-    if (swapping) racks.wait();
-    else { pickUpChanges (false); applyQuality(); }
     numOut = 0;
-    if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
-    if (! swapping && scoreSlot.changed() && ! asked()) keys.use (real.data(), scoreSlot.adopt());
-    tune();
+    {
+        const Taking now (*this);
+        swapping = ! now.alone || asked();
+        if (swapping) racks.wait();
+        else { pickUpChanges (false); applyQuality(); }
+        if (! plan) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); return; }
+        if (! swapping && scoreSlot.changed()) keys.use (real.data(), scoreSlot.adopt());
+        tune();
+    }
     keys.begin (transport, ! swapping);
     // What the player has just decided goes to the voices as they are at this very sample.
     const auto hear = [&] (int at) { if (keys.numNotes() == 0 && keys.numSent() == 0) return; if (stepLeft > 0 && keys.numNotes() > 0) cutStep(); drain (at); };
@@ -1664,9 +1675,13 @@ void Engine::process (float* l, float* r, int n, const MidiEvent* ev, int numEv,
         if (keys.until (1) == 0) { keys.play(); hear (pos); }
         next = pos + std::max (1, keys.until (next - pos));
         // Asked during this very block: nothing of the next sound is taken before this one is out.
-        if (stepLeft == 0 && ! swapping && asked()) { swapping = true; racks.wait(); }
-        if (stepLeft == 0 && swapping && swapsHeld.load() <= 0 && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound (pos);
-        if (stepLeft == 0) beginStep();
+        if (stepLeft == 0)
+        {
+            const Taking now (*this);
+            if (! swapping && (! now.alone || asked())) { swapping = true; racks.wait(); }
+            if (swapping && now.alone && (swapGain <= 0 || (idle > 0 && racks.silent()))) swapSound (pos);
+            beginStep();
+        }
         const int len = std::min (stepLeft, next - pos);
         if (quiet) { std::fill (l + pos, l + pos + len, 0.0f); std::fill (r + pos, r + pos + len, 0.0f); }
         else render (l + pos, r + pos, len);
